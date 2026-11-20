@@ -21,7 +21,6 @@ public class SuperiorSkyblockHook {
 
     public boolean setup() {
         if (Bukkit.getServer().getPluginManager().getPlugin("SuperiorSkyblock2") != null) {
-            Bukkit.getLogger().info("[SHWorldEditJoueur] Hook avec SuperiorSkyblock2 réussi !");
             return true;
         }
         Bukkit.getLogger().severe("[SHWorldEditJoueur] SuperiorSkyblock2 n'a pas été trouvé.");

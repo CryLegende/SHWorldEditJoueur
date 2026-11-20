@@ -30,7 +30,6 @@ public class FAWEHook {
         Plugin plugin = Bukkit.getServer().getPluginManager().getPlugin("FastAsyncWorldEdit");
         if (plugin instanceof WorldEditPlugin) {
             this.fawe = (WorldEditPlugin) plugin;
-            Bukkit.getLogger().info("[SHWorldEditJoueur] Hook avec FastAsyncWorldEdit réussi !");
             return true;
         }
         Bukkit.getLogger().severe("[SHWorldEditJoueur] FastAsyncWorldEdit n'a pas été trouvé. Le plugin ne peut pas fonctionner sans.");

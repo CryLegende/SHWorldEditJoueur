@@ -53,7 +53,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     @Override
     public void onEnable() {
         instance = this;
-        getLogger().info("Démarrage de SHWorldEditJoueur...");
 
         // 1. Initialisation de la configuration
         this.configManager = new ConfigManager(this);
@@ -80,7 +79,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
         getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
 
-        getLogger().info("SHWorldEditJoueur a été activé avec succès !");
     }
 
     @Override
@@ -88,7 +86,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         if (worldEditManager != null) {
             worldEditManager.shutdown();
         }
-        getLogger().info("SHWorldEditJoueur a été désactivé.");
     }
 
     private void setupCommands() {
@@ -144,7 +141,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
             if (!alreadyExists) {
                 IslandPrivilege.register(worldEditPrivilegeName);
-                getLogger().info("[onLoad] Permission '" + worldEditPrivilegeName + "' pré-enregistrée dans SuperiorSkyblock2.");
             }
         } catch (ClassNotFoundException e) {
             getLogger().warning("SuperiorSkyblock2 introuvable durant le onLoad. L'enregistrement de la permission est annulé.");

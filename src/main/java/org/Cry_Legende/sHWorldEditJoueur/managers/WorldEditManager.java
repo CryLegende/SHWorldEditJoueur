@@ -324,7 +324,7 @@ public class WorldEditManager {
                     .replace("%amount%", String.valueOf(placed.size))
                     .replace("%type%", prettyName(template.getType()))
                     .replace("%price%", plugin.getVaultHook().format(charged)));
-                player.playSound(player.getLocation(), plugin.getConfigManager().getBuildSound(), 1.0f, 1.0f);
+                plugin.getConfigManager().playBuildSound(player);
                 plugin.getLogManager().logPlace(player, placed.size, template.getType(), charged);
             } catch (RuntimeException e) {
                 paidFailure(player, "/place", amount * price, template.getType(), amount, e);
@@ -583,7 +583,7 @@ public class WorldEditManager {
                     Common.sendMessage(player, plugin.getConfigManager().getMessage("cut-kept-containers")
                         .replace("%amount%", String.valueOf(keptFull)));
                 }
-                player.playSound(player.getLocation(), plugin.getConfigManager().getCutSound(), 1.0f, 1.0f);
+                plugin.getConfigManager().playCutSound(player);
 
                 Map<Material, Integer> logged = new EnumMap<>(Material.class);
                 drops.forEach((item, amount) -> logged.merge(item.getType(), amount, Integer::sum));

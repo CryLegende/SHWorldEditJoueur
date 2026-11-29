@@ -29,10 +29,18 @@
 #
 # Les textes sont dans messages.yml. Le journal des /place et /cut est écrit dans le fichier « actions » de SHLogs.
 settings:
-  # Son joué à la fin d'un /place (nom de son ou clé minecraft:...).
-  build-sound: "BLOCK_STONE_PLACE"
-  # Son joué à la fin d'un /cut (nom de son ou clé minecraft:...).
-  cut-sound: "BLOCK_STONE_BREAK"
+  # Son joué à la fin d'un /place (nom de son ou clé minecraft:..., vide ou none = pas de son).
+  build-sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
+  # Volume du son de fin de /place.
+  build-sound-volume: 0.35
+  # Hauteur du son de fin de /place.
+  build-sound-pitch: 1.2
+  # Son joué à la fin d'un /cut (nom de son ou clé minecraft:..., vide ou none = pas de son).
+  cut-sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
+  # Volume du son de fin de /cut.
+  cut-sound-volume: 0.35
+  # Hauteur du son de fin de /cut.
+  cut-sound-pitch: 1.2
   # Mot qui annule l'action en attente (/place <mot>, /cut <mot>).
   cancel-word: "cancel"
   # Mot qui confirme la coupe en attente (/cut <mot>).

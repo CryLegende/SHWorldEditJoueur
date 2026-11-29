@@ -36,8 +36,8 @@ public class ConfigManager {
     // collections jamais modifiées sur place (elles sont lues pendant les actions, qui peuvent durer plusieurs ticks).
 
     // Settings
-    private volatile Sound buildSound;
-    private volatile Sound cutSound;
+    private volatile Tone buildSound;
+    private volatile Tone cutSound;
     private volatile String cancelWord = "cancel";
     private volatile String confirmWord = "confirm";
     private volatile long cancelTime = 20;
@@ -81,15 +81,8 @@ public class ConfigManager {
             settings = plugin.getConfig().createSection("settings");
         }
 
-        Sound newBuildSound = sound(settings.getString("build-sound", "BLOCK_STONE_PLACE"));
-        Sound newCutSound = sound(settings.getString("cut-sound", "BLOCK_STONE_BREAK"));
-        if (newBuildSound == null || newCutSound == null) {
-            plugin.getLogger().warning("Un son invalide a été spécifié dans config.yml. Utilisation des valeurs par défaut.");
-            newBuildSound = Sound.BLOCK_STONE_PLACE;
-            newCutSound = Sound.BLOCK_STONE_BREAK;
-        }
-        buildSound = newBuildSound;
-        cutSound = newCutSound;
+        buildSound = tone(settings, "build-sound");
+        cutSound = tone(settings, "cut-sound");
 
         cancelWord = settings.getString("cancel-word", "cancel");
         confirmWord = settings.getString("confirm-word", "confirm");
@@ -147,6 +140,32 @@ public class ConfigManager {
             plugin.getLogger().warning(path + " : nom(s) inconnu(s), sans effet : " + String.join(", ", unknown));
         }
         return result;
+    }
+
+    /**
+     * Son, volume et hauteur d'une clé de la section settings (« clé », « clé-volume », « clé-pitch »).
+     * Vide ou none : pas de son. Son inconnu : signalé, le son de validation du serveur est joué à la place.
+     */
+    private Tone tone(ConfigurationSection settings, String key) {
+        String raw = settings.getString(key, "ENTITY_EXPERIENCE_ORB_PICKUP");
+        if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) {
+            return new Tone(null, 0f, 1f);
+        }
+        Sound sound = sound(raw);
+        if (sound == null) {
+            plugin.getLogger().warning("Son invalide dans config.yml (settings." + key + ") : " + raw + ". Son de validation utilisé.");
+            return new Tone(Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.35f, 1.2f);
+        }
+        return new Tone(sound, (float) settings.getDouble(key + "-volume", 1.0), (float) settings.getDouble(key + "-pitch", 1.0));
+    }
+
+    /** Un son de config.yml : le son (null = silence), son volume et sa hauteur. */
+    private record Tone(Sound sound, float volume, float pitch) {
+        void play(Player player) {
+            if (sound != null) {
+                player.playSound(player.getLocation(), sound, volume, pitch);
+            }
+        }
     }
 
     /**
@@ -324,12 +343,14 @@ public class ConfigManager {
 
     // --- GETTERS ---
 
-    public Sound getBuildSound() {
-        return buildSound;
+    /** Joue au joueur le son de fin de /place. */
+    public void playBuildSound(Player player) {
+        buildSound.play(player);
     }
 
-    public Sound getCutSound() {
-        return cutSound;
+    /** Joue au joueur le son de fin de /cut. */
+    public void playCutSound(Player player) {
+        cutSound.play(player);
     }
 
     public String getCancelWord() {

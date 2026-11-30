@@ -18,19 +18,6 @@ Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des 
 
 Utilisé sur : **Opale**.
 
-## Dépendances
-
-- Optionnelles : `SuperiorSkyblock2`, `FastAsyncWorldEdit`, `Vault`, `SHLogs`
-
-## Commandes
-
-| Commande | Alias | Description | Permission |
-|---|---|---|---|
-| `/place [cancel]` | `/p` | Place des blocs dans votre sélection. | `shworldeditjoueur.use` |
-| `/cut [confirm\|cancel]` | — | Coupe les blocs de votre sélection. | `shworldeditjoueur.use` |
-| `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml` et `messages.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. Les actions en attente ne changent pas. | `shworldeditjoueur.admin.reload` |
-| `/shworldeditjoueur info [joueur]` | `/shwe` | Palier appliqué à un joueur : groupe, limite de blocs, prix, action en attente. | `shworldeditjoueur.admin.info` |
-
 ## Fonctionnement
 
 - La sélection est lue hors du thread principal, au comptage de la commande comme à la confirmation : une grande sélection ne fait pas ramer le serveur.
@@ -44,6 +31,19 @@ Utilisé sur : **Opale**.
 ## API
 
 `org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent` : appelé sur le thread principal quand `/cut` vient de retirer des blocs, juste avant de rendre les objets. Il donne le joueur, le monde et chaque bloc coupé (position, matériau). Un plugin qui garde des données sur un bloc ailleurs que dans le bloc (par exemple dans le chunk) peut remplacer les objets rendus pour ce bloc avec `setDrops(index, objets)`. Les blocs sont déjà retirés et payés : l'événement ne s'annule pas. Sans écouteur, il n'est pas construit.
+
+## Dépendances
+
+- Optionnelles : `SuperiorSkyblock2`, `FastAsyncWorldEdit`, `Vault`, `SHLogs`
+
+## Commandes
+
+| Commande | Alias | Description | Permission |
+|---|---|---|---|
+| `/place [cancel]` | `/p` | Place des blocs dans votre sélection. | `shworldeditjoueur.use` |
+| `/cut [confirm\|cancel]` | — | Coupe les blocs de votre sélection. | `shworldeditjoueur.use` |
+| `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml` et `messages.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. Les actions en attente ne changent pas. | `shworldeditjoueur.admin.reload` |
+| `/shworldeditjoueur info [joueur]` | `/shwe` | Palier appliqué à un joueur : groupe, limite de blocs, prix, action en attente. | `shworldeditjoueur.admin.info` |
 
 ## Permissions
 

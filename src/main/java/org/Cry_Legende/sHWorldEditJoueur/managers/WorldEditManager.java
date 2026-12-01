@@ -629,7 +629,7 @@ public class WorldEditManager {
         if (state instanceof DecoratedPot pot && pot.getSherds().values().stream().anyMatch(m -> m != Material.BRICK)) {
             return true;
         }
-        if (state instanceof Skull skull && skull.getPlayerProfile() != null) {
+        if (state instanceof Skull skull && skull.getProfile() != null) {
             return true;
         }
         if (state instanceof Campfire campfire) {

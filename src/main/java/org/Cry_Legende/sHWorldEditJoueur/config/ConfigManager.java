@@ -1,14 +1,15 @@
 package org.Cry_Legende.sHWorldEditJoueur.config;
 
+import org.Cry_Legende.sHWorldEditJoueur.FichierConfig;
+import org.Cry_Legende.sHWorldEditJoueur.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -63,7 +64,12 @@ public class ConfigManager {
      * Méthode principale pour charger (ou recharger) l'ensemble de la configuration.
      */
     public void loadConfig() {
-        plugin.saveDefaultConfig();
+        // options nouvelles du jar ajoutées au fichier du serveur (les groupes du serveur restent les siens)
+        try {
+            FichierConfig.charger(plugin, "config.yml", "groups");
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().warning("config.yml : options nouvelles non ajoutées (" + e.getMessage() + ").");
+        }
         plugin.reloadConfig();
 
         loadSettings();
@@ -105,7 +111,7 @@ public class ConfigManager {
                     continue;
                 }
 
-                Material fromMaterial = Material.matchMaterial(parts[0].trim().toUpperCase());
+                Material fromMaterial = NomsJeu.materiau(parts[0].trim(), null, null);
                 if (fromMaterial == null) {
                     plugin.getLogger().warning("Matériau source invalide dans 'replace-give': " + parts[0]);
                     continue;
@@ -129,7 +135,7 @@ public class ConfigManager {
         Set<Material> result = EnumSet.noneOf(Material.class);
         List<String> unknown = new ArrayList<>();
         for (String name : names) {
-            Material material = Material.matchMaterial(name.trim().toUpperCase(Locale.ROOT));
+            Material material = NomsJeu.materiau(name.trim(), null, null);
             if (material == null) {
                 unknown.add(name.trim());
             } else {
@@ -172,17 +178,7 @@ public class ConfigManager {
      * Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup).
      */
     private static Sound sound(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String s = raw.trim();
-        if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(s.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
-        }
+        return NomsJeu.son(raw, null, null);
     }
 
     /**
@@ -195,17 +191,18 @@ public class ConfigManager {
         }
         YamlConfiguration yaml;
         try {
-            yaml = ReloadException.read(file);
-        } catch (ReloadException e) {
+            // textes nouveaux du jar ajoutés au fichier du serveur ; le jar reste la valeur par défaut
+            yaml = FichierConfig.charger(plugin, "messages.yml");
+        } catch (IOException | InvalidConfigurationException e) {
             plugin.getLogger().warning("messages.yml illisible, textes du jar utilisés : " + e.getMessage());
             yaml = new YamlConfiguration();
-        }
-        try (InputStream in = plugin.getResource("messages.yml")) {
-            if (in != null) {
-                yaml.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
+            try (InputStream in = plugin.getResource("messages.yml")) {
+                if (in != null) {
+                    yaml.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
+                }
+            } catch (IOException ex) {
+                plugin.getLogger().warning("Lecture des messages livrés avec le plugin impossible : " + ex.getMessage());
             }
-        } catch (IOException e) {
-            plugin.getLogger().warning("Lecture des messages livrés avec le plugin impossible : " + e.getMessage());
         }
 
         Map<String, String> newMessages = new HashMap<>();
@@ -265,7 +262,7 @@ public class ConfigManager {
                 return new ItemStack(Material.AIR);
             }
 
-            Material material = Material.matchMaterial(materialName);
+            Material material = NomsJeu.materiau(parts[0].trim(), null, null);
             if (material == null) {
                 plugin.getLogger().warning("Matériau invalide dans 'replace-give' (partie drop): " + materialName);
                 return null;

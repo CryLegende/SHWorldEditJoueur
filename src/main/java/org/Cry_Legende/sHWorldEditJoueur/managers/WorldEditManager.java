@@ -12,6 +12,7 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import org.Cry_Legende.sHWorldEditJoueur.Dons;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
@@ -891,13 +892,13 @@ public class WorldEditManager {
     }
 
     /**
-     * Donne les objets au joueur, par piles ; ce qui ne rentre pas tombe à ses pieds.
+     * Donne les objets au joueur, par piles ; ce qui ne rentre pas lui est posé dessus comme le reste d'un /give
+     * (voir {@link Dons}).
      *
      * @param items objet (quantité ignorée) et nombre à donner
      */
     private void giveItemsToPlayer(Player player, Map<ItemStack, Integer> items) {
         PlayerInventory inventory = player.getInventory();
-        boolean inventoryWasFull = false;
 
         for (Map.Entry<ItemStack, Integer> entry : items.entrySet()) {
             ItemStack baseItem = entry.getKey();
@@ -910,15 +911,10 @@ public class WorldEditManager {
                 ItemStack stackToGive = baseItem.clone();
                 stackToGive.setAmount(amountToGive);
                 for (ItemStack leftover : inventory.addItem(stackToGive).values()) {
-                    inventoryWasFull = true;
-                    player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+                    Dons.poser(player, leftover);
                 }
                 totalAmount -= amountToGive;
             }
-        }
-
-        if (inventoryWasFull) {
-            Common.sendMessage(player, plugin.getConfigManager().getMessage("inventory-full"));
         }
     }
 

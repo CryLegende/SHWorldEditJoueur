@@ -100,9 +100,6 @@ action-in-progress: "&7&l« &6&lSH &8&l» &7Un &6/place &7est en cours sur votre
 # Annulation demandée sans action en attente.
 no-action: "&7&l« &c&lSH &8&l» &cVous n'avez aucune action en cours."
 
-# L'inventaire est plein : les objets restants tombent au sol.
-inventory-full: "&7&l« &c&lSH &8&l» &cVotre inventaire est plein ! Les blocs restants sont tombés au sol."
-
 # La limite du groupe a borné la pose. Placeholders : %max% limite du groupe.
 limit-exceeded: "&7&l« &e&lSH &8&l» &eVotre sélection dépasse votre limite, l'opération a été limitée à &6%max% blocs&e."
 

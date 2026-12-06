@@ -40,6 +40,7 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -68,9 +69,9 @@ public class WorldEditManager {
     /** Parcours des sélections. Deux threads : un joueur ne bloque pas les autres. */
     private final ExecutorService worker;
 
-    /** Joueurs dont un parcours ou une action est en cours, îles dont une action est en cours (thread principal). */
-    private final Set<UUID> busyPlayers = new HashSet<>();
-    private final Set<UUID> busyIslands = new HashSet<>();
+    /** Joueurs dont un parcours ou une action est en cours, îles dont une action est en cours. */
+    private final Set<UUID> busyPlayers = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> busyIslands = ConcurrentHashMap.newKeySet();
 
     public WorldEditManager(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
@@ -163,7 +164,7 @@ public class WorldEditManager {
                 .replace("%amount%", String.valueOf(count))
                 .replace("%price%", plugin.getVaultHook().format(group.getPlacePrice()))
                 .replace("%time%", String.valueOf(plugin.getConfigManager().getCancelTime()));
-            player.sendMessage(confirmMessage.split("\n"));
+            Common.sendMessage(player, confirmMessage);
         });
     }
 
@@ -316,7 +317,7 @@ public class WorldEditManager {
 
                 Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(template);
                 if (blockKey != null) {
-                    job.island.handleBlockPlace(blockKey, placed.size, true);
+                    job.island.handleBlockPlace(blockKey, placed.size);
                 }
                 markChunksDirty(job.island, job.bukkitWorld, placed);
 
@@ -401,7 +402,7 @@ public class WorldEditManager {
                 .replace("%price%", plugin.getVaultHook().format(group.getCutPrice()))
                 .replace("%total_price%", plugin.getVaultHook().format(count * group.getCutPrice()))
                 .replace("%time%", String.valueOf(plugin.getConfigManager().getCancelTime()));
-            player.sendMessage(confirmMessage.split("\n"));
+            Common.sendMessage(player, confirmMessage);
         });
     }
 
@@ -561,7 +562,7 @@ public class WorldEditManager {
                     Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(entry.getKey(), (short) 0);
                     if (blockKey == null) continue;
                     try {
-                        job.island.handleBlockBreak(blockKey, entry.getValue(), true);
+                        job.island.handleBlockBreak(blockKey, entry.getValue());
                     } catch (Exception e) {
                         plugin.getLogger().log(Level.SEVERE, "handleBlockBreak a échoué pour la clé " + blockKey, e);
                     }

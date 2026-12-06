@@ -23,7 +23,7 @@ public class Common {
         // Gère les messages multilignes définis avec un "\n" dans le ConfigManager.
         // Chaque ligne est envoyée séparément.
         for (String line : message.split("\n")) {
-            sender.sendMessage(line);
+            sender.sendMessage(Couleurs.composant(line));
         }
     }
 }

@@ -7,9 +7,9 @@ import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Gère les actions en attente des joueurs (placement ou coupe).
@@ -19,8 +19,9 @@ import java.util.UUID;
 public class ActionManager {
 
     private final SHWorldEditJoueur plugin;
-    // Utilise une Map pour associer l'UUID d'un joueur à son action en cours.
-    private final Map<UUID, ActionData> pendingActions = new HashMap<>();
+    // UUID d'un joueur -> son action en cours. Concurrente : la commande, le clic dans l'inventaire, la déconnexion et
+    // l'expiration ne tournent pas toujours sur le même thread.
+    private final Map<UUID, ActionData> pendingActions = new ConcurrentHashMap<>();
 
     public ActionManager(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
@@ -110,5 +111,13 @@ public class ActionManager {
      */
     public boolean hasPendingAction(Player player) {
         return pendingActions.containsKey(player.getUniqueId());
+    }
+
+    /**
+     * @return true si au moins un joueur a une action en attente (la plupart du temps non : sert à écarter vite les
+     * clics d'inventaire de tous les autres joueurs).
+     */
+    public boolean hasAnyPendingAction() {
+        return !pendingActions.isEmpty();
     }
 }

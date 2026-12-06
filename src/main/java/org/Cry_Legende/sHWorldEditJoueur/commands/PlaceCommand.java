@@ -63,8 +63,7 @@ public class PlaceCommand implements CommandExecutor, TabCompleter {
         // 2. Récupérer le groupe du joueur pour les infos de prix
         Group group = plugin.getConfigManager().getPlayerGroup(player);
 
-        // CORRECTION BUG 2 : La vérification stricte de la taille est retirée ici.
-        // La logique de limitation est maintenant gérée dans WorldEditManager.
+        // La limite de blocs du groupe est appliquée par WorldEditManager.
 
         // 3. Vérifications liées à SuperiorSkyblock
         Island island = plugin.getSsbHook().getIsland(player);

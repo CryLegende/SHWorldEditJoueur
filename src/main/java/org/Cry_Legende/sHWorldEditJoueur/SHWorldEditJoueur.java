@@ -37,30 +37,25 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     public final String worldEditPrivilegeName = "SHWORLDEDIT_USE";
 
     /**
-     * CORRECTION MAJEURE : Utilisation de onLoad().
-     * Cette méthode s'exécute AVANT le onEnable() de SuperiorSkyblock2.
-     * Cela garantit que la permission est enregistrée dans l'API avant que SSB2
-     * ne charge les données des joueurs ou des îles.
+     * Le privilège d'île est enregistré avant le onEnable de SuperiorSkyblock2 : il doit exister dans l'API avant que
+     * SSB2 charge les données des joueurs et des îles. SuperiorSkyblock2 est en softdepend, donc ses classes sont
+     * déjà visibles ici.
      */
     @Override
     public void onLoad() {
-        // On tente d'enregistrer la permission ici.
-        // Comme ton plugin a "depend: [SuperiorSkyblock2]" dans plugin.yml,
-        // les classes de SSB2 sont déjà accessibles par le ClassLoader.
         registerIslandPermission();
     }
 
     @Override
     public void onEnable() {
         instance = this;
+        declarePermissions();
 
         // 1. Initialisation de la configuration
         this.configManager = new ConfigManager(this);
         configManager.loadConfig();
 
-        // 2. Vérification et initialisation des dépendances (Hooks)
-        // Note: SSBHook est initialisé ici pour l'accès aux méthodes,
-        // mais la permission a déjà été injectée dans le onLoad.
+        // 2. Dépendances (le privilège d'île a déjà été enregistré dans le onLoad)
         if (!setupHooks()) {
             getLogger().severe("Une dépendance requise est manquante ! Le plugin va se désactiver.");
             getServer().getPluginManager().disablePlugin(this);
@@ -88,6 +83,19 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         }
     }
 
+    /**
+     * Après un chargement à chaud, le serveur n'enregistre pas les permissions de plugin.yml : sans ce passage,
+     * shworldeditjoueur.use (true par défaut) serait refusée aux joueurs qui ne sont pas opérateurs.
+     */
+    private void declarePermissions() {
+        var pluginManager = getServer().getPluginManager();
+        for (org.bukkit.permissions.Permission permission : getPluginMeta().getPermissions()) {
+            if (pluginManager.getPermission(permission.getName()) == null) {
+                pluginManager.addPermission(permission);
+            }
+        }
+    }
+
     private void setupCommands() {
         PlaceCommand placeCommand = new PlaceCommand(this);
         getCommand("place").setExecutor(placeCommand);
@@ -103,7 +111,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     }
 
     private boolean setupHooks() {
-        this.faweHook = new FAWEHook();
+        this.faweHook = new FAWEHook(getLogger());
         if (!faweHook.setup()) return false;
 
         this.ssbHook = new SuperiorSkyblockHook(this);
@@ -121,7 +129,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
      */
     private void registerIslandPermission() {
         try {
-            // Petite sécurité : on vérifie si la classe existe (au cas où SSB2 n'est pas là)
+            // SSB2 absent : classe introuvable, signalé plus bas
             Class.forName("com.bgsoftware.superiorskyblock.api.island.IslandPrivilege");
 
             boolean alreadyExists = false;
@@ -149,7 +157,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         }
     }
 
-    // ... Getters (identiques à avant) ...
+    // --- Accès aux composants ---
     public static SHWorldEditJoueur getInstance() {
         return instance;
     }

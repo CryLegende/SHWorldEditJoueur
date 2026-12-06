@@ -24,6 +24,10 @@ public class InventoryListener implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL)
     public void onInventoryClick(InventoryClickEvent event) {
+        // Chaque clic d'inventaire du serveur passe ici : personne n'attend, rien à faire
+        if (!plugin.getActionManager().hasAnyPendingAction()) {
+            return;
+        }
         // 1. S'assurer que le cliqueur est un joueur
         if (!(event.getWhoClicked() instanceof Player)) {
             return;

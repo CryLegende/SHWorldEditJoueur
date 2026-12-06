@@ -23,7 +23,7 @@ public class SuperiorSkyblockHook {
         if (Bukkit.getServer().getPluginManager().getPlugin("SuperiorSkyblock2") != null) {
             return true;
         }
-        Bukkit.getLogger().severe("[SHWorldEditJoueur] SuperiorSkyblock2 n'a pas été trouvé.");
+        plugin.getLogger().severe("SuperiorSkyblock2 n'a pas été trouvé.");
         return false;
     }
 
@@ -57,9 +57,8 @@ public class SuperiorSkyblockHook {
     }
 
     /**
-     * CORRECTION : La vérification de permission est maintenant entourée d'un bloc try-catch.
-     * Cela empêche une erreur fatale si la permission n'est pas enregistrée, et renvoie 'false'
-     * (accès refusé) par sécurité, ce qui est un comportement plus prévisible.
+     * Le rôle du joueur a-t-il le privilège d'île SHWORLDEDIT_USE ? Le propriétaire l'a toujours. Privilège
+     * introuvable : refusé.
      */
     public boolean hasPermission(Player player, Island island) {
         if (island == null) return false;

@@ -3,7 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.config;
 import org.Cry_Legende.sHWorldEditJoueur.FichierConfig;
 import org.Cry_Legende.sHWorldEditJoueur.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
-import org.bukkit.ChatColor;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Couleurs;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.World;
@@ -213,13 +213,10 @@ public class ConfigManager {
         for (String key : keys) {
             if (key.equals("prefix")) continue;
 
-            if (yaml.isList(key)) {
-                newMessages.put(key, String.join("\n", yaml.getStringList(key)));
-            } else {
-                newMessages.put(key, yaml.getString(key));
-            }
+            String text = yaml.isList(key) ? String.join("\n", yaml.getStringList(key)) : yaml.getString(key);
+            newMessages.put(key, Couleurs.traduire(text));
         }
-        prefix = yaml.getString("prefix", "");
+        prefix = Couleurs.traduire(yaml.getString("prefix", ""));
         messages = newMessages;
     }
 
@@ -290,12 +287,14 @@ public class ConfigManager {
     }
 
     /**
-     * Récupère un message formaté depuis la configuration.
+     * Récupère un message depuis la configuration : préfixe devant, codes couleur déjà traduits au chargement.
      */
     public String getMessage(String key) {
-        String message = messages.getOrDefault(key, "&cMessage manquant dans messages.yml: '" + key + "'");
-        String coloredMessage = ChatColor.translateAlternateColorCodes('&', message);
-        return ChatColor.translateAlternateColorCodes('&', prefix + coloredMessage);
+        String message = messages.get(key);
+        if (message == null) {
+            message = Couleurs.traduire("&cMessage manquant dans messages.yml: '" + key + "'");
+        }
+        return prefix + message;
     }
 
     /**

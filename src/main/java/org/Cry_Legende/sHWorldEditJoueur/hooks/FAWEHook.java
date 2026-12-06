@@ -11,6 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Gère l'intégration avec le plugin FastAsyncWorldEdit (FAWE).
@@ -18,7 +19,12 @@ import java.util.logging.Level;
  */
 public class FAWEHook {
 
+    private final Logger logger;
     private WorldEditPlugin fawe;
+
+    public FAWEHook(Logger logger) {
+        this.logger = logger;
+    }
 
     /**
      * Tente de s'accrocher à l'API de FastAsyncWorldEdit.
@@ -32,7 +38,7 @@ public class FAWEHook {
             this.fawe = (WorldEditPlugin) plugin;
             return true;
         }
-        Bukkit.getLogger().severe("[SHWorldEditJoueur] FastAsyncWorldEdit n'a pas été trouvé. Le plugin ne peut pas fonctionner sans.");
+        logger.severe("FastAsyncWorldEdit n'a pas été trouvé. Le plugin ne peut pas fonctionner sans.");
         return false;
     }
 
@@ -44,7 +50,7 @@ public class FAWEHook {
      */
     public Region getSelection(Player player) {
         if (fawe == null) {
-            Bukkit.getLogger().warning("[SHWorldEditJoueur] Tentative d'accès à FAWE alors que le hook a échoué.");
+            logger.warning("Tentative d'accès à FAWE alors que le hook a échoué.");
             return null;
         }
 
@@ -69,7 +75,7 @@ public class FAWEHook {
             return null;
         } catch (Exception e) {
             // Gère d'autres erreurs potentielles pour éviter que le plugin ne crash.
-            Bukkit.getLogger().log(Level.SEVERE, "[SHWorldEditJoueur] Une erreur est survenue en récupérant la sélection FAWE pour " + player.getName(), e);
+            logger.log(Level.SEVERE, "Erreur en récupérant la sélection FAWE pour " + player.getName(), e);
             return null;
         }
     }

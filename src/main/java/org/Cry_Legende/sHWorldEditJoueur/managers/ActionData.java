@@ -23,7 +23,7 @@ public class ActionData {
     private final Region region;
     private final ActionType type;
     private final Island island;
-    private BukkitTask expirationTask;
+    private volatile BukkitTask expirationTask;
 
     /**
      * Construit une nouvelle instance de données d'action.

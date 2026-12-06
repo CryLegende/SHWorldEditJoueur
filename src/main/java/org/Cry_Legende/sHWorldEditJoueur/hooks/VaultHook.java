@@ -43,8 +43,7 @@ public class VaultHook {
     }
 
     /**
-     * CORRECTION : Ajout de la méthode depositPlayer, nécessaire pour les remboursements.
-     * Dépose un montant sur le compte d'un joueur.
+     * Dépose un montant sur le compte d'un joueur (remboursements).
      *
      * @param player Le joueur (peut être hors ligne).
      * @param amount Le montant à déposer.

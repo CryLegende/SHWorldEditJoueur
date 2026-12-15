@@ -3,12 +3,14 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.bgsoftware.superiorskyblock.api.key.Key;
+import com.fastasyncworldedit.core.configuration.Settings;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.util.Identifiable;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
@@ -288,7 +290,7 @@ public class WorldEditManager {
             }
 
             try {
-            Throwable setError = setBlocks(job.world, targets, amount, block);
+            Throwable setError = setBlocks(job.world, job.player, targets, amount, block);
 
                 // Seuls les blocs réellement posés sont payés. Comparaison par type : FAWE peut raccorder une barrière ou un
                 // mur à ses voisins, son état final n'est alors plus celui demandé.
@@ -518,7 +520,7 @@ public class WorldEditManager {
             }
 
             try {
-            Throwable setError = setBlocks(job.world, targets, targets.size, BlockTypes.AIR.getDefaultState());
+            Throwable setError = setBlocks(job.world, job.player, targets, targets.size, BlockTypes.AIR.getDefaultState());
 
                 // Seuls les blocs réellement retirés sont payés et rendus
                 Positions cut = changed(job.world, targets, targets.size, state -> state == airState);
@@ -677,9 +679,22 @@ public class WorldEditManager {
     /**
      * Thread principal : pose {@code block} aux {@code count} premières positions. FAWE applique immédiatement sur le
      * thread principal. Renvoie l'erreur éventuelle (le contrôle qui suit compte ce qui a réellement changé).
+     * <p>
+     * L'édition porte le joueur comme auteur : les journaux qui écoutent WorldEdit (Prism, SHGuard) la rangent à son nom.
+     * Le reste est réglé comme une édition sans auteur, pour que rien d'autre ne change : ni limite ni zone FAWE du
+     * joueur (le groupe et l'île font déjà la limite), ni contrôle de mémoire, mode rapide de la console, et historique
+     * FAWE rangé sous la console, jamais sous le joueur (un //undo ne doit pas pouvoir rendre les blocs d'un /cut).
      */
-    private static Throwable setBlocks(World world, Positions positions, int count, BlockState block) {
-        try (EditSession session = WorldEdit.getInstance().newEditSession(world)) {
+    private static Throwable setBlocks(World world, Player player, Positions positions, int count, BlockState block) {
+        try (EditSession session = WorldEdit.getInstance().newEditSessionBuilder()
+                .world(world)
+                .actor(BukkitAdapter.adapt(player))
+                .limitUnlimited()
+                .allowedRegionsEverywhere()
+                .checkMemory(false)
+                .fastMode(!Settings.settings().HISTORY.ENABLE_FOR_CONSOLE)
+                .changeSet(Settings.settings().HISTORY.USE_DISK, Identifiable.CONSOLE)
+                .build()) {
             for (int i = 0; i < count; i++) {
                 session.setBlock(positions.x[i], positions.y[i], positions.z[i], block);
             }

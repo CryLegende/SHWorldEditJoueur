@@ -27,6 +27,7 @@ Utilisé sur : **Opale**.
 - `/cut` ne coupe jamais l'air, les blocs incassables en survie, les blocs de `banned-blocks.cut` ni ceux qui portent une métadonnée de `protected-metadata`. Il laisse en place les blocs qui gardent quelque chose : conteneur non vide, pupitre avec livre, juke-box avec disque, ruche habitée, bannière à motifs, feu de camp garni.
 - Objets rendus par `/cut` : `replace-give`, sinon l'objet du bloc. Une porte ou une grande fleur rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies, cornichons de mer, œufs de tortue, pétales ou couches de neige leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit son propre calcul : les deux moitiés d'une porte comptent, une dalle double compte pour deux.
+- Chaque `/place` et `/cut` est une édition WorldEdit au nom du joueur : les journaux qui écoutent WorldEdit (Prism, SHGuard) la rangent à son nom, et un retour en arrière Prism sur ce joueur la défait. Rien d'autre ne change : ni limite ni zone FAWE du joueur, et l'historique FAWE reste celui de la console (un `//undo` ne rend jamais les blocs d'un `/cut`).
 
 ## API
 

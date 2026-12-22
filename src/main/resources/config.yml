@@ -87,8 +87,8 @@ groups:
   vipelite:
     priority: 4
     max-blocks: 5000
-    place-price: 20
-    cut-price: 20
+    place-price: 25
+    cut-price: 25
   vip+:
     priority: 3
     max-blocks: 3000
@@ -97,10 +97,10 @@ groups:
   vip:
     priority: 2
     max-blocks: 1000
-    place-price: 40
-    cut-price: 40
+    place-price: 32
+    cut-price: 32
   default:
     priority: 1
     max-blocks: 500
-    place-price: 50
-    cut-price: 50
+    place-price: 34
+    cut-price: 34

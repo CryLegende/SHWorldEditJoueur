@@ -2,6 +2,8 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.sk89q.worldedit.regions.Region;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Shape;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -24,6 +26,10 @@ public class ActionData {
     private final ActionType type;
     private final Island island;
     private volatile BukkitTask expirationTask;
+    // Choix faits dans la fenêtre de /place
+    private volatile Shape shape = Shape.FULL;
+    private volatile boolean replacing;
+    private volatile Material replaced;
 
     /**
      * Construit une nouvelle instance de données d'action.
@@ -68,6 +74,46 @@ public class ActionData {
      */
     public Island getIsland() {
         return island;
+    }
+
+    /**
+     * @return La forme de la pose dans la sélection (toute la zone si le joueur n'a rien choisi).
+     */
+    public Shape getShape() {
+        return shape;
+    }
+
+    /**
+     * Choisit la forme d'une pose : l'action n'est plus un remplacement.
+     */
+    public void setShape(Shape shape) {
+        this.shape = shape;
+        this.replacing = false;
+        this.replaced = null;
+    }
+
+    /**
+     * @return true si l'action remplace un bloc de la sélection au lieu de remplir ses emplacements libres.
+     */
+    public boolean isReplacing() {
+        return replacing;
+    }
+
+    /**
+     * @return L'objet du bloc à remplacer, ou null tant que le joueur ne l'a pas choisi.
+     */
+    public Material getReplaced() {
+        return replaced;
+    }
+
+    /**
+     * L'action devient un remplacement.
+     *
+     * @param block L'objet du bloc à remplacer, null tant qu'il n'est pas choisi.
+     */
+    public void setReplaced(Material block) {
+        this.replacing = true;
+        this.replaced = block;
     }
 
     /**

@@ -2,6 +2,8 @@ package org.Cry_Legende.sHWorldEditJoueur.utils;
 
 import org.bukkit.command.CommandSender;
 
+import java.util.Locale;
+
 /**
  * Classe utilitaire pour les fonctions communes et répétitives.
  */
@@ -25,5 +27,12 @@ public class Common {
         for (String line : message.split("\n")) {
             sender.sendMessage(Couleurs.composant(line));
         }
+    }
+
+    /**
+     * Écrit un nombre comme les joueurs le lisent : 10 000.
+     */
+    public static String number(long number) {
+        return String.format(Locale.ROOT, "%,d", number).replace(',', ' ');
     }
 }

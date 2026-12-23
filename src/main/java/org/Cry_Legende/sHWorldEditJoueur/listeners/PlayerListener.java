@@ -32,5 +32,9 @@ public class PlayerListener implements Listener {
             // Le 'false' indique de ne pas envoyer de message au joueur, car il est déjà déconnecté.
             plugin.getActionManager().cancelAction(player, false);
         }
+
+        // Sa pose incomplète et son dernier /place ne pourront plus être repris ni défaits.
+        plugin.getActionManager().forgetResume(player);
+        plugin.getWorldEditManager().forgetUndo(player);
     }
 }

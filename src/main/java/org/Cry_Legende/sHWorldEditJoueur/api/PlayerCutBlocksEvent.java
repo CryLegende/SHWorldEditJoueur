@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Blocs que /cut vient de retirer, sur le thread principal, juste avant que le joueur reçoive les objets.
+ * Blocs que le plugin vient de retirer pour un joueur, sur le thread principal, juste avant qu'il reçoive les objets :
+ * /cut, blocs enlevés par un remplacement (le nouveau bloc est déjà à leur place), ou /place défait.
  * <p>
  * Un plugin qui garde des données sur un de ces blocs (ailleurs que dans le bloc lui-même) peut remplacer ce que le
  * joueur reçoit pour ce bloc, par exemple le même bloc avec ses données. Les blocs sont déjà retirés et payés :
@@ -65,7 +66,7 @@ public final class PlayerCutBlocksEvent extends PlayerEvent {
         return drops.get(index);
     }
 
-    /** Vrai si un plugin écoute l'événement : sans écouteur, /cut ne le construit pas. */
+    /** Vrai si un plugin écoute l'événement : sans écouteur, il n'est pas construit. */
     public static boolean hasListeners() {
         return HANDLERS.getRegisteredListeners().length > 0;
     }

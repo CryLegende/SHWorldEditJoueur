@@ -14,24 +14,34 @@ import com.sk89q.worldedit.util.Identifiable;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
-import org.Cry_Legende.sHWorldEditJoueur.Dons;
+import com.sk89q.worldedit.world.block.BlockTypesCache;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
+import org.Cry_Legende.sHWorldEditJoueur.commands.PlaceCommand;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.config.Group;
+import org.Cry_Legende.sHWorldEditJoueur.hooks.PagesHook;
+import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
 import org.Cry_Legende.sHWorldEditJoueur.utils.BlockStates;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.sHWorldEditJoueur.utils.SectionReader;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Shape;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Banner;
+import org.bukkit.block.Block;
+import org.bukkit.block.BrewingStand;
 import org.bukkit.block.Campfire;
+import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.DecoratedPot;
 import org.bukkit.block.EntityBlockStorage;
+import org.bukkit.block.Furnace;
 import org.bukkit.block.Skull;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Leaves;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.entity.Player;
@@ -48,11 +58,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
 /**
- * /place et /cut.
+ * /place (pose, remplacement, bouton [Défaire]) et /cut.
  *
  * <p>Parcourir la sélection est la seule étape longue : elle tourne hors du thread principal ({@link SectionReader}),
  * pour le comptage affiché à la commande comme pour la recherche des blocs à la confirmation. Elle ne modifie rien.
@@ -74,6 +86,23 @@ public class WorldEditManager {
     /** Joueurs dont un parcours ou une action est en cours, îles dont une action est en cours. */
     private final Set<UUID> busyPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> busyIslands = ConcurrentHashMap.newKeySet();
+
+    /** Autres pages d'inventaire du joueur. */
+    private final PagesHook pages = new PagesHook();
+
+    /** Le dernier /place de chaque joueur, tant que son bouton [Défaire] marche. */
+    private final UndoLedger<Placement> undoable = new UndoLedger<>();
+
+    /**
+     * Ce qu'il faut pour défaire une pose.
+     *
+     * @param block  état posé
+     * @param price  prix payé pour chaque bloc
+     * @param blocks blocs posés, avec l'état que chaque position avait avant (air, eau, lave)
+     * @param resume numéro de la pose incomplète que son bouton [Continuer] reprend, 0 si elle est complète
+     */
+    private record Placement(Region region, Island island, ItemStack item, char block, double price, Positions blocks, int resume) {
+    }
 
     public WorldEditManager(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
@@ -134,21 +163,22 @@ public class WorldEditManager {
     }
 
     /**
-     * /place : compte hors du thread principal les emplacements libres de la sélection (arrêt à la limite du groupe),
-     * puis met l'action en attente du clic sur un bloc.
+     * /place : compte hors du thread principal les emplacements libres de la sélection pour chaque forme (arrêt à la
+     * limite du groupe), puis met l'action en attente du clic sur un bloc et ouvre la fenêtre de /place.
      */
     public void requestPlace(Player player, Island island, Region selection, Group group) {
+        ConfigManager config = plugin.getConfigManager();
         if (isBusy(player, island)) {
-            Common.sendMessage(player, plugin.getConfigManager().getMessage("action-in-progress"));
+            Common.sendMessage(player, config.getMessage("action-in-progress"));
             return;
         }
-        int cap = group.getMaxBlocks() > 0 ? group.getMaxBlocks() : Integer.MAX_VALUE;
+        int cap = limitOf(group);
         Region region = selection.clone();
         World world = BukkitAdapter.adapt(player.getWorld());
         org.bukkit.World bukkitWorld = player.getWorld();
         UUID playerId = player.getUniqueId();
         busyPlayers.add(playerId);
-        async(() -> scanPlace(world, bukkitWorld, region, cap, null), (count, error) -> {
+        async(() -> countFree(world, bukkitWorld, region, cap), (free, error) -> {
             busyPlayers.remove(playerId);
             if (!isLive(player)) {
                 return;
@@ -157,27 +187,81 @@ public class WorldEditManager {
                 countError(player, error);
                 return;
             }
+            int count = free[Shape.FULL.ordinal()];
             if (count == 0) {
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-placeable-blocks-in-selection"));
-                return;
+                Common.sendMessage(player, config.getMessage("no-placeable-blocks-in-selection"));
+                // Une zone pleine peut encore se remplacer, depuis la fenêtre
+                if (!config.isPlaceMenu()) return;
             }
-            plugin.getActionManager().startAction(player, region, ActionData.ActionType.PLACE, island);
-            String confirmMessage = plugin.getConfigManager().getMessage("confirm-place")
-                .replace("%amount%", String.valueOf(count))
-                .replace("%price%", plugin.getVaultHook().format(group.getPlacePrice()))
-                .replace("%time%", String.valueOf(plugin.getConfigManager().getCancelTime()));
-            Common.sendMessage(player, confirmMessage);
+            ActionData action = plugin.getActionManager().startAction(player, region, ActionData.ActionType.PLACE, island);
+            if (count > 0) {
+                Message.chat(config, "confirm-place")
+                    .with("amount", Common.number(count))
+                    .with("price", plugin.getVaultHook().format(group.getPlacePrice()))
+                    .with("time", config.getCancelTime())
+                    .send(player);
+            }
+            if (config.isPlaceMenu()) {
+                new PlaceMenu(plugin, action, group, free).openShapes(player);
+            }
         });
     }
 
-    /**
-     * /place confirmé par le clic sur un bloc de l'inventaire ({@link #placeRefusal} déjà vérifié).
-     */
-    public void executePlace(Player player, Region region, ItemStack chosenItem, Island island) {
-        // L'item cliqué est l'objet vivant de l'inventaire : on travaille sur une copie autonome
-        ItemStack template = chosenItem.clone();
-        template.setAmount(1);
+    /** Hors thread principal : emplacements libres de chaque forme, dans l'ordre de {@link Shape}, au plus {@code cap}. */
+    private int[] countFree(World world, org.bukkit.World bukkitWorld, Region region, int cap) {
+        SectionReader reader = new SectionReader(world);
+        int[] free = new int[Shape.values().length];
+        for (Shape shape : Shape.values()) {
+            // Aucun emplacement libre dans toute la zone : aucun non plus dans ses murs ou son sol
+            if (shape == Shape.FULL || free[Shape.FULL.ordinal()] > 0) {
+                free[shape.ordinal()] = scanPlace(reader, bukkitWorld, region, shape, cap, null, 0);
+            }
+        }
+        return free;
+    }
 
+    /**
+     * Action de /place confirmée par le clic sur un bloc de l'inventaire ({@link #placeRefusal} déjà vérifié) : pose dans
+     * la forme choisie, ou remplacement.
+     *
+     * @param chosen copie du bloc cliqué
+     */
+    public void executePlace(Player player, ActionData action, ItemStack chosen) {
+        if (action.isReplacing()) {
+            replace(player, action.getRegion(), action.getReplaced(), chosen, action.getIsland(), 0);
+        } else {
+            place(player, action.getRegion(), action.getShape(), chosen, action.getIsland(), 0);
+        }
+    }
+
+    /**
+     * Bouton [Continuer] : reprend la dernière pose incomplète du joueur avec les blocs qu'il a maintenant.
+     *
+     * @param id numéro du bouton, 0 pour la dernière
+     */
+    public void resumePlace(Player player, int id) {
+        ActionManager.Resume resume = plugin.getActionManager().getResume(player, id);
+        if (resume == null) {
+            Message.chat(plugin.getConfigManager(), "continue-gone").send(player);
+            return;
+        }
+        if (!isInWorldOf(player, resume.region())) {
+            return;
+        }
+        if (resume.replaced() != null) {
+            replace(player, resume.region(), resume.replaced(), resume.item().clone(), resume.island(), resume.id());
+        } else {
+            place(player, resume.region(), resume.shape(), resume.item().clone(), resume.island(), resume.id());
+        }
+    }
+
+    /**
+     * Cherche les emplacements libres de la forme, puis pose.
+     *
+     * @param template un exemplaire du bloc à poser
+     * @param resumed  numéro de la pose reprise, 0 pour une nouvelle
+     */
+    private void place(Player player, Region region, Shape shape, ItemStack template, Island island, int resumed) {
         // L'état du joueur a pu changer pendant le délai de confirmation (île quittée, droits retirés...)
         if (!isActionStillValid(player, region, island)) {
             return;
@@ -186,53 +270,66 @@ public class WorldEditManager {
             Common.sendMessage(player, plugin.getConfigManager().getMessage("action-in-progress"));
             return;
         }
-        int playerBlockCount = countItems(player, template);
-        if (playerBlockCount == 0) {
-            Common.sendMessage(player, plugin.getConfigManager().getMessage("no-blocks")
-                .replace("%type%", prettyName(template.getType())));
+        int owned = countItems(player, template);
+        if (owned == 0) {
+            noBlocks(player, template);
             return;
         }
 
         Group group = plugin.getConfigManager().getPlayerGroup(player);
-        int maxAllowedByPerm = group.getMaxBlocks();
-        boolean cappedByPermission = maxAllowedByPerm > 0 && playerBlockCount > maxAllowedByPerm;
-        int budget = cappedByPermission ? maxAllowedByPerm : playerBlockCount;
+        int cap = limitOf(group);
+        int budget = Math.min(owned, cap);
+        // Le parcours continue après les blocs à poser pour dire ce qu'il restera, au plus une action de plus
+        int limit = (int) Math.min(Integer.MAX_VALUE, (long) budget + cap);
 
         Job job = new Job(player, region, island, group, worldOf(player, region));
-        BlockState block = BukkitAdapter.adapt(template.getType().createBlockData());
+        BlockState block = placedState(template.getType());
         Positions found = new Positions(Math.min(budget, 4096));
         lock(job);
-        async(() -> scanPlace(job.world, job.bukkitWorld, region, budget, found),
-            (count, error) -> applyPlace(job, found, error, template, block, cappedByPermission));
+        async(() -> scanPlace(new SectionReader(job.world), job.bukkitWorld, region, shape, limit, found, budget),
+            (total, error) -> applyPlace(job, shape, found, total, limit, error, template, block, resumed));
     }
 
-    /** Hors thread principal : emplacements libres (air, eau, lave) non protégés, dans l'ordre de WorldEdit. */
-    private int scanPlace(World world, org.bukkit.World bukkitWorld, Region region, int limit, Positions out) {
-        SectionReader reader = new SectionReader(world);
+    /** État posé pour un bloc de l'inventaire. */
+    private static BlockState placedState(Material type) {
+        BlockData data = type.createBlockData();
+        // Des feuilles posées par un joueur ne tombent pas : sans ce réglage, elles disparaîtraient d'elles-mêmes
+        if (data instanceof Leaves leaves) {
+            leaves.setPersistent(true);
+        }
+        return BukkitAdapter.adapt(data);
+    }
+
+    /**
+     * Hors thread principal : compte les emplacements libres (air, eau, lave) non protégés de la forme, au plus
+     * {@code limit}, et garde les {@code keep} premiers dans {@code out}.
+     */
+    private int scanPlace(SectionReader reader, org.bukkit.World bukkitWorld, Region region, Shape shape, int limit,
+                          Positions out, int keep) {
         ConfigManager config = plugin.getConfigManager();
-        int found = 0;
-        for (BlockVector3 pt : region) {
-            int x = pt.x();
-            int y = pt.y();
-            int z = pt.z();
+        int[] found = {0};
+        shape.forEach(region, (x, y, z) -> {
             char state = reader.state(x, y, z);
             if (!states.replaceable[state] || config.isProtected(bukkitWorld, x, y, z)) {
-                continue;
+                return true;
             }
-            if (out != null) {
+            if (found[0] < keep) {
                 out.add(x, y, z, state);
             }
-            if (++found >= limit) {
-                break;
-            }
-        }
-        return found;
+            return ++found[0] < limit;
+        });
+        return found[0];
     }
 
-    /** Thread principal, en un tick : relecture, paiement, pose, contrôle. */
-    private void applyPlace(Job job, Positions found, Throwable scanError, ItemStack template, BlockState block,
-                            boolean cappedByPermission) {
+    /**
+     * Thread principal, en un tick : relecture, paiement, pose, contrôle.
+     *
+     * @param total emplacements libres vus par le parcours, qui s'arrête à {@code limit}
+     */
+    private void applyPlace(Job job, Shape shape, Positions found, Integer total, int limit, Throwable scanError,
+                            ItemStack template, BlockState block, int resumed) {
         Player player = job.player;
+        ConfigManager config = plugin.getConfigManager();
         try {
             if (scanError != null) {
                 if (isLive(player)) countError(player, scanError);
@@ -245,52 +342,50 @@ public class WorldEditManager {
             }
             int available = countItems(player, template);
             if (available == 0) {
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-blocks")
-                    .replace("%type%", prettyName(template.getType())));
+                noBlocks(player, template);
                 return;
             }
 
             // Un bloc posé depuis le parcours n'est jamais écrasé
             SectionReader reader = new SectionReader(job.world);
-            ConfigManager config = plugin.getConfigManager();
             Positions targets = new Positions(Math.min(found.size, available));
-            for (int i = 0; i < found.size && targets.size < available; i++) {
+            int gone = 0;
+            for (int i = 0; i < found.size; i++) {
                 int x = found.x[i], y = found.y[i], z = found.z[i];
                 char state = reader.state(x, y, z);
-                if (states.replaceable[state] && !config.isProtected(job.bukkitWorld, x, y, z)) {
+                if (!states.replaceable[state] || config.isProtected(job.bukkitWorld, x, y, z)) {
+                    gone++;
+                } else if (targets.size < available) {
                     targets.add(x, y, z, state);
                 }
             }
             if (targets.size == 0) {
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-placeable-blocks-in-selection"));
+                Common.sendMessage(player, config.getMessage("no-placeable-blocks-in-selection"));
                 return;
             }
 
             double price = job.group.getPlacePrice();
             int amount = targets.size;
             if (!plugin.getVaultHook().has(player, amount * price)) {
-                double missing = amount * price - plugin.getVaultHook().getBalance(player);
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-money")
-                    .replace("%missing%", plugin.getVaultHook().format(missing)));
+                noMoney(player, amount * price);
                 return;
             }
             if (!plugin.getVaultHook().withdraw(player, amount * price)) {
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-money-transaction-failed"));
+                Common.sendMessage(player, config.getMessage("no-money-transaction-failed"));
                 return;
             }
-            int removed = removeItems(player, template, amount);
-            if (removed < amount) {
-                plugin.getVaultHook().depositPlayer(player, (amount - removed) * price);
-                amount = removed;
+            Taken taken = removeItems(player, template, amount);
+            if (taken.total() < amount) {
+                plugin.getVaultHook().depositPlayer(player, (amount - taken.total()) * price);
+                amount = taken.total();
                 if (amount == 0) {
-                    Common.sendMessage(player, plugin.getConfigManager().getMessage("no-blocks")
-                        .replace("%type%", prettyName(template.getType())));
+                    noBlocks(player, template);
                     return;
                 }
             }
 
             try {
-            Throwable setError = setBlocks(job.world, job.player, targets, amount, block);
+                Throwable setError = setBlocks(job.world, job.player, targets, amount, i -> block);
 
                 // Seuls les blocs réellement posés sont payés. Comparaison par type : FAWE peut raccorder une barrière ou un
                 // mur à ses voisins, son état final n'est alors plus celui demandé.
@@ -305,36 +400,74 @@ public class WorldEditManager {
                         + " (" + placed.size + "/" + amount + " blocs posés)", setError);
                 }
                 if (placed.size == 0) {
-                    Common.sendMessage(player, plugin.getConfigManager().getMessage("worldedit-error")
-                        .replace("%error%", String.valueOf(setError != null ? setError.getMessage() : "aucun bloc posé")));
+                    worldEditError(player, setError, "aucun bloc posé");
                     return;
                 }
 
-                // N'avertir que si la limite du groupe a réellement borné la pose
-                int maxAllowedByPerm = job.group.getMaxBlocks();
-                if (cappedByPermission && placed.size >= maxAllowedByPerm) {
-                    Common.sendMessage(player, plugin.getConfigManager().getMessage("limit-exceeded")
-                        .replace("%max%", String.valueOf(maxAllowedByPerm)));
-                }
-
-                Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(template);
-                if (blockKey != null) {
-                    job.island.handleBlockPlace(blockKey, placed.size);
-                }
-                markChunksDirty(job.island, job.bukkitWorld, placed);
+                countPlaced(job, template, placed);
 
                 double charged = placed.size * price;
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("placed-success")
-                    .replace("%amount%", String.valueOf(placed.size))
-                    .replace("%type%", prettyName(template.getType()))
-                    .replace("%price%", plugin.getVaultHook().format(charged)));
-                plugin.getConfigManager().playBuildSound(player);
+                Message.chat(config, "placed-success")
+                    .with("amount", Common.number(placed.size))
+                    .block("type", placedType)
+                    .with("price", plugin.getVaultHook().format(charged))
+                    .send(player);
+                if (taken.stored() > 0) {
+                    Message.chat(config, "placed-from-pages").with("amount", Common.number(taken.stored())).send(player);
+                }
+
+                // Zone pas finie : dire ce qui manque et proposer de reprendre
+                int remaining = total - gone - placed.size;
+                int resume = 0;
+                if (remaining > 0 && notPlaced == 0) {
+                    boolean capped = amount >= limitOf(job.group);
+                    resume = offerResume(job, shape, null, template, remaining, total >= limit, capped ? "stop-limit" : "stop-blocks");
+                } else {
+                    forgetResume(player, resumed);
+                }
+                offerUndo(job, new Placement(job.region, job.island, template, block.getOrdinalChar(), price, placed, resume));
+                config.playBuildSound(player);
                 plugin.getLogManager().logPlace(player, placed.size, template.getType(), charged);
             } catch (RuntimeException e) {
                 paidFailure(player, "/place", amount * price, template.getType(), amount, e);
             }
         } finally {
             unlock(job);
+        }
+    }
+
+    /** Thread principal : les blocs posés entrent dans le compte de l'île (niveau et valeur). */
+    private void countPlaced(Job job, ItemStack template, Positions placed) {
+        Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(template);
+        if (blockKey != null) {
+            job.island.handleBlockPlace(blockKey, placed.size);
+        }
+        markChunksDirty(job.island, job.bukkitWorld, placed);
+    }
+
+    /**
+     * Dit ce qu'il reste dans la zone et pourquoi l'action s'est arrêtée, avec le bouton [Continuer].
+     *
+     * @param more   vrai si {@code remaining} n'est qu'un minimum (le parcours s'est arrêté avant la fin de la zone)
+     * @param reason clé du texte qui dit pourquoi
+     * @return numéro de la pose à reprendre
+     */
+    private int offerResume(Job job, Shape shape, Material replaced, ItemStack template, int remaining, boolean more, String reason) {
+        ConfigManager config = plugin.getConfigManager();
+        int id = plugin.getActionManager().rememberResume(job.player, job.region, shape, replaced, template, job.island);
+        String amount = Common.number(remaining);
+        Message.chat(config, "incomplete")
+            .with("remaining", more ? config.getText("at-least").replace("%amount%", amount) : amount)
+            .with("reason", config.getText(reason).replace("%max%", Common.number(job.group.getMaxBlocks())))
+            .button("continue-button", "/place " + PlaceCommand.RESUME + " " + id)
+            .send(job.player);
+        return id;
+    }
+
+    /** Oublie une pose incomplète reprise jusqu'au bout. Une autre pose incomplète, commencée depuis, reste. */
+    private void forgetResume(Player player, int id) {
+        if (id != 0 && plugin.getActionManager().getResume(player, id) != null) {
+            plugin.getActionManager().forgetResume(player);
         }
     }
 
@@ -362,12 +495,450 @@ public class WorldEditManager {
     }
 
     // ------------------------------------------------------------------------------------------------------------
+    // Bouton [Défaire]
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** Retient la pose qui vient d'être faite et propose de la défaire, le temps réglé dans la config. */
+    private void offerUndo(Job job, Placement placement) {
+        ConfigManager config = plugin.getConfigManager();
+        int seconds = config.getUndoTime();
+        if (seconds <= 0) {
+            return;
+        }
+        int id = undoable.record(job.playerId, job.bukkitWorld.getUID(), placement.blocks().keys(), placement).id;
+        // Seulement le numéro : la tâche ne garde pas en mémoire une pose déjà défaite ou remplacée
+        UUID playerId = job.playerId;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> undoable.forget(playerId, id), seconds * 20L);
+        boolean minutes = seconds % 60 == 0;
+        Message.chat(config, "undo-offer")
+            .with("time", config.getText(minutes ? "time-minutes" : "time-seconds")
+                .replace("%amount%", String.valueOf(minutes ? seconds / 60 : seconds)))
+            .button("undo-button", "/place " + PlaceCommand.UNDO + " " + id)
+            .send(job.player);
+    }
+
+    /** Vrai si le dernier /place du joueur peut encore être défait. */
+    public boolean canUndo(Player player) {
+        return undoable.find(player.getUniqueId(), 0) != null;
+    }
+
+    /** Le joueur est parti : son dernier /place ne se défait plus. */
+    public void forgetUndo(Player player) {
+        undoable.forget(player.getUniqueId(), 0);
+    }
+
+    /** Vrai si au moins une pose peut être défaite : sinon les événements de blocs n'ont rien à signaler. */
+    public boolean hasUndoable() {
+        return !undoable.isEmpty();
+    }
+
+    /** Un bloc vient d'être cassé, posé ou déplacé : il ne fera plus partie d'une pose à défaire. Tout thread. */
+    public void blockChanged(Block block) {
+        undoable.touch(block.getWorld().getUID(), Positions.pack(block.getX(), block.getY(), block.getZ()));
+    }
+
+    /**
+     * Bouton [Défaire] : enlève les blocs du dernier /place qui sont encore en place, tels que posés, et les rend avec
+     * leur part du prix.
+     *
+     * @param id numéro du bouton, 0 pour la dernière pose
+     */
+    public void undoPlace(Player player, int id) {
+        ConfigManager config = plugin.getConfigManager();
+        UndoLedger.Pose<Placement> pose = undoable.find(player.getUniqueId(), id);
+        if (pose == null) {
+            Message.chat(config, "undo-gone").send(player);
+            return;
+        }
+        Placement placement = pose.data;
+        if (!isInWorldOf(player, placement.region()) || !isActionStillValid(player, placement.region(), placement.island())) {
+            return;
+        }
+        if (isBusy(player, placement.island())) {
+            Common.sendMessage(player, config.getMessage("action-in-progress"));
+            return;
+        }
+        Job job = new Job(player, placement.region(), placement.island(), config.getPlayerGroup(player),
+            worldOf(player, placement.region()));
+        lock(job);
+        // Première lecture hors du thread principal : elle charge les chunks de la pose sans bloquer le serveur
+        async(() -> {
+            SectionReader reader = new SectionReader(job.world);
+            Positions blocks = placement.blocks();
+            for (int i = 0; i < blocks.size; i++) {
+                reader.state(blocks.x[i], blocks.y[i], blocks.z[i]);
+            }
+            return blocks.size;
+        }, (read, error) -> applyUndo(job, pose, error));
+    }
+
+    /** Thread principal, en un tick : relecture, retrait, contrôle, puis blocs et argent rendus. */
+    private void applyUndo(Job job, UndoLedger.Pose<Placement> pose, Throwable readError) {
+        Player player = job.player;
+        ConfigManager config = plugin.getConfigManager();
+        try {
+            if (readError != null) {
+                if (isLive(player)) countError(player, readError);
+                return;
+            }
+            // Rien n'a encore changé : la pose reste défaisable
+            if (!isLive(player) || !isActionStillValid(player, job.region, job.island)) {
+                return;
+            }
+            // À partir d'ici la pose est prise : un second clic ne trouvera plus rien à défaire
+            int[] still = undoable.claim(pose);
+            if (still == null) {
+                Message.chat(config, "undo-gone").send(player);
+                return;
+            }
+            Placement placement = pose.data;
+            Positions blocks = placement.blocks();
+            Material type = placement.item().getType();
+
+            // Encore ce bloc, tel que posé : ni doublé, ni entamé, ni rempli, ni pris par un autre plugin
+            SectionReader reader = new SectionReader(job.world);
+            Map<Character, Boolean> intact = new HashMap<>();
+            Positions targets = new Positions(still.length);
+            char[] before = new char[still.length];
+            for (int i : still) {
+                int x = blocks.x[i], y = blocks.y[i], z = blocks.z[i];
+                char state = reader.state(x, y, z);
+                if (!intact.computeIfAbsent(state, now -> states.sameAsPlaced(now, placement.block()))
+                    || config.isProtected(job.bukkitWorld, x, y, z)
+                    || (states.tile[state] && (holdsSomething(job.bukkitWorld, x, y, z) || wasUsed(job.bukkitWorld, x, y, z)))) {
+                    continue;
+                }
+                before[targets.size] = blocks.state[i];
+                targets.add(x, y, z, state);
+            }
+            forgetResume(player, placement.resume());
+            if (targets.size == 0) {
+                Message.chat(config, "undo-nothing").send(player);
+                return;
+            }
+
+            try {
+                // L'eau ou la lave remplie par la pose revient avec le reste
+                Throwable setError = setBlocks(job.world, player, targets, targets.size, i -> BlockTypesCache.states[before[i]]);
+                Positions removed = changed(job.world, targets, targets.size, state -> states.material[state] != type);
+                if (setError != null || removed.size == 0) {
+                    plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit en défaisant le /place de " + player.getName()
+                        + " (" + removed.size + "/" + targets.size + " blocs retirés)", setError);
+                }
+                if (removed.size == 0) {
+                    Common.sendMessage(player, config.getMessage("internal-error"));
+                    return;
+                }
+
+                // Un plugin qui garde des données sur un de ces blocs peut remplacer l'objet rendu pour lui
+                PlayerCutBlocksEvent event = PlayerCutBlocksEvent.hasListeners() ? cutEvent(job, removed) : null;
+                Map<ItemStack, Integer> items = new LinkedHashMap<>();
+                for (int i = 0; i < removed.size; i++) {
+                    List<ItemStack> replaced = event == null ? null : event.getDrops(i);
+                    if (replaced == null) {
+                        items.merge(placement.item(), 1, Integer::sum);
+                    } else {
+                        addItems(items, replaced);
+                    }
+                }
+                Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(placement.item());
+                if (blockKey != null) {
+                    job.island.handleBlockBreak(blockKey, removed.size);
+                }
+                giveItemsToPlayer(player, items);
+
+                double money = removed.size * placement.price();
+                if (!plugin.getVaultHook().depositPlayer(player, money)) {
+                    plugin.getLogger().severe("/place défait par " + player.getName() + " : " + plugin.getVaultHook().format(money)
+                        + " n'ont pas pu être rendus, à rembourser à la main.");
+                }
+
+                Message.chat(config, "undo-success")
+                    .with("amount", Common.number(removed.size))
+                    .block("type", type)
+                    .with("price", plugin.getVaultHook().format(money))
+                    .send(player);
+                int missing = blocks.size - removed.size;
+                if (missing > 0) {
+                    Message.chat(config, "undo-missing").with("amount", Common.number(missing)).send(player);
+                }
+                config.playCutSound(player);
+                plugin.getLogManager().logUndo(player, removed.size, blocks.size, type, money);
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(Level.SEVERE, "/place de " + player.getName() + " défait en partie : " + targets.size + " "
+                    + type + " et " + plugin.getVaultHook().format(targets.size * placement.price())
+                    + " à vérifier et rendre à la main si besoin.", e);
+                Common.sendMessage(player, config.getMessage("internal-error"));
+            }
+        } finally {
+            unlock(job);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Remplacer un bloc par un autre (fenêtre de /place)
+    // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Compte hors du thread principal les blocs de la sélection qu'on peut remplacer, rangés par objet (une torche murale
+     * est une torche), les plus nombreux d'abord.
+     *
+     * @param then reçoit la liste sur le thread principal ; pas appelé si le joueur est parti ou si une autre de ses
+     *             actions tourne déjà (double clic)
+     */
+    public void listReplaceable(Player player, ActionData action, Consumer<List<PlaceMenu.Replaceable>> then) {
+        if (isBusy(player, action.getIsland())) {
+            return;
+        }
+        Region region = action.getRegion();
+        World world = worldOf(player, region);
+        org.bukkit.World bukkitWorld = BukkitAdapter.adapt(world);
+        UUID playerId = player.getUniqueId();
+        busyPlayers.add(playerId);
+        Map<Material, Material> blockOf = new EnumMap<>(Material.class);
+        async(() -> {
+            Map<Material, Integer> counts = new EnumMap<>(Material.class);
+            scanReplaceable(world, bukkitWorld, region, null, (state, x, y, z) -> {
+                counts.merge(states.item[state], 1, Integer::sum);
+                blockOf.putIfAbsent(states.item[state], states.material[state]);
+            });
+            return counts;
+        }, (counts, error) -> {
+            busyPlayers.remove(playerId);
+            if (!isLive(player)) {
+                return;
+            }
+            if (error != null) {
+                countError(player, error);
+                return;
+            }
+            List<PlaceMenu.Replaceable> found = new ArrayList<>();
+            counts.forEach((item, amount) ->
+                found.add(new PlaceMenu.Replaceable(item, amount, dropsOf(blockOf.get(item)).isEmpty())));
+            found.sort(Comparator.comparingInt(PlaceMenu.Replaceable::amount).reversed());
+            then.accept(found);
+        });
+    }
+
+    /**
+     * Hors thread principal : donne chaque bloc de la sélection que /cut saurait couper, sauf l'eau, la lave (/place les
+     * remplit) et les blocs en deux parties (porte, lit, grande plante : /place n'en pose pas non plus).
+     *
+     * @param only seulement les blocs que pose cet objet, null pour tous
+     */
+    private void scanReplaceable(World world, org.bukkit.World bukkitWorld, Region region, Material only, BlockVisitor visitor) {
+        SectionReader reader = new SectionReader(world);
+        ConfigManager config = plugin.getConfigManager();
+        Set<Material> banned = config.getBannedCut();
+        for (BlockVector3 pt : region) {
+            int x = pt.x();
+            int y = pt.y();
+            int z = pt.z();
+            char state = reader.state(x, y, z);
+            Material item = states.item[state];
+            if (item == null || (only != null && item != only) || !isCuttable(state, banned) || states.replaceable[state]
+                || states.twoPart[state] || config.isProtected(bukkitWorld, x, y, z)) {
+                continue;
+            }
+            visitor.visit(state, x, y, z);
+        }
+    }
+
+    /**
+     * Remplace dans la sélection les blocs que pose l'objet {@code old} : enlevés comme par /cut, le nouveau bloc posé
+     * comme par /place, aux deux prix.
+     *
+     * @param template un exemplaire du bloc à poser
+     * @param resumed  numéro du remplacement repris, 0 pour un nouveau
+     */
+    private void replace(Player player, Region region, Material old, ItemStack template, Island island, int resumed) {
+        if (!isActionStillValid(player, region, island)) {
+            return;
+        }
+        if (isBusy(player, island)) {
+            Common.sendMessage(player, plugin.getConfigManager().getMessage("action-in-progress"));
+            return;
+        }
+        if (countItems(player, template) == 0) {
+            noBlocks(player, template);
+            return;
+        }
+        Group group = plugin.getConfigManager().getPlayerGroup(player);
+        int cap = limitOf(group);
+        Job job = new Job(player, region, island, group, worldOf(player, region));
+        BlockState block = placedState(template.getType());
+        Positions found = new Positions(Math.min(cap, 4096));
+        lock(job);
+        async(() -> {
+            int[] total = {0};
+            scanReplaceable(job.world, job.bukkitWorld, region, old, (state, x, y, z) -> {
+                if (total[0]++ < cap) {
+                    found.add(x, y, z, state);
+                }
+            });
+            return total[0];
+        }, (total, error) -> applyReplace(job, old, found, total, error, template, block, resumed));
+    }
+
+    /**
+     * Thread principal, en un tick : relecture, calcul de ce que le joueur peut faire, paiement, remplacement, contrôle,
+     * objets rendus.
+     *
+     * @param total blocs à remplacer dans toute la sélection ; {@code found} s'arrête à la limite du groupe
+     */
+    private void applyReplace(Job job, Material old, Positions found, Integer total, Throwable scanError, ItemStack template,
+                              BlockState block, int resumed) {
+        Player player = job.player;
+        ConfigManager config = plugin.getConfigManager();
+        try {
+            if (scanError != null) {
+                if (isLive(player)) countError(player, scanError);
+                return;
+            }
+            if (!isLive(player) || !isActionStillValid(player, job.region, job.island)) {
+                return;
+            }
+
+            // Comme /cut : seuls les blocs restés identiques depuis le parcours, sans contenu
+            SectionReader reader = new SectionReader(job.world);
+            Positions targets = new Positions(found.size);
+            int keptFull = 0;
+            int gone = 0;
+            for (int i = 0; i < found.size; i++) {
+                int x = found.x[i], y = found.y[i], z = found.z[i];
+                char state = reader.state(x, y, z);
+                if (state != found.state[i] || config.isProtected(job.bukkitWorld, x, y, z)) {
+                    gone++;
+                } else if (states.tile[state] && holdsSomething(job.bukkitWorld, x, y, z)) {
+                    keptFull++;
+                } else {
+                    targets.add(x, y, z, state);
+                }
+            }
+            if (targets.size == 0) {
+                Common.sendMessage(player, config.getMessage(keptFull > 0 ? "cut-kept-containers-only" : "replace-nothing"));
+                return;
+            }
+
+            double price = job.group.getCutPrice() + job.group.getPlacePrice();
+            ReplacePlan plan = planReplace(player, targets, template, price);
+            int amount = plan.count();
+            if (amount == 0 && plan.stop() == ReplacePlan.Stop.ROOM) {
+                Message.chat(config, "replace-no-room").send(player);
+                return;
+            }
+            if (amount == 0 && plan.stop() == ReplacePlan.Stop.BLOCKS) {
+                noBlocks(player, template);
+                return;
+            }
+            if (amount == 0 || !plugin.getVaultHook().has(player, amount * price)) {
+                noMoney(player, Math.min(targets.size, countItems(player, template)) * price);
+                return;
+            }
+            if (!plugin.getVaultHook().withdraw(player, amount * price)) {
+                Common.sendMessage(player, config.getMessage("no-money-transaction-failed"));
+                return;
+            }
+            Taken taken = removeItems(player, template, amount);
+            if (taken.total() < amount) {
+                plugin.getVaultHook().depositPlayer(player, (amount - taken.total()) * price);
+                amount = taken.total();
+                if (amount == 0) {
+                    noBlocks(player, template);
+                    return;
+                }
+            }
+
+            try {
+                Throwable setError = setBlocks(job.world, player, targets, amount, i -> block);
+
+                // Seuls les blocs réellement remplacés sont payés, pris et rendus
+                Material newType = template.getType();
+                Positions replaced = changed(job.world, targets, amount, state -> states.material[state] == newType);
+                int notReplaced = amount - replaced.size;
+                if (notReplaced > 0) {
+                    refund(player, template, notReplaced, notReplaced * price);
+                }
+                if (setError != null) {
+                    plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit pendant un remplacement pour " + player.getName()
+                        + " (" + replaced.size + "/" + amount + " blocs remplacés)", setError);
+                }
+                if (replaced.size == 0) {
+                    worldEditError(player, setError, "aucun bloc remplacé");
+                    return;
+                }
+
+                Map<ItemStack, Integer> drops = takeDown(job, replaced);
+                countPlaced(job, template, replaced);
+                giveItemsToPlayer(player, drops);
+
+                double charged = replaced.size * price;
+                Message.chat(config, "replaced-success")
+                    .with("amount", Common.number(replaced.size))
+                    .block("old", old)
+                    .block("type", newType)
+                    .with("price", plugin.getVaultHook().format(charged))
+                    .send(player);
+                if (keptFull > 0) {
+                    Common.sendMessage(player, config.getMessage("cut-kept-containers").replace("%amount%", String.valueOf(keptFull)));
+                }
+                int remaining = total - gone - keptFull - replaced.size;
+                if (remaining > 0 && notReplaced == 0) {
+                    offerResume(job, Shape.FULL, old, template, remaining, false, switch (plan.stop()) {
+                        case BLOCKS -> "stop-blocks";
+                        case MONEY -> "stop-money";
+                        case ROOM -> "stop-room";
+                        case NONE -> "stop-limit";
+                    });
+                } else {
+                    forgetResume(player, resumed);
+                }
+                config.playBuildSound(player);
+                plugin.getLogManager().logReplace(player, replaced.size, old, newType, charged, describe(drops));
+            } catch (RuntimeException e) {
+                paidFailure(player, "remplacement", amount * price, template.getType(), amount, e);
+            }
+        } finally {
+            unlock(job);
+        }
+    }
+
+    /** Combien de ces blocs le joueur peut remplacer avec ses blocs, son argent et sa place. */
+    private ReplacePlan planReplace(Player player, Positions targets, ItemStack template, double price) {
+        Map<Material, List<ItemStack>> dropsOfBlock = new EnumMap<>(Material.class);
+        int[] returned = new int[targets.size];
+        for (int i = 0; i < targets.size; i++) {
+            char state = targets.state[i];
+            for (ItemStack drop : dropsOfBlock.computeIfAbsent(states.material[state], this::dropsOf)) {
+                returned[i] += drop.getAmount() * states.cutItems[state];
+            }
+        }
+        // Un bloc peut rendre deux objets (pot garni) : la plus petite des deux places vaut pour les deux
+        long room = Long.MAX_VALUE;
+        int returnedStack = Integer.MAX_VALUE;
+        for (List<ItemStack> drops : dropsOfBlock.values()) {
+            for (ItemStack drop : drops) {
+                room = Math.min(room, pages.freeSpace(player, drop.asOne()));
+                returnedStack = Math.min(returnedStack, drop.getMaxStackSize());
+            }
+        }
+        int[] worn = Arrays.stream(player.getInventory().getStorageContents())
+            .filter(item -> item != null && item.isSimilar(template))
+            .mapToInt(ItemStack::getAmount)
+            .toArray();
+        // Rien n'est rendu (verre, glace...) : la place ne manque jamais
+        boolean nothing = room == Long.MAX_VALUE;
+        return ReplacePlan.of(returned, countItems(player, template), worn, template.getMaxStackSize(),
+            nothing ? 0 : returnedStack, nothing ? 0 : room, plugin.getVaultHook().getBalance(player), price);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
     // /cut
     // ------------------------------------------------------------------------------------------------------------
 
     /**
      * /cut : compte hors du thread principal les blocs à couper (arrêt dès que la limite du groupe est dépassée),
-     * puis met l'action en attente de /cut confirm.
+     * puis met l'action en attente du bouton [Couper] (ou de /cut confirm) et annonce le prix total.
      */
     public void requestCut(Player player, Island island, Region selection, Group group) {
         if (isBusy(player, island)) {
@@ -399,12 +970,15 @@ public class WorldEditManager {
                 return;
             }
             plugin.getActionManager().startAction(player, region, ActionData.ActionType.CUT, island);
-            String confirmMessage = plugin.getConfigManager().getMessage("confirm-cut")
-                .replace("%amount%", String.valueOf(count))
-                .replace("%price%", plugin.getVaultHook().format(group.getCutPrice()))
-                .replace("%total_price%", plugin.getVaultHook().format(count * group.getCutPrice()))
-                .replace("%time%", String.valueOf(plugin.getConfigManager().getCancelTime()));
-            Common.sendMessage(player, confirmMessage);
+            ConfigManager config = plugin.getConfigManager();
+            Message.chat(config, "cut-question")
+                .with("amount", Common.number(count))
+                .with("price", plugin.getVaultHook().format(group.getCutPrice()))
+                .with("total_price", plugin.getVaultHook().format(count * group.getCutPrice()))
+                .with("time", config.getCancelTime())
+                .button("cut-button", "/cut " + config.getConfirmWord())
+                .button("cancel-button", "/cut " + config.getCancelWord())
+                .send(player);
         });
     }
 
@@ -448,9 +1022,7 @@ public class WorldEditManager {
             int y = pt.y();
             int z = pt.z();
             char state = reader.state(x, y, z);
-            // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
-            if (states.neverCut[state] || banned.contains(states.material[state]) || banned.contains(states.item[state])
-                || config.isProtected(bukkitWorld, x, y, z)) {
+            if (!isCuttable(state, banned) || config.isProtected(bukkitWorld, x, y, z)) {
                 continue;
             }
             if (out != null) {
@@ -461,6 +1033,13 @@ public class WorldEditManager {
             }
         }
         return found;
+    }
+
+    /** Bloc que /cut a le droit de prendre : ni air, ni incassable en survie, ni interdit par banned-blocks.cut. */
+    private boolean isCuttable(char state, Set<Material> banned) {
+        // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
+        return !states.neverCut[state] && !banned.contains(states.material[state])
+            && (states.item[state] == null || !banned.contains(states.item[state]));
     }
 
     /** Thread principal, en un tick : relecture, paiement, retrait, contrôle, objets rendus. */
@@ -509,9 +1088,7 @@ public class WorldEditManager {
             double price = job.group.getCutPrice();
             double cost = targets.size * price;
             if (!plugin.getVaultHook().has(player, cost)) {
-                double missing = cost - plugin.getVaultHook().getBalance(player);
-                Common.sendMessage(player, plugin.getConfigManager().getMessage("no-money")
-                    .replace("%missing%", plugin.getVaultHook().format(missing)));
+                noMoney(player, cost);
                 return;
             }
             if (!plugin.getVaultHook().withdraw(player, cost)) {
@@ -520,7 +1097,8 @@ public class WorldEditManager {
             }
 
             try {
-            Throwable setError = setBlocks(job.world, job.player, targets, targets.size, BlockTypes.AIR.getDefaultState());
+                BlockState air = BlockTypes.AIR.getDefaultState();
+                Throwable setError = setBlocks(job.world, job.player, targets, targets.size, i -> air);
 
                 // Seuls les blocs réellement retirés sont payés et rendus
                 Positions cut = changed(job.world, targets, targets.size, state -> state == airState);
@@ -533,55 +1111,16 @@ public class WorldEditManager {
                         + " (" + cut.size + "/" + targets.size + " blocs retirés)", setError);
                 }
                 if (cut.size == 0) {
-                    Common.sendMessage(player, plugin.getConfigManager().getMessage("worldedit-error")
-                        .replace("%error%", String.valueOf(setError != null ? setError.getMessage() : "aucun bloc retiré")));
+                    worldEditError(player, setError, "aucun bloc retiré");
                     return;
                 }
 
-                // Un plugin qui garde des données sur un bloc coupé peut remplacer les objets rendus pour lui
-                PlayerCutBlocksEvent cutEvent = PlayerCutBlocksEvent.hasListeners() ? cutEvent(job, cut) : null;
-                Map<ItemStack, Integer> drops = new LinkedHashMap<>();
-
-                // Objets rendus et blocs retirés du compte de l'île, par matériau. cut.state garde l'état d'avant la coupe.
-                Map<Material, Integer> items = new EnumMap<>(Material.class);
-                Map<Material, Integer> islandBlocks = new EnumMap<>(Material.class);
-                for (int i = 0; i < cut.size; i++) {
-                    char state = cut.state[i];
-                    Material material = states.material[state];
-                    List<ItemStack> replaced = cutEvent == null ? null : cutEvent.getDrops(i);
-                    if (replaced == null) {
-                        items.merge(material, (int) states.cutItems[state], Integer::sum);
-                    } else {
-                        for (ItemStack drop : replaced) {
-                            ItemStack key = drop.clone();
-                            key.setAmount(1);
-                            drops.merge(key, drop.getAmount(), Integer::sum);
-                        }
-                    }
-                    islandBlocks.merge(material, (int) states.islandAmount[state], Integer::sum);
-                }
-                for (Map.Entry<Material, Integer> entry : islandBlocks.entrySet()) {
-                    Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(entry.getKey(), (short) 0);
-                    if (blockKey == null) continue;
-                    try {
-                        job.island.handleBlockBreak(blockKey, entry.getValue());
-                    } catch (Exception e) {
-                        plugin.getLogger().log(Level.SEVERE, "handleBlockBreak a échoué pour la clé " + blockKey, e);
-                    }
-                }
-                for (Map.Entry<Material, Integer> entry : items.entrySet()) {
-                    if (entry.getValue() <= 0) continue;
-                    for (ItemStack drop : dropsOf(entry.getKey())) {
-                        int amount = drop.getAmount() * entry.getValue();
-                        drop.setAmount(1);
-                        drops.merge(drop, amount, Integer::sum);
-                    }
-                }
+                Map<ItemStack, Integer> drops = takeDown(job, cut);
                 giveItemsToPlayer(player, drops);
 
                 double charged = cut.size * price;
                 Common.sendMessage(player, plugin.getConfigManager().getMessage("cut-success")
-                    .replace("%amount%", String.valueOf(cut.size))
+                    .replace("%amount%", Common.number(cut.size))
                     .replace("%price%", plugin.getVaultHook().format(charged)));
                 if (keptFull > 0) {
                     Common.sendMessage(player, plugin.getConfigManager().getMessage("cut-kept-containers")
@@ -589,12 +1128,7 @@ public class WorldEditManager {
                 }
                 plugin.getConfigManager().playCutSound(player);
 
-                Map<Material, Integer> logged = new EnumMap<>(Material.class);
-                drops.forEach((item, amount) -> logged.merge(item.getType(), amount, Integer::sum));
-                String itemsLog = logged.entrySet().stream()
-                    .map(entry -> entry.getValue() + " " + entry.getKey())
-                    .collect(Collectors.joining(", "));
-                plugin.getLogManager().logCut(player, cut.size, charged, itemsLog);
+                plugin.getLogManager().logCut(player, cut.size, charged, describe(drops));
             } catch (RuntimeException e) {
                 paidFailure(player, "/cut", cost, null, 0, e);
             }
@@ -603,7 +1137,70 @@ public class WorldEditManager {
         }
     }
 
-    /** Thread principal : annonce les blocs coupés ({@link PlayerCutBlocksEvent}). */
+    /**
+     * Thread principal, juste après le retrait de ces blocs ({@code removed} garde leur état d'avant) : les sort du compte
+     * de l'île et des poses à défaire.
+     *
+     * @return les objets à rendre au joueur, sans les donner
+     */
+    private Map<ItemStack, Integer> takeDown(Job job, Positions removed) {
+        // Un plugin qui garde des données sur un bloc coupé peut remplacer les objets rendus pour lui
+        PlayerCutBlocksEvent cutEvent = PlayerCutBlocksEvent.hasListeners() ? cutEvent(job, removed) : null;
+        Map<ItemStack, Integer> drops = new LinkedHashMap<>();
+
+        // Objets rendus et blocs retirés du compte de l'île, par matériau
+        Map<Material, Integer> items = new EnumMap<>(Material.class);
+        Map<Material, Integer> islandBlocks = new EnumMap<>(Material.class);
+        boolean undo = hasUndoable();
+        for (int i = 0; i < removed.size; i++) {
+            char state = removed.state[i];
+            Material material = states.material[state];
+            List<ItemStack> replaced = cutEvent == null ? null : cutEvent.getDrops(i);
+            if (replaced == null) {
+                items.merge(material, (int) states.cutItems[state], Integer::sum);
+            } else {
+                addItems(drops, replaced);
+            }
+            islandBlocks.merge(material, (int) states.islandAmount[state], Integer::sum);
+            if (undo) {
+                undoable.touch(job.bukkitWorld.getUID(), removed.key(i));
+            }
+        }
+        for (Map.Entry<Material, Integer> entry : islandBlocks.entrySet()) {
+            Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(entry.getKey(), (short) 0);
+            if (blockKey == null) continue;
+            try {
+                job.island.handleBlockBreak(blockKey, entry.getValue());
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.SEVERE, "handleBlockBreak a échoué pour la clé " + blockKey, e);
+            }
+        }
+        for (Map.Entry<Material, Integer> entry : items.entrySet()) {
+            if (entry.getValue() <= 0) continue;
+            for (ItemStack drop : dropsOf(entry.getKey())) {
+                drops.merge(drop.asOne(), drop.getAmount() * entry.getValue(), Integer::sum);
+            }
+        }
+        return drops;
+    }
+
+    /** Ajoute des piles à un compte d'objets. */
+    private static void addItems(Map<ItemStack, Integer> items, List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            items.merge(stack.asOne(), stack.getAmount(), Integer::sum);
+        }
+    }
+
+    /** Objets rendus, pour le journal : « 320 COBBLESTONE, 2 DIRT ». */
+    private static String describe(Map<ItemStack, Integer> drops) {
+        Map<Material, Integer> logged = new EnumMap<>(Material.class);
+        drops.forEach((item, amount) -> logged.merge(item.getType(), amount, Integer::sum));
+        return logged.entrySet().stream()
+            .map(entry -> entry.getValue() + " " + entry.getKey())
+            .collect(Collectors.joining(", "));
+    }
+
+    /** Thread principal : annonce les blocs retirés ({@link PlayerCutBlocksEvent}). */
     private PlayerCutBlocksEvent cutEvent(Job job, Positions cut) {
         List<PlayerCutBlocksEvent.CutBlock> blocks = new ArrayList<>(cut.size);
         for (int i = 0; i < cut.size; i++) {
@@ -617,7 +1214,7 @@ public class WorldEditManager {
     /**
      * Thread principal : le bloc garde quelque chose que /cut ferait disparaître (contenu d'un conteneur, livre d'un
      * pupitre, disque, abeilles, motifs d'une bannière, tessons d'un pot décoré, profil d'une tête, nourriture d'un feu
-     * de camp). Il reste en place.
+     * de camp, créature d'un spawner). Il reste en place.
      */
     private static boolean holdsSomething(org.bukkit.World world, int x, int y, int z) {
         org.bukkit.block.BlockState state = world.getBlockAt(x, y, z).getState(false);
@@ -625,6 +1222,10 @@ public class WorldEditManager {
             return true;
         }
         if (state instanceof EntityBlockStorage<?> storage && storage.getEntityCount() > 0) {
+            return true;
+        }
+        // La créature, et le nombre de spawners empilés par un autre plugin, ne sont pas dans l'objet rendu
+        if (state instanceof CreatureSpawner) {
             return true;
         }
         if (state instanceof Banner banner && banner.numberOfPatterns() > 0) {
@@ -643,6 +1244,15 @@ public class WorldEditManager {
             }
         }
         return false;
+    }
+
+    /** Thread principal : four ou alambic qui a servi, même vidé (combustible allumé, expérience des cuissons en attente). */
+    private static boolean wasUsed(org.bukkit.World world, int x, int y, int z) {
+        org.bukkit.block.BlockState state = world.getBlockAt(x, y, z).getState(false);
+        if (state instanceof Furnace furnace) {
+            return furnace.getBurnTime() > 0 || furnace.getCookTime() > 0 || !furnace.getRecipesUsed().isEmpty();
+        }
+        return state instanceof BrewingStand stand && (stand.getFuelLevel() > 0 || stand.getBrewingTime() > 0);
     }
 
     /**
@@ -677,16 +1287,39 @@ public class WorldEditManager {
     // ------------------------------------------------------------------------------------------------------------
 
     /**
-     * Thread principal : pose {@code block} aux {@code count} premières positions. FAWE applique immédiatement sur le
-     * thread principal. Renvoie l'erreur éventuelle (le contrôle qui suit compte ce qui a réellement changé).
+     * Thread principal : pose {@code block.apply(i)} à chacune des {@code count} premières positions. FAWE applique
+     * immédiatement sur le thread principal. Renvoie l'erreur éventuelle (le contrôle qui suit compte ce qui a réellement changé).
      * <p>
      * L'édition porte le joueur comme auteur : les journaux qui écoutent WorldEdit (Prism, SHGuard) la rangent à son nom.
      * Le reste est réglé comme une édition sans auteur, pour que rien d'autre ne change : ni limite ni zone FAWE du
      * joueur (le groupe et l'île font déjà la limite), ni contrôle de mémoire, mode rapide de la console, et historique
      * FAWE rangé sous la console, jamais sous le joueur (un //undo ne doit pas pouvoir rendre les blocs d'un /cut).
      */
-    private static Throwable setBlocks(World world, Player player, Positions positions, int count, BlockState block) {
-        try (EditSession session = WorldEdit.getInstance().newEditSessionBuilder()
+    private static Throwable setBlocks(World world, Player player, Positions positions, int count, IntFunction<BlockState> block) {
+        try (EditSession session = editSession(world, player)) {
+            for (int i = 0; i < count; i++) {
+                session.setBlock(positions.x[i], positions.y[i], positions.z[i], block.apply(i));
+            }
+            Operations.complete(session.commit());
+            return null;
+        } catch (RuntimeException e) { // WorldEditException comprise
+            return e;
+        }
+    }
+
+    private static EditSession editSession(World world, Player player) {
+        // FAWE peut supprimer tout ce qui se trouve dans un bloc posé (keep-entities-in-blocks: false dans sa config) :
+        // objets au sol, animaux et cadres pris dans un /place seraient perdus. Le réglage n'est lu qu'à la création de
+        // la session, il est remis juste après.
+        Boolean keepEntities = null;
+        try {
+            keepEntities = Settings.settings().EXPERIMENTAL.KEEP_ENTITIES_IN_BLOCKS;
+            Settings.settings().EXPERIMENTAL.KEEP_ENTITIES_IN_BLOCKS = true;
+        } catch (LinkageError ignored) {
+            // Réglage absent de cette version de FAWE
+        }
+        try {
+            return WorldEdit.getInstance().newEditSessionBuilder()
                 .world(world)
                 .actor(BukkitAdapter.adapt(player))
                 .limitUnlimited()
@@ -694,14 +1327,11 @@ public class WorldEditManager {
                 .checkMemory(false)
                 .fastMode(!Settings.settings().HISTORY.ENABLE_FOR_CONSOLE)
                 .changeSet(Settings.settings().HISTORY.USE_DISK, Identifiable.CONSOLE)
-                .build()) {
-            for (int i = 0; i < count; i++) {
-                session.setBlock(positions.x[i], positions.y[i], positions.z[i], block);
+                .build();
+        } finally {
+            if (keepEntities != null) {
+                Settings.settings().EXPERIMENTAL.KEEP_ENTITIES_IN_BLOCKS = keepEntities;
             }
-            Operations.complete(session.commit());
-            return null;
-        } catch (RuntimeException e) { // WorldEditException comprise
-            return e;
         }
     }
 
@@ -748,11 +1378,12 @@ public class WorldEditManager {
     }
 
     /**
-     * Le joueur est toujours connecté avec cette même session. Après une déconnexion, isOnline() reste vrai sur l'ancien
-     * objet dès que le joueur est revenu, mais son inventaire n'est plus celui du jeu.
+     * Le joueur est toujours connecté avec cette même session, et vivant (l'inventaire d'un mort est vidé à sa
+     * réapparition). Après une déconnexion, isOnline() reste vrai sur l'ancien objet dès que le joueur est revenu, mais
+     * son inventaire n'est plus celui du jeu.
      */
     private static boolean isLive(Player player) {
-        return player.isConnected() && Bukkit.getPlayer(player.getUniqueId()) == player;
+        return player.isConnected() && !player.isDead() && Bukkit.getPlayer(player.getUniqueId()) == player;
     }
 
     /**
@@ -769,12 +1400,12 @@ public class WorldEditManager {
             if (!states.twoPart[state]) continue;
             if (taken == null) {
                 taken = new HashSet<>();
-                for (int j = 0; j < targets.size; j++) taken.add(pack(targets.x[j], targets.y[j], targets.z[j]));
+                for (int j = 0; j < targets.size; j++) taken.add(targets.key(j));
             }
             int px = targets.x[i] + states.partnerDx[state];
             int py = targets.y[i] + states.partnerDy[state];
             int pz = targets.z[i] + states.partnerDz[state];
-            long key = pack(px, py, pz);
+            long key = Positions.pack(px, py, pz);
             if (taken.contains(key)) continue;
             char other = reader.state(px, py, pz);
             // La vraie jumelle : même bloc, et son décalage pointe en retour vers celui-ci
@@ -787,10 +1418,6 @@ public class WorldEditManager {
             targets.add(px, py, pz, other);
             taken.add(key);
         }
-    }
-
-    private static long pack(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
     }
 
     /**
@@ -820,6 +1447,26 @@ public class WorldEditManager {
             .replace("%error%", String.valueOf(error.getMessage())));
     }
 
+    private void worldEditError(Player player, Throwable setError, String otherwise) {
+        Common.sendMessage(player, plugin.getConfigManager().getMessage("worldedit-error")
+            .replace("%error%", String.valueOf(setError != null ? setError.getMessage() : otherwise)));
+    }
+
+    private void noBlocks(Player player, ItemStack template) {
+        Message.chat(plugin.getConfigManager(), "no-blocks").block("type", template.getType()).send(player);
+    }
+
+    private void noMoney(Player player, double cost) {
+        double missing = cost - plugin.getVaultHook().getBalance(player);
+        Common.sendMessage(player, plugin.getConfigManager().getMessage("no-money")
+            .replace("%missing%", plugin.getVaultHook().format(missing)));
+    }
+
+    /** Blocs par action pour ce groupe (0 ou moins dans la config : pas de limite). */
+    private static int limitOf(Group group) {
+        return group.getMaxBlocks() > 0 ? group.getMaxBlocks() : Integer.MAX_VALUE;
+    }
+
     private void tooLarge(Player player, int max, int size) {
         Common.sendMessage(player, plugin.getConfigManager().getMessage("selection-too-large")
             .replace("%max%", String.valueOf(max))
@@ -838,27 +1485,25 @@ public class WorldEditManager {
         }
     }
 
-    private String prettyName(Material material) {
-        return material.toString().toLowerCase(Locale.ROOT).replace("_", " ");
-    }
-
+    /** Exemplaires de cet objet chez le joueur : inventaire porté (sans main secondaire) et autres pages. */
     private int countItems(Player player, ItemStack template) {
-        int count = 0;
-        for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null && item.isSimilar(template)) {
-                count += item.getAmount();
-            }
-        }
-        return count;
+        return PagesHook.countWorn(player, template) + pages.countStored(player, template);
     }
 
     /**
-     * Retire jusqu'à {@code amount} items identiques à {@code itemToRemove}.
+     * Objets retirés à un joueur.
      *
-     * @return le nombre d'items réellement retirés
+     * @param total  exemplaires retirés
+     * @param stored ceux qui viennent de ses autres pages d'inventaire
      */
-    private int removeItems(Player player, ItemStack itemToRemove, int amount) {
-        if (amount <= 0) return 0;
+    private record Taken(int total, int stored) {
+    }
+
+    /**
+     * Retire jusqu'à {@code amount} items identiques à {@code itemToRemove} : inventaire porté d'abord, puis autres pages.
+     */
+    private Taken removeItems(Player player, ItemStack itemToRemove, int amount) {
+        if (amount <= 0) return new Taken(0, 0);
         int remaining = amount;
 
         ItemStack[] contents = player.getInventory().getStorageContents();
@@ -875,8 +1520,10 @@ public class WorldEditManager {
                 }
             }
         }
+        // L'inventaire porté n'en a plus : le reste vient des autres pages
+        int stored = pages.takeStored(player, itemToRemove, remaining);
         player.updateInventory();
-        return amount - remaining;
+        return new Taken(amount - remaining + stored, stored);
     }
 
     /**
@@ -885,6 +1532,18 @@ public class WorldEditManager {
     private World worldOf(Player player, Region region) {
         World regionWorld = region.getWorld();
         return regionWorld != null ? regionWorld : BukkitAdapter.adapt(player.getWorld());
+    }
+
+    /**
+     * Le joueur est-il dans le monde de cette zone ? Les boutons [Continuer] et [Défaire] restent dans le chat : cliqués
+     * depuis un autre monde (arène, parcours), ils toucheraient un inventaire qui n'est pas le sien.
+     */
+    private boolean isInWorldOf(Player player, Region region) {
+        if (BukkitAdapter.adapt(worldOf(player, region)) == player.getWorld()) {
+            return true;
+        }
+        Message.chat(plugin.getConfigManager(), "other-world").send(player);
+        return false;
     }
 
     /**
@@ -908,67 +1567,33 @@ public class WorldEditManager {
     }
 
     /**
-     * Donne les objets au joueur, par piles ; ce qui ne rentre pas lui est posé dessus comme le reste d'un /give
-     * (voir {@link Dons}).
+     * Donne les objets au joueur, par piles : inventaire porté puis autres pages ; ce qui ne rentre pas lui est posé
+     * dessus comme le reste d'un /give (voir {@link PagesHook#give}).
      *
      * @param items objet (quantité ignorée) et nombre à donner
      */
     private void giveItemsToPlayer(Player player, Map<ItemStack, Integer> items) {
-        PlayerInventory inventory = player.getInventory();
-
-        for (Map.Entry<ItemStack, Integer> entry : items.entrySet()) {
-            ItemStack baseItem = entry.getKey();
-            if (baseItem == null || baseItem.getType().isAir()) continue;
-
-            int totalAmount = entry.getValue();
-            int maxStackSize = Math.max(1, baseItem.getMaxStackSize());
-            while (totalAmount > 0) {
-                int amountToGive = Math.min(totalAmount, maxStackSize);
-                ItemStack stackToGive = baseItem.clone();
-                stackToGive.setAmount(amountToGive);
-                for (ItemStack leftover : inventory.addItem(stackToGive).values()) {
-                    Dons.poser(player, leftover);
-                }
-                totalAmount -= amountToGive;
+        List<ItemStack> stacks = new ArrayList<>();
+        items.forEach((item, total) -> {
+            int maxStackSize = Math.max(1, item.getMaxStackSize());
+            for (int left = total; left > 0 && !item.isEmpty(); left -= maxStackSize) {
+                stacks.add(item.asQuantity(Math.min(left, maxStackSize)));
             }
+        });
+        if (!stacks.isEmpty()) {
+            pages.give(player, stacks);
         }
+    }
+
+    /** Reçoit les blocs trouvés par un parcours. */
+    @FunctionalInterface
+    private interface BlockVisitor {
+        void visit(char state, int x, int y, int z);
     }
 
     @FunctionalInterface
     private interface StatePredicate {
         boolean test(char state);
-    }
-
-    /** Positions retenues par un parcours et l'état lu à chacune. */
-    private static final class Positions {
-        int[] x;
-        int[] y;
-        int[] z;
-        char[] state;
-        int size;
-
-        Positions(int capacity) {
-            int c = Math.max(16, capacity);
-            x = new int[c];
-            y = new int[c];
-            z = new int[c];
-            state = new char[c];
-        }
-
-        void add(int px, int py, int pz, char s) {
-            if (size == x.length) {
-                int c = size * 2;
-                x = Arrays.copyOf(x, c);
-                y = Arrays.copyOf(y, c);
-                z = Arrays.copyOf(z, c);
-                state = Arrays.copyOf(state, c);
-            }
-            x[size] = px;
-            y[size] = py;
-            z[size] = pz;
-            state[size] = s;
-            size++;
-        }
     }
 
     /** Joueur, sélection et île d'une action confirmée. */

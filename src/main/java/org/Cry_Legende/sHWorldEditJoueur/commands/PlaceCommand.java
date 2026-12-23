@@ -16,9 +16,14 @@ import org.bukkit.util.StringUtil;
 import java.util.*;
 
 /**
- * Gère la commande /place et son argument (cancel).
+ * Gère la commande /place et ses arguments (cancel, continuer, defaire).
  */
 public class PlaceCommand implements CommandExecutor, TabCompleter {
+
+    /** Reprend une pose restée incomplète : /place continuer [numéro du bouton]. */
+    public static final String RESUME = "continuer";
+    /** Rend les blocs et l'argent du dernier /place : /place defaire [numéro du bouton]. */
+    public static final String UNDO = "defaire";
 
     private final SHWorldEditJoueur plugin;
 
@@ -48,6 +53,16 @@ public class PlaceCommand implements CommandExecutor, TabCompleter {
             } else {
                 Common.sendMessage(player, plugin.getConfigManager().getMessage("no-action"));
             }
+            return true;
+        }
+
+        // Boutons [Continuer] et [Défaire] des messages de fin de pose
+        if (args.length > 0 && args[0].equalsIgnoreCase(RESUME)) {
+            plugin.getWorldEditManager().resumePlace(player, number(args));
+            return true;
+        }
+        if (args.length > 0 && (args[0].equalsIgnoreCase(UNDO) || args[0].equalsIgnoreCase("défaire"))) {
+            plugin.getWorldEditManager().undoPlace(player, number(args));
             return true;
         }
 
@@ -98,15 +113,31 @@ public class PlaceCommand implements CommandExecutor, TabCompleter {
 
         // On ne suggère que pour le premier argument
         if (args.length == 1) {
+            List<String> suggestions = new ArrayList<>();
             // On suggère "cancel" uniquement si le joueur a une action de placement en attente
             ActionData action = plugin.getActionManager().getPendingAction(player);
             if (action != null && action.getType() == ActionData.ActionType.PLACE) {
-                List<String> suggestions = Collections.singletonList(plugin.getConfigManager().getCancelWord());
-                return StringUtil.copyPartialMatches(args[0], suggestions, new ArrayList<>());
+                suggestions.add(plugin.getConfigManager().getCancelWord());
             }
+            if (plugin.getActionManager().getResume(player, 0) != null) {
+                suggestions.add(RESUME);
+            }
+            if (plugin.getWorldEditManager().canUndo(player)) {
+                suggestions.add(UNDO);
+            }
+            return StringUtil.copyPartialMatches(args[0], suggestions, new ArrayList<>());
         }
 
         // Ne retourne aucune suggestion dans les autres cas
         return Collections.emptyList();
+    }
+
+    /** Numéro porté par un bouton du chat ; 0 (la dernière pose) quand la commande est tapée sans numéro. */
+    private static int number(String[] args) {
+        try {
+            return args.length > 1 ? Integer.parseInt(args[1]) : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }

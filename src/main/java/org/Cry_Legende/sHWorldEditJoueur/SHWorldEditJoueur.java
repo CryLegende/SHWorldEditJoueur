@@ -9,10 +9,13 @@ import org.Cry_Legende.sHWorldEditJoueur.hooks.FAWEHook;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.SuperiorSkyblockHook;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.VaultHook;
 import org.Cry_Legende.sHWorldEditJoueur.listeners.InventoryListener;
+import org.Cry_Legende.sHWorldEditJoueur.listeners.PlacedBlocksListener;
 import org.Cry_Legende.sHWorldEditJoueur.listeners.PlayerListener;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ActionManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.LogManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
+import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.logging.Level;
@@ -73,11 +76,18 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         // 5. Listeners
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
         getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
-
+        getServer().getPluginManager().registerEvents(new PlacedBlocksListener(worldEditManager), this);
     }
 
     @Override
     public void onDisable() {
+        // Une fenêtre de /place restée ouverte sans le plugin laisserait prendre ses icônes
+        for (Player player : getServer().getOnlinePlayers()) {
+            if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof PlaceMenu) {
+                actionManager.cancelAction(player, false);
+                player.closeInventory();
+            }
+        }
         if (worldEditManager != null) {
             worldEditManager.shutdown();
         }

@@ -39,9 +39,16 @@ public class ConfigManager {
     // Settings
     private volatile Tone buildSound;
     private volatile Tone cutSound;
+    private volatile Tone choiceSound;
+    private volatile Tone pageSound;
+    private volatile Tone refusalSound;
     private volatile String cancelWord = "cancel";
     private volatile String confirmWord = "confirm";
     private volatile long cancelTime = 20;
+    private volatile int undoTime = 300;
+    private volatile boolean placeMenu = true;
+    // Icônes de la fenêtre de /place, par nom (settings.menu-icons)
+    private volatile Map<String, Material> menuIcons = Map.of();
     private volatile Map<Material, ItemStack> replaceGiveMap = new HashMap<>();
     // Ensembles : isBlockBanned() est appelé pour chaque bloc d'une sélection
     private volatile Set<Material> bannedPlace = EnumSet.noneOf(Material.class);
@@ -89,10 +96,16 @@ public class ConfigManager {
 
         buildSound = tone(settings, "build-sound");
         cutSound = tone(settings, "cut-sound");
+        choiceSound = tone(settings, "choice-sound");
+        pageSound = tone(settings, "page-sound");
+        refusalSound = tone(settings, "refusal-sound");
 
         cancelWord = settings.getString("cancel-word", "cancel");
         confirmWord = settings.getString("confirm-word", "confirm");
         cancelTime = settings.getInt("cancel-time", 20);
+        undoTime = Math.max(0, settings.getInt("undo-time", 300));
+        placeMenu = settings.getBoolean("place-menu", true);
+        menuIcons = icons(settings);
 
         bannedPlace = materials(settings.getStringList("banned-blocks.place"), "banned-blocks.place");
         bannedCut = materials(settings.getStringList("banned-blocks.cut"), "banned-blocks.cut");
@@ -146,6 +159,24 @@ public class ConfigManager {
             plugin.getLogger().warning(path + " : nom(s) inconnu(s), sans effet : " + String.join(", ", unknown));
         }
         return result;
+    }
+
+    /**
+     * Icônes de la fenêtre de /place : celles du jar, remplacées par celles du serveur. Une icône illisible (nom inconnu,
+     * bloc sans objet) garde celle du jar et le dit dans la console.
+     */
+    private Map<String, Material> icons(ConfigurationSection settings) {
+        Map<String, Material> icons = new HashMap<>();
+        for (String key : List.of("info", "full", "walls", "floor", "outline", "replace", "cancel", "back")) {
+            String path = "menu-icons." + key;
+            Material icon = NomsJeu.materiau(settings.getString(path), plugin.getLogger(), "config.yml, settings." + path);
+            if (icon == null || icon.isAir() || !icon.isItem()) {
+                ConfigurationSection jar = settings.getDefaultSection();
+                icon = NomsJeu.materiau(jar == null ? null : jar.getString(path), null, null);
+            }
+            icons.put(key, icon == null ? Material.PAPER : icon);
+        }
+        return icons;
     }
 
     /**
@@ -290,11 +321,15 @@ public class ConfigManager {
      * Récupère un message depuis la configuration : préfixe devant, codes couleur déjà traduits au chargement.
      */
     public String getMessage(String key) {
-        String message = messages.get(key);
-        if (message == null) {
-            message = Couleurs.traduire("&cMessage manquant dans messages.yml: '" + key + "'");
-        }
-        return prefix + message;
+        return prefix + getText(key);
+    }
+
+    /**
+     * Récupère un texte d'interface (icône, bouton) : comme {@link #getMessage}, sans le préfixe des messages de chat.
+     */
+    public String getText(String key) {
+        String text = messages.get(key);
+        return text != null ? text : Couleurs.traduire("&cMessage manquant dans messages.yml: '" + key + "'");
     }
 
     /**
@@ -344,9 +379,24 @@ public class ConfigManager {
         buildSound.play(player);
     }
 
-    /** Joue au joueur le son de fin de /cut. */
+    /** Joue au joueur le son de fin de /cut (et de [Défaire]). */
     public void playCutSound(Player player) {
         cutSound.play(player);
+    }
+
+    /** Joue au joueur le son d'un choix dans la fenêtre de /place. */
+    public void playChoiceSound(Player player) {
+        choiceSound.play(player);
+    }
+
+    /** Joue au joueur le son d'un passage d'une page à l'autre de la fenêtre de /place. */
+    public void playPageSound(Player player) {
+        pageSound.play(player);
+    }
+
+    /** Joue au joueur le son d'un clic refusé dans la fenêtre de /place. */
+    public void playRefusalSound(Player player) {
+        refusalSound.play(player);
     }
 
     public String getCancelWord() {
@@ -359,6 +409,21 @@ public class ConfigManager {
 
     public long getCancelTime() {
         return cancelTime;
+    }
+
+    /** Secondes pendant lesquelles le dernier /place peut être défait, 0 pour jamais. */
+    public int getUndoTime() {
+        return undoTime;
+    }
+
+    /** Vrai si /place ouvre sa fenêtre (forme de la pose, remplacement). */
+    public boolean isPlaceMenu() {
+        return placeMenu;
+    }
+
+    /** Icône de la fenêtre de /place : info, full, walls, floor, outline, replace, cancel ou back. */
+    public Material getMenuIcon(String key) {
+        return menuIcons.getOrDefault(key, Material.PAPER);
     }
 
 }

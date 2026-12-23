@@ -11,6 +11,7 @@ import org.bukkit.Material;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Logger;
 
@@ -52,6 +53,15 @@ public final class BlockStates {
     public final byte[] partnerDy = new byte[SIZE];
     public final byte[] partnerDz = new byte[SIZE];
 
+    /**
+     * Propriétés qu'un voisin, la redstone, l'eau ou le temps changent sans que le bloc soit rempli, entamé ou empilé
+     * (barrière raccordée, lampe allumée, cactus qui pousse...). Une propriété absente d'ici, même nouvelle, compte.
+     */
+    private static final Set<String> NEUTRAL = Set.of("north", "south", "east", "west", "up", "down", "shape", "snowy",
+        "distance", "bottom", "in_wall", "attached", "thickness", "tilt", "waterlogged", "age", "stage",
+        "powered", "power", "lit", "signal_fire", "triggered", "enabled", "extended", "locked", "open", "occupied",
+        "delay", "mode", "inverted", "note", "instrument");
+
     /** Objet qui pose chaque bloc, par matériau de bloc. */
     private final Map<Material, Material> itemOfBlock = new EnumMap<>(Material.class);
 
@@ -92,6 +102,24 @@ public final class BlockStates {
         if (unknown > 0) {
             logger.warning(unknown + " états de bloc FAWE sans matériau Bukkit : /cut ne les coupera pas.");
         }
+    }
+
+    /**
+     * Le bloc est-il encore celui qui a été posé ? Même type, et rien d'ajouté ni d'enlevé : une dalle doublée, un gâteau
+     * entamé, une deuxième bougie ou un composteur rempli sont devenus autre chose.
+     */
+    public boolean sameAsPlaced(char now, char placed) {
+        if (now == placed) return true;
+        BlockState current = BlockTypesCache.states[now];
+        BlockState original = BlockTypesCache.states[placed];
+        if (current == null || original == null || current.getBlockType() != original.getBlockType()) return false;
+        BlockType type = current.getBlockType();
+        for (String property : type.getPropertyMap().keySet()) {
+            if (!NEUTRAL.contains(property) && !Objects.equals(value(type, current, property), value(type, original, property))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Objet qui pose ce bloc (le bloc lui-même s'il est un objet), null s'il n'y en a pas. */

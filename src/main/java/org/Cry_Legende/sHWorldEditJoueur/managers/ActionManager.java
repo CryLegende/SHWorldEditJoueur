@@ -3,13 +3,17 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.sk89q.worldedit.regions.Region;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
+import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Shape;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Gère les actions en attente des joueurs (placement ou coupe).
@@ -22,6 +26,19 @@ public class ActionManager {
     // UUID d'un joueur -> son action en cours. Concurrente : la commande, le clic dans l'inventaire, la déconnexion et
     // l'expiration ne tournent pas toujours sur le même thread.
     private final Map<UUID, ActionData> pendingActions = new ConcurrentHashMap<>();
+    // UUID d'un joueur -> sa dernière pose incomplète, que le bouton [Continuer] reprend. Perdue à la déconnexion.
+    private final Map<UUID, Resume> resumes = new ConcurrentHashMap<>();
+    private final AtomicInteger resumeIds = new AtomicInteger();
+
+    /**
+     * Une pose (ou un remplacement) arrêtée avant la fin de la zone.
+     *
+     * @param id       numéro porté par le bouton : un ancien bouton du chat ne reprend pas une autre pose
+     * @param replaced objet du bloc à remplacer, null pour une pose
+     * @param item     bloc à poser
+     */
+    public record Resume(int id, Region region, Shape shape, Material replaced, ItemStack item, Island island) {
+    }
 
     public ActionManager(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
@@ -34,30 +51,41 @@ public class ActionManager {
      * @param region La sélection WorldEdit au moment où la commande est lancée.
      * @param type   Le type d'action (PLACE ou CUT).
      * @param island L'île sur laquelle l'action a lieu.
+     * @return L'action mise en attente.
      */
-    public void startAction(Player player, Region region, ActionData.ActionType type, Island island) {
+    public ActionData startAction(Player player, Region region, ActionData.ActionType type, Island island) {
         // Annule toute action précédente pour ce joueur pour éviter les conflits.
         cancelAction(player, false);
 
         // Crée un nouvel objet pour stocker les données de l'action.
         ActionData data = new ActionData(player, region, type, island);
-        long expirationDelay = plugin.getConfigManager().getCancelTime() * 20L; // Convertir les secondes en ticks
-
-        // Planifie une tâche qui annulera automatiquement l'action après le délai défini dans la config.
-        BukkitTask expirationTask = plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            // On vérifie si l'action est toujours en attente avant de l'annuler.
-            // Le joueur a peut-être déjà confirmé ou annulé manuellement.
-            ActionData currentAction = pendingActions.get(player.getUniqueId());
-            if (currentAction != null && currentAction == data) {
-                cancelAction(player, true); // true pour notifier le joueur de l'expiration.
-            }
-        }, expirationDelay);
-
-        // Stocke la tâche d'expiration dans l'objet ActionData pour pouvoir l'annuler plus tard.
-        data.setExpirationTask(expirationTask);
 
         // Ajoute l'action à la liste des actions en attente.
         pendingActions.put(player.getUniqueId(), data);
+        restartExpiration(player, data);
+        return data;
+    }
+
+    /**
+     * (Re)lance le délai de la config après lequel l'action est annulée toute seule. Tant que la fenêtre de /place est
+     * ouverte le joueur choisit encore : le délai repart.
+     */
+    public void restartExpiration(Player player, ActionData data) {
+        long expirationDelay = plugin.getConfigManager().getCancelTime() * 20L; // Convertir les secondes en ticks
+
+        // La tâche précédente est annulée par setExpirationTask.
+        data.setExpirationTask(plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            // On vérifie si l'action est toujours en attente avant de l'annuler.
+            // Le joueur a peut-être déjà confirmé ou annulé manuellement.
+            if (pendingActions.get(player.getUniqueId()) != data) {
+                return;
+            }
+            if (PlaceMenu.isOpen(player, data)) {
+                restartExpiration(player, data);
+                return;
+            }
+            cancelAction(player, true); // true pour notifier le joueur de l'expiration.
+        }, expirationDelay));
     }
 
     /**
@@ -119,5 +147,32 @@ public class ActionManager {
      */
     public boolean hasAnyPendingAction() {
         return !pendingActions.isEmpty();
+    }
+
+    /**
+     * Retient une pose incomplète du joueur, à la place de la précédente.
+     *
+     * @return Son numéro, à mettre dans le bouton [Continuer].
+     */
+    public int rememberResume(Player player, Region region, Shape shape, Material replaced, ItemStack item, Island island) {
+        Resume resume = new Resume(resumeIds.incrementAndGet(), region, shape, replaced, item, island);
+        resumes.put(player.getUniqueId(), resume);
+        return resume.id();
+    }
+
+    /**
+     * @param id Numéro du bouton cliqué, 0 pour la dernière (commande tapée sans numéro).
+     * @return La pose incomplète à reprendre, ou null si ce n'est plus celle-là.
+     */
+    public Resume getResume(Player player, int id) {
+        Resume resume = resumes.get(player.getUniqueId());
+        return resume == null || (id != 0 && resume.id() != id) ? null : resume;
+    }
+
+    /**
+     * Oublie la pose incomplète du joueur : elle est finie, défaite, ou il est parti.
+     */
+    public void forgetResume(Player player) {
+        resumes.remove(player.getUniqueId());
     }
 }

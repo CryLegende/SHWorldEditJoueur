@@ -6,11 +6,15 @@
 # contre de l'argent (Vault), avec une limite de blocs et un prix par groupe.
 #
 # Commandes :
-#   /place (alias /p)   Place dans la sélection le bloc cliqué dans l'inventaire.
+#   /place (alias /p)   Ouvre la fenêtre de pose : forme (plein, murs, sol, contour) ou remplacement d'un bloc par un
+#                       autre, puis clic sur le bloc à poser dans l'inventaire. Les blocs viennent de l'inventaire porté,
+#                       puis des autres pages d'inventaire (SHInventoryPages).
 #   /place cancel       Annule l'action en attente.
+#   /place continuer    Reprend la dernière pose arrêtée avant la fin de la zone (bouton [Continuer]).
+#   /place defaire      Rend les blocs encore en place du dernier /place et leur part du prix (bouton [Défaire]).
 #   /cut                Coupe les blocs de la sélection et rend les objets.
-#   /cut confirm        Confirme la coupe.
-#   /cut cancel         Annule l'action en attente.
+#   /cut confirm        Confirme la coupe (bouton [Couper]).
+#   /cut cancel         Annule l'action en attente (bouton [Annuler]).
 #   /shworldeditjoueur reload   (alias /shwe, console comprise)   Recharge config.yml et messages.yml : prix, limites,
 #                       groupes, blocs interdits, objets rendus, sons, textes. Un fichier YAML invalide laisse l'ancienne
 #                       configuration en place et affiche le fichier et la ligne. Les actions en attente ne changent pas.
@@ -41,12 +45,42 @@ settings:
   cut-sound-volume: 0.35
   # Hauteur du son de fin de /cut.
   cut-sound-pitch: 1.2
+  # Son d'un choix dans la fenêtre de /place : forme ou bloc à remplacer (vide ou none = pas de son).
+  choice-sound: "UI_BUTTON_CLICK"
+  choice-sound-volume: 0.25
+  choice-sound-pitch: 1.0
+  # Son d'un passage d'une page à l'autre de la fenêtre de /place (vide ou none = pas de son).
+  page-sound: "ITEM_BOOK_PAGE_TURN"
+  page-sound-volume: 0.8
+  page-sound-pitch: 1.0
+  # Son d'un clic refusé : objet qui ne se pose pas, rien à remplacer (vide ou none = pas de son).
+  refusal-sound: "ENTITY_VILLAGER_NO"
+  refusal-sound-volume: 0.6
+  refusal-sound-pitch: 1.0
   # Mot qui annule l'action en attente (/place <mot>, /cut <mot>).
   cancel-word: "cancel"
   # Mot qui confirme la coupe en attente (/cut <mot>).
   confirm-word: "confirm"
-  # Secondes avant qu'une action en attente de confirmation expire.
+  # Secondes avant qu'une action en attente de confirmation expire. Le délai ne court pas tant que la fenêtre de /place
+  # est ouverte.
   cancel-time: 20
+
+  # true : /place ouvre une fenêtre pour choisir la forme de la pose ou un bloc à remplacer ; le bloc à poser se clique
+  # dessous, dans l'inventaire. Fermée sans choix, la pose reste en attente d'un clic dans l'inventaire.
+  # false : pas de fenêtre, /place attend le clic dans l'inventaire et remplit toute la sélection.
+  place-menu: true
+  # Secondes pendant lesquelles le bouton [Défaire] marche après un /place. 0 : pas de bouton.
+  undo-time: 300
+  # Icônes de la fenêtre de /place.
+  menu-icons:
+    info: "GOLDEN_AXE"
+    full: "STONE_BRICKS"
+    walls: "STONE_BRICK_WALL"
+    floor: "STONE_BRICK_SLAB"
+    outline: "GLASS"
+    replace: "BRUSH"
+    cancel: "BARRIER"
+    back: "PAPER"
 
   # Objet rendu par /cut à la place du bloc coupé, comme sans Toucher de soie.
   # Format "BLOC_COUPE:OBJET_RENDU" ou "BLOC_COUPE:OBJET_RENDU;quantité". AIR ne rend rien.
@@ -82,7 +116,7 @@ settings:
 #   priority      Priorité du groupe (la plus haute est vérifiée en premier).
 #   max-blocks    Nombre maximum de blocs par action.
 #   place-price   Prix d'un bloc posé avec /place.
-#   cut-price     Prix d'un bloc coupé avec /cut.
+#   cut-price     Prix d'un bloc coupé avec /cut. Un bloc remplacé par un autre coûte les deux prix.
 groups:
   vipelite:
     priority: 4

@@ -1,7 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.config;
 
-import org.Cry_Legende.sHWorldEditJoueur.FichierConfig;
-import org.Cry_Legende.sHWorldEditJoueur.NomsJeu;
+import org.Cry_Legende.socle.FichierConfig;
+import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Couleurs;
 import org.bukkit.Material;

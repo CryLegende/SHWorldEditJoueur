@@ -1,7 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.hooks;
 
 import org.Cry_Legende.sHInventoryPages.api.ISHInventoryPagesAPI;
-import org.Cry_Legende.sHWorldEditJoueur.Dons;
+import org.Cry_Legende.socle.Dons;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;

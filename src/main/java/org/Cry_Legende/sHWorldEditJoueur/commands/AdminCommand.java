@@ -92,7 +92,7 @@ public class AdminCommand implements TabExecutor {
         Common.sendMessage(sender, config.getMessage("info")
             .replace("%player%", target.getName())
             .replace("%group%", group.getName())
-            .replace("%max%", String.valueOf(group.getMaxBlocks()))
+            .replace("%max%", group.limitText())
             .replace("%place_price%", plugin.getVaultHook().format(group.getPlacePrice()))
             .replace("%cut_price%", plugin.getVaultHook().format(group.getCutPrice()))
             .replace("%pending%", pending));

@@ -152,7 +152,7 @@ public final class PlaceMenu implements InventoryHolder {
         frame(SHAPE_ACCENTS);
         inventory.setItem(INFO, icon(config.getMenuIcon("info"), "menu-info-name", Message.icon(config, "menu-info-lore")
             .with("price", plugin.getVaultHook().format(group.getPlacePrice()))
-            .with("max", Common.number(group.getMaxBlocks())), false));
+            .with("max", group.limitText()), false));
         for (Shape shape : Shape.values()) {
             boolean chosen = action.getShape() == shape;
             int amount = free[shape.ordinal()];
@@ -172,7 +172,7 @@ public final class PlaceMenu implements InventoryHolder {
         frame();
         inventory.setItem(INFO, icon(config.getMenuIcon("replace"), "menu-replace-info-name", Message.icon(config, "menu-replace-info-lore")
             .with("price", plugin.getVaultHook().format(replacePrice()))
-            .with("max", Common.number(group.getMaxBlocks()))
+            .with("max", group.limitText())
             .with("more", blocks.size() > BLOCK_SLOTS.length
                 ? config.getText("menu-replace-more").replace("%shown%", String.valueOf(BLOCK_SLOTS.length)) : ""), false));
         for (int i = 0; i < BLOCK_SLOTS.length; i++) {
@@ -199,12 +199,12 @@ public final class PlaceMenu implements InventoryHolder {
 
     /** Une action ne va jamais au-delà de la limite du groupe. */
     private int capped(int amount) {
-        return group.getMaxBlocks() > 0 ? Math.min(amount, group.getMaxBlocks()) : amount;
+        return Math.min(amount, group.limit());
     }
 
     /** Nombre d'emplacements libres ; le comptage s'arrête à la limite du groupe, il le dit alors. */
     private String amount(int amount) {
-        boolean limit = group.getMaxBlocks() > 0 && amount >= group.getMaxBlocks();
+        boolean limit = amount >= group.limit();
         return limit ? config.getText("menu-amount-limit").replace("%amount%", Common.number(amount)) : Common.number(amount);
     }
 

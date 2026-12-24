@@ -172,7 +172,7 @@ public class WorldEditManager {
             Common.sendMessage(player, config.getMessage("action-in-progress"));
             return;
         }
-        int cap = limitOf(group);
+        int cap = group.limit();
         Region region = selection.clone();
         World world = BukkitAdapter.adapt(player.getWorld());
         org.bukkit.World bukkitWorld = player.getWorld();
@@ -274,7 +274,7 @@ public class WorldEditManager {
         }
 
         Group group = plugin.getConfigManager().getPlayerGroup(player);
-        int cap = limitOf(group);
+        int cap = group.limit();
         int budget = Math.min(owned, cap);
         // Le parcours continue après les blocs à poser pour dire ce qu'il restera, au plus une action de plus
         int limit = (int) Math.min(Integer.MAX_VALUE, (long) budget + cap);
@@ -417,7 +417,7 @@ public class WorldEditManager {
                 int remaining = total - gone - placed.size;
                 int resume = 0;
                 if (remaining > 0 && notPlaced == 0) {
-                    boolean capped = amount >= limitOf(job.group);
+                    boolean capped = amount >= job.group.limit();
                     resume = offerResume(job, shape, null, template, remaining, total >= limit, capped ? "stop-limit" : "stop-blocks");
                 } else {
                     forgetResume(player, resumed);
@@ -455,7 +455,7 @@ public class WorldEditManager {
         String amount = Common.number(remaining);
         Message.chat(config, "incomplete")
             .with("remaining", more ? config.getText("at-least").replace("%amount%", amount) : amount)
-            .with("reason", config.getText(reason).replace("%max%", Common.number(job.group.getMaxBlocks())))
+            .with("reason", config.getText(reason).replace("%max%", job.group.limitText()))
             .button("continue-button", "/place " + PlaceCommand.RESUME + " " + id)
             .send(job.player);
         return id;
@@ -761,7 +761,7 @@ public class WorldEditManager {
             return;
         }
         Group group = plugin.getConfigManager().getPlayerGroup(player);
-        int cap = limitOf(group);
+        int cap = group.limit();
         Job job = new Job(player, region, island, group, worldOf(player, region));
         BlockState block = placedState(template.getType());
         Positions found = new Positions(Math.min(cap, 4096));
@@ -942,8 +942,7 @@ public class WorldEditManager {
             Common.sendMessage(player, plugin.getConfigManager().getMessage("action-in-progress"));
             return;
         }
-        int max = group.getMaxBlocks();
-        int limit = cutLimit(max);
+        int limit = cutLimit(group);
         Region region = selection.clone();
         World world = BukkitAdapter.adapt(player.getWorld());
         org.bukkit.World bukkitWorld = player.getWorld();
@@ -958,8 +957,8 @@ public class WorldEditManager {
                 countError(player, error);
                 return;
             }
-            if (count > max) {
-                tooLarge(player, max, count);
+            if (count > group.limit()) {
+                tooLarge(player, group);
                 return;
             }
             if (count == 0) {
@@ -992,7 +991,7 @@ public class WorldEditManager {
             return;
         }
         Group group = plugin.getConfigManager().getPlayerGroup(player);
-        int limit = cutLimit(group.getMaxBlocks());
+        int limit = cutLimit(group);
         Job job = new Job(player, region, island, group, worldOf(player, region));
         Positions found = new Positions(Math.min(limit, 4096));
         lock(job);
@@ -1001,8 +1000,8 @@ public class WorldEditManager {
     }
 
     /** La limite du groupe plus un : trouver un bloc de trop suffit à refuser la sélection. */
-    private static int cutLimit(int max) {
-        return max < Integer.MAX_VALUE ? Math.max(1, max + 1) : Integer.MAX_VALUE;
+    private static int cutLimit(Group group) {
+        return group.limit() < Integer.MAX_VALUE ? group.limit() + 1 : Integer.MAX_VALUE;
     }
 
     /**
@@ -1050,10 +1049,9 @@ public class WorldEditManager {
             if (!isLive(player) || !isActionStillValid(player, job.region, job.island)) {
                 return;
             }
-            int max = job.group.getMaxBlocks();
-            if (found.size > max) {
+            if (found.size > job.group.limit()) {
                 // La sélection a grossi depuis la commande
-                tooLarge(player, max, found.size);
+                tooLarge(player, job.group);
                 return;
             }
 
@@ -1459,15 +1457,8 @@ public class WorldEditManager {
             .replace("%missing%", plugin.getVaultHook().format(missing)));
     }
 
-    /** Blocs par action pour ce groupe (0 ou moins dans la config : pas de limite). */
-    private static int limitOf(Group group) {
-        return group.getMaxBlocks() > 0 ? group.getMaxBlocks() : Integer.MAX_VALUE;
-    }
-
-    private void tooLarge(Player player, int max, int size) {
-        Common.sendMessage(player, plugin.getConfigManager().getMessage("selection-too-large")
-            .replace("%max%", String.valueOf(max))
-            .replace("%size%", String.valueOf(size)));
+    private void tooLarge(Player player, Group group) {
+        Common.sendMessage(player, plugin.getConfigManager().getMessage("selection-too-large").replace("%max%", group.limitText()));
     }
 
     /**

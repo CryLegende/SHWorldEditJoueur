@@ -1,5 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.config;
 
+import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
+
 /**
  * Représente un groupe de configuration pour SHWorldEditJoueur.
  * Contient les limites et les coûts spécifiques à un groupe de joueurs.
@@ -47,12 +49,14 @@ public class Group {
         return priority;
     }
 
-    /**
-     * @return La limite maximale de blocs que les joueurs de ce groupe peuvent
-     * modifier en une seule opération.
-     */
-    public int getMaxBlocks() {
-        return maxBlocks;
+    /** Blocs que ce groupe peut changer en une action ; {@link Integer#MAX_VALUE} sans limite (max-blocks: 0). */
+    public int limit() {
+        return maxBlocks > 0 ? maxBlocks : Integer.MAX_VALUE;
+    }
+
+    /** La limite telle qu'on l'écrit au joueur : « 1 000 », ou « ∞ » sans limite. */
+    public String limitText() {
+        return maxBlocks > 0 ? Common.number(maxBlocks) : "∞";
     }
 
     /**

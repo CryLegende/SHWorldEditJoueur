@@ -114,7 +114,7 @@ settings:
 # Limites et prix de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
 # shworldeditjoueur.group.<nom>.
 #   priority      Priorité du groupe (la plus haute est vérifiée en premier).
-#   max-blocks    Nombre maximum de blocs par action.
+#   max-blocks    Nombre maximum de blocs par action (0 = pas de limite).
 #   place-price   Prix d'un bloc posé avec /place.
 #   cut-price     Prix d'un bloc coupé avec /cut. Un bloc remplacé par un autre coûte les deux prix.
 groups:

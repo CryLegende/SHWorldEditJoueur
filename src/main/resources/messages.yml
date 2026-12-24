@@ -143,8 +143,8 @@ replace-no-room: "&7&l« &c&lSH &8&l» &7Pas de &cplace &7chez vous pour les blo
 # La sélection n'a aucun bloc à couper.
 no-cuttable-blocks-in-selection: "&7&l« &c&lSH &8&l» &7Votre sélection ne contient aucun bloc à couper."
 
-# La sélection dépasse la limite du groupe. Placeholders : %max% limite du groupe, %size% blocs sélectionnés.
-selection-too-large: "&7&l« &c&lSH &8&l» &7Vous avez sélectionné une zone trop large."
+# /cut : la sélection a plus de blocs que la limite du groupe. Placeholders : %max% cette limite.
+selection-too-large: "&7&l« &c&lSH &8&l» &7Sélection trop grande : &c%max% blocs &7au plus par /cut."
 
 # L'action en attente est annulée (commande d'annulation ou expiration).
 action-cancelled: "&7&l« &c&lSH &8&l» &7Action annulée."

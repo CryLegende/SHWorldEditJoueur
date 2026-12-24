@@ -91,25 +91,53 @@ settings:
     - "STONE:COBBLESTONE"
     - "GLOWSTONE:GLOWSTONE_DUST;3"
 
+  # Un bloc par ligne, ou une famille de blocs du jeu avec un # devant, entre guillemets : elle prend toute seule les blocs
+  # ajoutés par une mise à jour du jeu. Familles utiles : #minecraft:all_signs (panneaux), #minecraft:beds (lits),
+  # #minecraft:copper_chests, #minecraft:shulker_boxes, #minecraft:doors, #minecraft:banners, #minecraft:candles.
   banned-blocks:
     # Blocs que /cut ne coupe jamais.
     cut:
       - "CHEST"
+      - "TRAPPED_CHEST"
+      - "ENDER_CHEST"
+      - "#minecraft:copper_chests"
+      - "BARREL"
       - "HOPPER"
+      - "#minecraft:all_signs"
+      - "#minecraft:beds"
       - "BEDROCK"
+      - "BARRIER"
+      - "COMMAND_BLOCK"
+      - "NETHER_PORTAL"
       - "SPAWNER"
       - "PLAYER_HEAD"
+      - "DRAGON_EGG"
+      - "CREAKING_HEART"
+      - "RESPAWN_ANCHOR"
+      - "BEE_NEST"
     # Blocs que /place ne pose jamais.
     place:
       - "CHEST"
+      - "TRAPPED_CHEST"
+      - "ENDER_CHEST"
+      - "#minecraft:copper_chests"
+      - "BARREL"
       - "HOPPER"
       - "BEDROCK"
+      - "COMMAND_BLOCK"
       - "SPAWNER"
+      - "PLAYER_HEAD"
+      - "DRAGON_EGG"
+      - "CREAKING_HEART"
+      - "BUDDING_AMETHYST"
+      - "RESPAWN_ANCHOR"
 
   # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : /cut ne coupe pas
-  # ces blocs et /place ne les remplit pas. « elitegenerator » = bloc d'un générateur EliteGenerator.
+  # ces blocs et /place ne les remplit pas. « elitegenerator » = bloc d'un générateur EliteGenerator, « shcoffres » = coffre
+  # amélioré de SHCoffres.
   protected-metadata:
     - "elitegenerator"
+    - "shcoffres"
 
 # Limites et prix de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
 # shworldeditjoueur.group.<nom>.

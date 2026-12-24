@@ -4,8 +4,11 @@ import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Couleurs;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
@@ -154,23 +157,36 @@ public class ConfigManager {
     }
 
     /**
-     * Liste de matériaux de la config. Un nom inconnu est signalé (il ne bloquait rien sans le dire).
+     * Liste de matériaux de la config : des blocs, et des familles du jeu (« #minecraft:beds »), qui prennent d'elles-mêmes les
+     * blocs des prochaines versions. Un nom inconnu est signalé (il ne bloquait rien sans le dire).
      */
     private Set<Material> materials(List<String> names, String path) {
         Set<Material> result = EnumSet.noneOf(Material.class);
         List<String> unknown = new ArrayList<>();
-        for (String name : names) {
-            Material material = NomsJeu.materiau(name.trim(), null, null);
-            if (material == null) {
-                unknown.add(name.trim());
-            } else {
-                result.add(material);
+        for (String raw : names) {
+            String name = raw.trim();
+            Set<Material> found = name.startsWith("#") ? family(name.substring(1)) : single(name);
+            if (found.isEmpty()) {
+                unknown.add(name);
             }
+            result.addAll(found);
         }
         if (!unknown.isEmpty()) {
             plugin.getLogger().warning(path + " : nom(s) inconnu(s), sans effet : " + String.join(", ", unknown));
         }
         return result;
+    }
+
+    private static Set<Material> single(String name) {
+        Material material = NomsJeu.materiau(name, null, null);
+        return material == null ? Set.of() : Set.of(material);
+    }
+
+    /** Blocs d'une famille du jeu (un « tag » de blocs), vide si elle n'existe pas. */
+    private static Set<Material> family(String name) {
+        NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+        Tag<Material> tag = key == null ? null : Bukkit.getTag(Tag.REGISTRY_BLOCKS, key, Material.class);
+        return tag == null ? Set.of() : tag.getValues();
     }
 
     /**

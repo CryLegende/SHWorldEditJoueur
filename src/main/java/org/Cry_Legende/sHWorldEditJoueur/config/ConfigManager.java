@@ -174,7 +174,7 @@ public class ConfigManager {
             result.addAll(found);
         }
         if (!unknown.isEmpty()) {
-            plugin.getLogger().warning(path + " : nom(s) inconnu(s), sans effet : " + String.join(", ", unknown));
+            plugin.getLogger().warning("config.yml, " + path + " : nom(s) inconnu(s), sans effet : " + String.join(", ", unknown));
         }
         return result;
     }

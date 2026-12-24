@@ -96,7 +96,7 @@ undo-missing: "&7&l« &e&lSH &8&l» &e%amount% &7non rendus : cassés, déplacé
 undo-nothing: "&7&l« &c&lSH &8&l» &7Plus aucun bloc de cette pose n'est &cen place&7."
 # Délai passé, pose déjà défaite, ou un autre /place a été fait depuis.
 undo-gone: "&7&l« &c&lSH &8&l» &7Ce /place ne peut &cplus être défait&7."
-# Bouton [Continuer] ou [Défaire] cliqué depuis un autre monde que celui de la pose.
+# Action confirmée (bouton, clic sur un bloc, /cut confirm) depuis un autre monde que celui de la zone.
 other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
 
 # Le joueur n'a pas assez d'argent. Placeholders : %missing% somme manquante.

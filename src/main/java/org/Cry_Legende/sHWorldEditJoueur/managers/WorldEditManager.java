@@ -245,9 +245,6 @@ public class WorldEditManager {
             Message.chat(plugin.getConfigManager(), "continue-gone").send(player);
             return;
         }
-        if (!isInWorldOf(player, resume.region())) {
-            return;
-        }
         if (resume.replaced() != null) {
             replace(player, resume.region(), resume.replaced(), resume.item().clone(), resume.island(), resume.id());
         } else {
@@ -551,7 +548,7 @@ public class WorldEditManager {
             return;
         }
         Placement placement = pose.data;
-        if (!isInWorldOf(player, placement.region()) || !isActionStillValid(player, placement.region(), placement.island())) {
+        if (!isActionStillValid(player, placement.region(), placement.island())) {
             return;
         }
         if (isBusy(player, placement.island())) {
@@ -1535,21 +1532,15 @@ public class WorldEditManager {
     }
 
     /**
-     * Le joueur est-il dans le monde de cette zone ? Les boutons [Continuer] et [Défaire] restent dans le chat : cliqués
-     * depuis un autre monde (arène, parcours), ils toucheraient un inventaire qui n'est pas le sien.
-     */
-    private boolean isInWorldOf(Player player, Region region) {
-        if (BukkitAdapter.adapt(worldOf(player, region)) == player.getWorld()) {
-            return true;
-        }
-        Message.chat(plugin.getConfigManager(), "other-world").send(player);
-        return false;
-    }
-
-    /**
-     * Revérifie, au moment de la confirmation, ce qui n'était contrôlé qu'à la saisie de la commande.
+     * Revérifie, au moment de la confirmation puis juste avant de payer, ce qui n'était contrôlé qu'à la saisie de la commande.
+     * Le joueur doit aussi être dans le monde de la zone : les boutons restent dans le chat, et confirmés depuis une arène ou un
+     * parcours, ils prendraient ou donneraient les objets dans un inventaire prêté, repris à la sortie.
      */
     private boolean isActionStillValid(Player player, Region region, Island island) {
+        if (BukkitAdapter.adapt(worldOf(player, region)) != player.getWorld()) {
+            Message.chat(plugin.getConfigManager(), "other-world").send(player);
+            return false;
+        }
         Island current = plugin.getSsbHook().getIsland(player);
         if (current == null || !current.getUniqueId().equals(island.getUniqueId())) {
             Common.sendMessage(player, plugin.getConfigManager().getMessage("no-island"));

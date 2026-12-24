@@ -1,6 +1,11 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
+import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent.PlacedBlock;
+import org.bukkit.Material;
+
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /** Positions retenues par un parcours et l'état lu à chacune. */
 final class Positions {
@@ -46,6 +51,15 @@ final class Positions {
             keys[i] = key(i);
         }
         return keys;
+    }
+
+    /** Ces positions, où le même bloc vient d'être posé. */
+    List<PlacedBlock> placed(Material type) {
+        List<PlacedBlock> blocks = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            blocks.add(new PlacedBlock(x[i], y[i], z[i], type));
+        }
+        return blocks;
     }
 
     /** Une position d'un monde en un seul nombre : différent pour deux blocs différents du monde. */

@@ -47,6 +47,7 @@ public class ConfigManager {
     private volatile long cancelTime = 20;
     private volatile int undoTime = 300;
     private volatile boolean placeMenu = true;
+    private volatile boolean announcePlaced;
     // Icônes de la fenêtre de /place, par nom (settings.menu-icons)
     private volatile Map<String, Material> menuIcons = Map.of();
     private volatile Map<Material, ItemStack> replaceGiveMap = new HashMap<>();
@@ -120,6 +121,7 @@ public class ConfigManager {
         cancelTime = Math.max(1, settings.getInt("cancel-time", 20));
         undoTime = Math.max(0, settings.getInt("undo-time", 300));
         placeMenu = settings.getBoolean("place-menu", true);
+        announcePlaced = settings.getBoolean("annoncer-blocs-poses", false);
         menuIcons = icons(settings);
 
         bannedPlace = materials(settings.getStringList("banned-blocks.place"), "banned-blocks.place");
@@ -441,6 +443,11 @@ public class ConfigManager {
     /** Vrai si /place ouvre sa fenêtre (forme de la pose, remplacement). */
     public boolean isPlaceMenu() {
         return placeMenu;
+    }
+
+    /** Vrai si les blocs posés par /place sont annoncés aux autres plugins. */
+    public boolean isAnnouncePlaced() {
+        return announcePlaced;
     }
 
     /** Icône de la fenêtre de /place : info, full, walls, floor, outline, replace, cancel ou back. */

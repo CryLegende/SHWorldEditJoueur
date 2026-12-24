@@ -42,6 +42,8 @@ Utilisé sur : **Opale**.
 
 `org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent` : appelé sur le thread principal quand le plugin vient de retirer des blocs pour un joueur (`/cut`, blocs enlevés par un remplacement, `[Défaire]`), juste avant de rendre les objets. Il donne le joueur, le monde et chaque bloc coupé (position, matériau). Un plugin qui garde des données sur un bloc ailleurs que dans le bloc (par exemple dans le chunk) peut remplacer les objets rendus pour ce bloc avec `setDrops(index, objets)`. Les blocs sont déjà retirés et payés : l'événement ne s'annule pas. Sans écouteur, il n'est pas construit.
 
+`org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent` : son pendant pour les blocs posés par `/place` et par un remplacement, seulement si `settings.annoncer-blocs-poses: true` (éteint par défaut). Appelé une fois par action, sur le thread principal, dans le tick de la pose. Il donne le joueur, le monde et chaque bloc vraiment en place (position, matériau), au plus `max-blocks` du groupe. Un plugin qui distingue les blocs posés des blocs naturels (métiers, quêtes) les note ici et les oublie avec `PlayerCutBlocksEvent`, `[Défaire]` compris. Il ne s'annule pas et, sans écouteur, n'est pas construit.
+
 ## Dépendances
 
 - Obligatoires pour fonctionner : `SuperiorSkyblock2`, `FastAsyncWorldEdit`, `Vault` (et un plugin d'économie)

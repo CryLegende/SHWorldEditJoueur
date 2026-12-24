@@ -17,6 +17,7 @@ import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.block.BlockTypesCache;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
+import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.commands.PlaceCommand;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.config.Group;
@@ -433,13 +434,19 @@ public class WorldEditManager {
         }
     }
 
-    /** Thread principal : les blocs posés entrent dans le compte de l'île (niveau et valeur). */
+    /**
+     * Thread principal : les blocs posés entrent dans le compte de l'île (niveau et valeur), et sont annoncés aux autres plugins si
+     * la config le demande ({@link PlayerPlaceBlocksEvent}).
+     */
     private void countPlaced(Job job, ItemStack template, Positions placed) {
         Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(template);
         if (blockKey != null) {
             job.island.handleBlockPlace(blockKey, placed.size);
         }
         markChunksDirty(job.island, job.bukkitWorld, placed);
+        if (plugin.getConfigManager().isAnnouncePlaced() && PlayerPlaceBlocksEvent.hasListeners()) {
+            Bukkit.getPluginManager().callEvent(new PlayerPlaceBlocksEvent(job.player, job.bukkitWorld, placed.placed(template.getType())));
+        }
     }
 
     /**

@@ -71,6 +71,10 @@ settings:
   place-menu: true
   # Secondes pendant lesquelles le bouton [Défaire] marche après un /place. 0 : pas de bouton.
   undo-time: 300
+  # true : les blocs posés par /place, remplacements compris, sont annoncés aux autres plugins. SHJobs et SHQuetes les
+  # comptent alors comme posés par un joueur : recassés, ils ne rapportent rien, ni pour un métier ni pour une quête.
+  # false : ils passent pour des blocs naturels et rapportent comme eux.
+  annoncer-blocs-poses: false
   # Icônes de la fenêtre de /place.
   menu-icons:
     info: "GOLDEN_AXE"

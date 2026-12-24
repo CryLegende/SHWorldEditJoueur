@@ -1,7 +1,7 @@
 name: SHWorldEditJoueur
 version: '${project.version}'
 main: org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur
-api-version: '1.20'
+api-version: '1.21'
 author: Cry_Legende
 description: Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des limites.
 softdepend: [SuperiorSkyblock2, FastAsyncWorldEdit, Vault, SHLogs, SHInventoryPages]

@@ -115,9 +115,6 @@ plain-blocks-only: "&7&l« &c&lSH &8&l» &7Seuls les &cblocs ordinaires &7peuven
 # Le bloc est interdit à la pose. Placeholders : %type% type de bloc.
 banned-block-place: "&7&l« &c&lSH &8&l» &7Le bloc &c%type% &7ne peut pas être placé."
 
-# Le bloc est interdit à la coupe. Placeholders : %type% type de bloc.
-banned-block-cut: "&7&l« &c&lSH &8&l» &7Le bloc &c%type% &cne peut pas être coupé."
-
 # La sélection n'a aucun emplacement libre (air, eau...).
 no-placeable-blocks-in-selection: "&7&l« &c&lSH &8&l» &7Votre sélection ne contient aucun bloc où placer des blocs (air, eau, etc.)."
 

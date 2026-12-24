@@ -3,7 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.config;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
-import org.Cry_Legende.sHWorldEditJoueur.utils.Couleurs;
+import org.Cry_Legende.socle.Couleurs;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -254,9 +254,9 @@ public class ConfigManager {
             if (key.equals("prefix")) continue;
 
             String text = yaml.isList(key) ? String.join("\n", yaml.getStringList(key)) : yaml.getString(key);
-            newMessages.put(key, Couleurs.traduire(text));
+            newMessages.put(key, Couleurs.codes(text));
         }
-        prefix = Couleurs.traduire(yaml.getString("prefix", ""));
+        prefix = Couleurs.codes(yaml.getString("prefix", ""));
         messages = newMessages;
     }
 
@@ -351,7 +351,7 @@ public class ConfigManager {
      */
     public String getText(String key) {
         String text = messages.get(key);
-        return text != null ? text : Couleurs.traduire("&cMessage manquant dans messages.yml: '" + key + "'");
+        return text != null ? text : Couleurs.codes("&cMessage manquant dans messages.yml: '" + key + "'");
     }
 
     /**

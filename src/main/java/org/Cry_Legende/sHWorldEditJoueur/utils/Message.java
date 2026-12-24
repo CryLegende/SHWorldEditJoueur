@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.utils;
 
+import org.Cry_Legende.socle.Couleurs;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;

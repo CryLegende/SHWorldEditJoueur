@@ -79,13 +79,4 @@ public class FAWEHook {
             return null;
         }
     }
-
-    /**
-     * Fournit l'instance de l'API de WorldEdit, utile pour des opérations plus avancées.
-     *
-     * @return L'instance du plugin WorldEdit, ou null si le hook a échoué.
-     */
-    public WorldEditPlugin getFaweInstance() {
-        return fawe;
-    }
 }

@@ -15,6 +15,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ActionManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.LogManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
 import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -24,8 +25,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
     /** /place et /cut (tous les joueurs par défaut). */
     public static final String PERMISSION_USE = "shworldeditjoueur.use";
-
-    private static SHWorldEditJoueur instance;
 
     // Core Components
     private ConfigManager configManager;
@@ -51,8 +50,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        instance = this;
-        declarePermissions();
+        Socle.demarrer(this);
 
         // 1. Initialisation de la configuration
         this.configManager = new ConfigManager(this);
@@ -90,19 +88,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         }
         if (worldEditManager != null) {
             worldEditManager.shutdown();
-        }
-    }
-
-    /**
-     * Après un chargement à chaud, le serveur n'enregistre pas les permissions de plugin.yml : sans ce passage,
-     * shworldeditjoueur.use (true par défaut) serait refusée aux joueurs qui ne sont pas opérateurs.
-     */
-    private void declarePermissions() {
-        var pluginManager = getServer().getPluginManager();
-        for (org.bukkit.permissions.Permission permission : getPluginMeta().getPermissions()) {
-            if (pluginManager.getPermission(permission.getName()) == null) {
-                pluginManager.addPermission(permission);
-            }
         }
     }
 
@@ -168,10 +153,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     }
 
     // --- Accès aux composants ---
-    public static SHWorldEditJoueur getInstance() {
-        return instance;
-    }
-
     public ConfigManager getConfigManager() {
         return configManager;
     }

@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.utils;
 
+import org.Cry_Legende.socle.Couleurs;
 import org.bukkit.command.CommandSender;
 
 import java.util.Locale;

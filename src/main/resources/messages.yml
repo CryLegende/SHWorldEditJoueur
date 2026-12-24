@@ -55,7 +55,7 @@ cancel-button: "&c&l[Annuler]"
 cancel-button-hover: "&7Ne rien couper"
 
 # Fin de /cut. Placeholders : %amount% blocs coupés, %price% prix total.
-cut-success: "&7&l« &a&lSH &8&l» &7Vous avez récupéré &a%amount% blocs &7de votre sélection pour &a%price% SHC&7."
+cut-success: "&7&l« &a&lSH &8&l» &a%amount% blocs &7récupérés pour &a%price% SHC&7."
 
 # Fin de /place. Placeholders : %amount% blocs posés, %type% type de bloc, %price% prix total.
 placed-success: "&7&l« &a&lSH &8&l» &a%amount% blocs de %type% &7placés pour &a%price% SHC&7."

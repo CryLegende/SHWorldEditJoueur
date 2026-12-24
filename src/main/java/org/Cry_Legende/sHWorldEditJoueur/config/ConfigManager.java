@@ -14,13 +14,10 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * Gère le chargement, l'analyse et l'accès aux valeurs de config.yml et aux textes de messages.yml.
@@ -71,27 +68,42 @@ public class ConfigManager {
      * Méthode principale pour charger (ou recharger) l'ensemble de la configuration.
      */
     public void loadConfig() {
-        // options nouvelles du jar ajoutées au fichier du serveur (les groupes du serveur restent les siens)
-        try {
-            FichierConfig.charger(plugin, "config.yml", "groups");
-        } catch (IOException | InvalidConfigurationException e) {
-            plugin.getLogger().warning("config.yml : options nouvelles non ajoutées (" + e.getMessage() + ").");
-        }
-        plugin.reloadConfig();
-
-        loadSettings();
+        YamlConfiguration config = read("config.yml", "groups");
+        loadSettings(config);
         loadMessages();
-        loadGroups();
+        loadGroups(config);
+    }
+
+    /**
+     * Fichier du serveur, avec les options nouvelles du jar. Illisible au démarrage (un reload l'a déjà refusé), celui du jar sert
+     * en attendant : jamais des listes de blocs interdits vides.
+     *
+     * @param contents sections dont le staff choisit les clés
+     */
+    private YamlConfiguration read(String name, String... contents) {
+        try {
+            return FichierConfig.charger(plugin, name, contents);
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().severe(e.getMessage() + ". Celui livré avec le plugin sert en attendant : corrigez-le, puis /shworldeditjoueur reload.");
+        }
+        YamlConfiguration shipped = new YamlConfiguration();
+        try (InputStream in = plugin.getResource(name)) {
+            if (in != null) {
+                shipped.loadFromString(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().severe("Fichier " + name + " du plugin illisible : " + e.getMessage());
+        }
+        return shipped;
     }
 
     /**
      * Charge la section 'settings' du config.yml.
      */
-    private void loadSettings() {
-        ConfigurationSection settings = plugin.getConfig().getConfigurationSection("settings");
+    private void loadSettings(YamlConfiguration config) {
+        ConfigurationSection settings = config.getConfigurationSection("settings");
         if (settings == null) {
-            plugin.getLogger().severe("La section 'settings' est manquante dans config.yml ! Des valeurs par défaut seront utilisées.");
-            settings = plugin.getConfig().createSection("settings");
+            settings = config.createSection("settings");
         }
 
         buildSound = tone(settings, "build-sound");
@@ -102,7 +114,7 @@ public class ConfigManager {
 
         cancelWord = settings.getString("cancel-word", "cancel");
         confirmWord = settings.getString("confirm-word", "confirm");
-        cancelTime = settings.getInt("cancel-time", 20);
+        cancelTime = Math.max(1, settings.getInt("cancel-time", 20));
         undoTime = Math.max(0, settings.getInt("undo-time", 300));
         placeMenu = settings.getBoolean("place-menu", true);
         menuIcons = icons(settings);
@@ -216,26 +228,7 @@ public class ConfigManager {
      * Charge messages.yml. Une clé absente reprend le texte livré avec le plugin.
      */
     private void loadMessages() {
-        File file = new File(plugin.getDataFolder(), "messages.yml");
-        if (!file.exists()) {
-            plugin.saveResource("messages.yml", false);
-        }
-        YamlConfiguration yaml;
-        try {
-            // textes nouveaux du jar ajoutés au fichier du serveur ; le jar reste la valeur par défaut
-            yaml = FichierConfig.charger(plugin, "messages.yml");
-        } catch (IOException | InvalidConfigurationException e) {
-            plugin.getLogger().warning("messages.yml illisible, textes du jar utilisés : " + e.getMessage());
-            yaml = new YamlConfiguration();
-            try (InputStream in = plugin.getResource("messages.yml")) {
-                if (in != null) {
-                    yaml.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
-                }
-            } catch (IOException ex) {
-                plugin.getLogger().warning("Lecture des messages livrés avec le plugin impossible : " + ex.getMessage());
-            }
-        }
-
+        YamlConfiguration yaml = read("messages.yml");
         Map<String, String> newMessages = new HashMap<>();
         Set<String> keys = new LinkedHashSet<>(yaml.getKeys(false));
         if (yaml.getDefaults() != null) {
@@ -254,8 +247,11 @@ public class ConfigManager {
     /**
      * Charge la section 'groups' du config.yml et les transforme en objets Group.
      */
-    private void loadGroups() {
-        ConfigurationSection groupSection = plugin.getConfig().getConfigurationSection("groups");
+    private void loadGroups(YamlConfiguration config) {
+        // Section retirée ou mal nommée : les groupes du jar plutôt qu'aucun
+        ConfigurationSection shipped = config.getDefaults();
+        ConfigurationSection groupSection = config.contains("groups", true) || shipped == null
+            ? config.getConfigurationSection("groups") : shipped.getConfigurationSection("groups");
         if (groupSection == null) {
             plugin.getLogger().severe("La section 'groups' est manquante dans config.yml !");
             return;
@@ -267,15 +263,25 @@ public class ConfigManager {
             if (current != null) {
                 Group group = new Group(
                     groupName,
-                    current.getInt("priority", 1),
-                    current.getInt("max-blocks", 500),
-                    current.getDouble("place-price", 30.0),
-                    current.getDouble("cut-price", 30.0)
+                    (int) number(current, "priority", 1),
+                    (int) number(current, "max-blocks", 500),
+                    number(current, "place-price", 30.0),
+                    number(current, "cut-price", 30.0)
                 );
                 newGroups.put(groupName, group);
             }
         }
         groups = newGroups;
+    }
+
+    /** Nombre positif d'un groupe. Absent ou illisible (« 34,5 », texte, négatif) : la valeur de secours, et la console le dit. */
+    private double number(ConfigurationSection group, String key, double fallback) {
+        if (group.get(key) instanceof Number number && Double.isFinite(number.doubleValue()) && number.doubleValue() >= 0) {
+            return number.doubleValue();
+        }
+        plugin.getLogger().warning("config.yml, groups." + group.getName() + "." + key + " : nombre attendu, « " + group.get(key)
+            + " » lu. " + fallback + " s'applique en attendant.");
+        return fallback;
     }
 
     /**

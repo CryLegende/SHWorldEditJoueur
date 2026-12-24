@@ -12,7 +12,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -58,8 +57,8 @@ public class AdminCommand implements TabExecutor {
      */
     private void reload(CommandSender sender) {
         try {
-            ReloadException.read(new File(plugin.getDataFolder(), "config.yml"));
-            ReloadException.read(new File(plugin.getDataFolder(), "messages.yml"));
+            ReloadException.check(plugin.getDataPath().resolve("config.yml"));
+            ReloadException.check(plugin.getDataPath().resolve("messages.yml"));
         } catch (ReloadException e) {
             plugin.getLogger().warning("Rechargement refusé, ancienne configuration conservée : " + e.getMessage());
             Common.sendMessage(sender, plugin.getConfigManager().getMessage("reload-failed")

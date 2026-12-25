@@ -11,8 +11,8 @@ class Look {
     void reload() {
     }
 
-    /** Un clic droit ferait quelque chose maintenant : le modèle peut répondre sans attendre le serveur. */
-    void ready(Player player, boolean ready) {
+    /** Un clic droit ferait quelque chose maintenant : le modèle peut répondre sans attendre le serveur. Null : le BuildStick est rangé. */
+    void ready(Player player, Boolean ready) {
     }
 
     /** Le modèle fait ce geste ; {@code force} : jusqu'où il s'avance. */

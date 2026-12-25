@@ -1,0 +1,161 @@
+package org.Cry_Legende.sHWorldEditJoueur.buildstick;
+
+import com.github.retrooper.packetevents.event.PacketListenerAbstract;
+import com.github.retrooper.packetevents.event.PacketListenerPriority;
+import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.InteractionHand;
+import com.github.retrooper.packetevents.util.Vector3f;
+import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerAcknowledgeBlockChanges;
+import org.bukkit.block.BlockFace;
+import org.bukkit.util.Vector;
+
+import java.util.UUID;
+import java.util.logging.Level;
+
+/**
+ * Les clics d'un BuildStick, pris avant que le serveur ne les lise. Il porte à trente blocs : annoncé à tous les plugins, un clic si lointain
+ * ouvrirait un shop, trouverait une tête cachée ou remplirait un coffre. Au-delà de la main, le serveur n'en sait donc rien. De près, le clic sur un
+ * bloc suit le chemin de toujours : une porte s'ouvre, une île se protège ({@link StickManager#onRight}).
+ *
+ * <p>Le bouton tenu et relâché se lit ici aussi. Tout tourne sur le fil réseau du joueur : rien n'y touche au monde, tout est demandé à sa
+ * {@link StickSession}.
+ */
+final class StickPackets extends PacketListenerAbstract {
+
+    /** Son jeu dit « je me sers de mon objet » juste après son clic sur un bloc ou une créature, dans le même envoi (ns). */
+    private static final long SAME_CLICK = 25_000_000L;
+
+    private final StickManager manager;
+
+    StickPackets(StickManager manager) {
+        // après ceux qui ne font que lire, comme SH3DItems : son modèle répond au clic à l'instant même
+        super(PacketListenerPriority.HIGHEST);
+        this.manager = manager;
+    }
+
+    @Override
+    public void onPacketReceive(PacketReceiveEvent event) {
+        if (event.isCancelled() || !(event.getPacketType() instanceof PacketType.Play.Client type)) {
+            return;
+        }
+        switch (type) {
+            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY -> {
+            }
+            default -> {
+                return;
+            }
+        }
+        UUID id = event.getUser().getUUID();
+        StickSession session = id == null ? null : manager.session(id);
+        if (session == null || session.stick() == null) {
+            return;
+        }
+        PacketWrapper<?> read = event.getLastUsedWrapper();
+        try {
+            int sequence = take(event, type, session);
+            if (sequence >= 0) {
+                event.setCancelled(true);
+                // son jeu attend cette réponse pour oublier ce qu'il a cru changer
+                event.getUser().sendPacket(new WrapperPlayServerAcknowledgeBlockChanges(sequence));
+            }
+        } catch (RuntimeException | LinkageError e) {
+            manager.plugin().getLogger().log(Level.WARNING, "BuildStick : un clic n'a pas pu se lire", e);
+        }
+        if (!event.isCancelled() && read == null && event.getLastUsedWrapper() != null) {
+            // on n'a fait que lire : PacketEvents le récrirait en entier
+            event.setLastUsedWrapper(null);
+        }
+    }
+
+    /** Rend le numéro du clic si le serveur ne doit pas le voir, sinon -1. */
+    private int take(PacketReceiveEvent event, PacketType.Play.Client type, StickSession session) {
+        long now = System.nanoTime();
+        switch (type) {
+            case INTERACT_ENTITY -> session.touchedAt = now;
+            case PLAYER_BLOCK_PLACEMENT -> {
+                WrapperPlayClientPlayerBlockPlacement click = new WrapperPlayClientPlayerBlockPlacement(event);
+                Vector3i at = click.getBlockPosition();
+                Vector3f on = click.getCursorPosition();
+                Vector point = new Vector(at.getX() + on.getX(), at.getY() + on.getY(), at.getZ() + on.getZ());
+                boolean main = click.getHand() == InteractionHand.MAIN_HAND;
+                if (!session.far(point)) {
+                    if (main) {
+                        session.closeAt = now;
+                        session.near();
+                    }
+                    return -1;
+                }
+                if (main) {
+                    session.farAt = now;
+                    session.press(session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point);
+                }
+                return click.getSequence();
+            }
+            case USE_ITEM -> {
+                WrapperPlayClientUseItem use = new WrapperPlayClientUseItem(event);
+                if (use.getHand() != InteractionHand.MAIN_HAND) {
+                    return -1;
+                }
+                if (now - session.touchedAt >= SAME_CLICK) {
+                    session.hold();
+                    if (now - session.closeAt >= SAME_CLICK && now - session.farAt >= SAME_CLICK) {
+                        session.pressAir(use.getYaw(), use.getPitch());
+                    }
+                }
+                return use.getSequence();
+            }
+            case PLAYER_DIGGING -> {
+                WrapperPlayClientPlayerDigging dig = new WrapperPlayClientPlayerDigging(event);
+                switch (dig.getAction()) {
+                    case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> session.release();
+                    case START_DIGGING -> {
+                        Vector3i at = dig.getBlockPosition();
+                        // ce clic ne dit pas où il touche le bloc : du milieu au coin, il y a moins d'un bloc
+                        Vector middle = new Vector(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5);
+                        Vector eyes = session.player().getEyeLocation().toVector();
+                        double off = middle.distance(eyes);
+                        if (off > 1 && session.far(middle.subtract(middle.clone().subtract(eyes).multiply(0.87 / off)))) {
+                            manager.leftClick(session);
+                            return dig.getSequence();
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+        return -1;
+    }
+
+    private static BlockFace face(int id) {
+        return switch (id) {
+            case 0 -> BlockFace.DOWN;
+            case 1 -> BlockFace.UP;
+            case 2 -> BlockFace.NORTH;
+            case 3 -> BlockFace.SOUTH;
+            case 4 -> BlockFace.WEST;
+            default -> BlockFace.EAST;
+        };
+    }
+
+    /** Il réapparaît, ou son skin change : son jeu efface tout ce qu'il ne connaît que par nous. */
+    @Override
+    public void onPacketSend(PacketSendEvent event) {
+        if (event.getPacketType() == PacketType.Play.Server.RESPAWN) {
+            UUID id = event.getUser().getUUID();
+            StickSession session = id == null ? null : manager.session(id);
+            if (session != null) {
+                session.wiped();
+            }
+        }
+    }
+}

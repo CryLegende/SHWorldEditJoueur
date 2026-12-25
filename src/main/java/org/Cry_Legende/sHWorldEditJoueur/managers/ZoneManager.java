@@ -237,17 +237,22 @@ public final class ZoneManager implements ZoneEditor {
         int stepY = y0 <= y1 ? 1 : -1;
         int stepZ = z0 <= z1 ? 1 : -1;
 
-        SectionReader reader = SectionReader.ofLoaded(BukkitAdapter.adapt(world), world);
         Set<Material> banned = config.getBannedCut();
         Material item = action == Action.REPLACE || action == Action.SET ? itemOf(material) : null;
         long volume = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+        if (volume == 1) {
+            // Un seul bloc, demandé pour chaque bloc visé : pas la peine de lire toute sa section
+            boolean changes = world.isChunkLoaded(minX >> 4, minZ >> 4)
+                && changes(world, action, BukkitAdapter.adapt(world.getBlockData(minX, minY, minZ)).getOrdinalChar(), minX, minY, minZ, item, banned);
+            return changes && cap > 0 ? new long[] {ZoneEditor.pack(minX, minY, minZ)} : NO_CELLS;
+        }
+        SectionReader reader = SectionReader.ofLoaded(BukkitAdapter.adapt(world), world);
         long[] found = new long[(int) Math.min(cap, volume)];
         int count = 0;
         for (int y = stepY > 0 ? minY : maxY; y >= minY && y <= maxY; y += stepY) {
             for (int z = stepZ > 0 ? minZ : maxZ; z >= minZ && z <= maxZ; z += stepZ) {
                 for (int x = stepX > 0 ? minX : maxX; x >= minX && x <= maxX; x += stepX) {
-                    char state = reader.state(x, y, z);
-                    if (matches(action, state, item, banned) && isUntouched(world, action, state, x, y, z)) {
+                    if (changes(world, action, reader.state(x, y, z), x, y, z, item, banned)) {
                         found[count++] = ZoneEditor.pack(x, y, z);
                         if (count == found.length) {
                             return found;
@@ -257,6 +262,10 @@ public final class ZoneManager implements ZoneEditor {
             }
         }
         return Arrays.copyOf(found, count);
+    }
+
+    private boolean changes(World world, Action action, char state, int x, int y, int z, Material item, Set<Material> banned) {
+        return matches(action, state, item, banned) && isUntouched(world, action, state, x, y, z);
     }
 
     // ------------------------------------------------------------------------------------------------------------

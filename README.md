@@ -43,7 +43,9 @@ Utilisé sur : **Opale**.
 - Avec SH3DItems, on le voit en 3D dans la main (`Look3D`) : un Enderman qui porte le bloc à poser. Sans lui, il garde l'image de son outil et tout marche pareil.
 - Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence et se finit alors par un clic, accroupi.
 
-Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur. Le code est dans `buildstick/` : `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickItems` (l'objet), `StickManager` (les clics).
+Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur. Le code est dans `buildstick/` : `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin).
+
+Il porte à trente blocs. Un clic plus lointain que la main est pris avant que le serveur ne le lise : aucun autre plugin ne le voit, donc un shop, un coffre ou une tête à trouver ne répondent pas de si loin. De près, une porte s'ouvre et une île se protège comme avec n'importe quel objet.
 
 ## Fonctionnement
 

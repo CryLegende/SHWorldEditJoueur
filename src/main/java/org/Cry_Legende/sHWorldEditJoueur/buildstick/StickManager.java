@@ -1,8 +1,8 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
+import com.github.retrooper.packetevents.PacketEvents;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
-import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
@@ -43,12 +43,8 @@ public final class StickManager implements Listener {
 
     public static final String PERMISSION = "shworldeditjoueur.buildstick";
 
-    /** D'aussi loin qu'on touche un bloc sans BuildStick (créatif compris) : plus loin, un coffre ou une porte ne s'ouvrent pas. */
-    private static final double TOUCH = 5.2;
-    /** Bouton gauche tenu, le jeu redit un coup de bras à chaque tick : deux coups si proches sont le même clic (ns). */
-    private static final long SAME_CLICK = 130_000_000L;
     /** Le jeu les dit « utilisables », mais ils ne font que s'allumer. */
-    private static final Set<Material> ONLY_GLOW = EnumSet.of(Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE, Material.REDSTONE_WIRE);
+    private static final Set<Material> ONLY_GLOW = EnumSet.of(Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE);
 
     private final SHWorldEditJoueur plugin;
     private final ZoneEditor editor;
@@ -62,8 +58,7 @@ public final class StickManager implements Listener {
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
     /** Ceux chez qui une erreur a tout arrêté, jusqu'à leur prochaine connexion. */
     private final Set<UUID> broken = ConcurrentHashMap.newKeySet();
-    /** Le dernier coup de bras de chacun (ns). */
-    private final Map<UUID, Long> swings = new ConcurrentHashMap<>();
+    private final StickPackets packets = new StickPackets(this);
     private BukkitTask task;
     private long spent, ticks;
 
@@ -96,6 +91,7 @@ public final class StickManager implements Listener {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getPluginManager().registerEvents(items, plugin);
         plugin.getServer().getPluginManager().registerEvents(new StickMenu.Clicks(), plugin);
+        PacketEvents.getAPI().getEventManager().registerListener(packets);
         items.convert();
         for (Player player : Bukkit.getOnlinePlayers()) {
             toCheck.add(player.getUniqueId());
@@ -106,6 +102,11 @@ public final class StickManager implements Listener {
     public void stop() {
         if (task != null) {
             task.cancel();
+        }
+        try {
+            PacketEvents.getAPI().getEventManager().unregisterListener(packets);
+        } catch (RuntimeException | LinkageError ignored) {
+            // PacketEvents s'est arrêté avant nous
         }
         items.stop();
         sessions.values().forEach(StickSession::close);
@@ -260,7 +261,6 @@ public final class StickManager implements Listener {
         UUID id = event.getPlayer().getUniqueId();
         toCheck.remove(id);
         broken.remove(id);
-        swings.remove(id);
         StickSession session = sessions.remove(id);
         StickSession.Plan plan = session == null ? null : session.close();
         long time = config().getSticks().kept;
@@ -276,6 +276,11 @@ public final class StickManager implements Listener {
         return maybe(item) && items.read(item) != null;
     }
 
+    /** Sa séance, null s'il n'a pas eu de BuildStick en main. */
+    StickSession session(UUID id) {
+        return sessions.get(id);
+    }
+
     /** Avant tous les autres : un outil automatique qui verrait ce clic sur un bloc sortirait une pioche à la place du BuildStick. */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onLeft(PlayerInteractEvent event) {
@@ -283,15 +288,19 @@ public final class StickManager implements Listener {
             return;
         }
         event.setCancelled(true);
-        Player player = event.getPlayer();
-        StickSession session = sessions.get(player.getUniqueId());
-        Long swing = swings.get(player.getUniqueId());
-        // bouton gauche tenu, son jeu redit le clic à chaque nouveau bloc visé : seul le premier compte
-        if (session == null || session.stick() == null || swing != null && System.nanoTime() - swing < SAME_CLICK) {
+        StickSession session = sessions.get(event.getPlayer().getUniqueId());
+        if (session != null && session.stick() != null) {
+            leftClick(session);
+        }
+    }
+
+    /** Son clic gauche, de près ou de loin. De n'importe quel fil. */
+    void leftClick(StickSession session) {
+        if (!session.newLeftClick()) {
             return;
         }
-        if (player.isSneaking()) {
-            StickMenu.open(this, player, session);
+        if (session.player().isSneaking()) {
+            session.ask(() -> StickMenu.open(this, session.player(), session));
         } else {
             session.left();
         }
@@ -299,8 +308,9 @@ public final class StickManager implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onSwing(PlayerAnimationEvent event) {
-        if (maybe(event.getPlayer().getInventory().getItemInMainHand())) {
-            swings.put(event.getPlayer().getUniqueId(), System.nanoTime());
+        StickSession session = sessions.get(event.getPlayer().getUniqueId());
+        if (session != null) {
+            session.swung();
         }
     }
 
@@ -313,43 +323,24 @@ public final class StickManager implements Listener {
         return !(data instanceof Stairs) && !(data instanceof Fence) && block.getType() != Material.PUMPKIN && block.getType() != Material.TNT && !ONLY_GLOW.contains(block.getType());
     }
 
+    /** Un clic droit de près, sur un bloc. Dans le vide ou de plus loin, le serveur n'en sait rien : voir {@link StickPackets}. */
     @EventHandler(priority = EventPriority.HIGH)
     public void onRight(PlayerInteractEvent event) {
-        if (!event.getAction().isRightClick() || !holds(event)) {
+        Block block = event.getClickedBlock();
+        Location point = event.getInteractionPoint();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || block == null || point == null || !holds(event)) {
             return;
         }
         Player player = event.getPlayer();
         StickSession session = sessions.get(player.getUniqueId());
-        Block block = event.getAction() == Action.RIGHT_CLICK_BLOCK ? event.getClickedBlock() : null;
-        if (block == null) {
-            if (session != null) {
-                session.press(null, null, null);
-            }
+        boolean refused = event.useInteractedBlock() == Event.Result.DENY;
+        if (session == null || answers(block) && !player.isSneaking()) {
             return;
         }
-        Location point = event.getInteractionPoint();
-        boolean refused = event.useInteractedBlock() == Event.Result.DENY;
-        if (answers(block)) {
-            if (point == null || point.distance(player.getEyeLocation()) > TOUCH) {
-                // d'aussi loin, il ne s'ouvre pas : on travaille dessus
-                event.setUseInteractedBlock(Event.Result.DENY);
-            } else if (!player.isSneaking()) {
-                return;
-            }
-        }
-        // on n'annule pas ce clic : son jeu croirait qu'il ne tient plus le bouton, et recliquerait sans fin
-        if (session != null && refused) {
+        if (refused) {
             session.denied();
-        } else if (session != null && point != null) {
+        } else {
             session.press(block, event.getBlockFace(), point.toVector());
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onRelease(PlayerStopUsingItemEvent event) {
-        StickSession session = maybe(event.getItem()) ? sessions.get(event.getPlayer().getUniqueId()) : null;
-        if (session != null) {
-            session.release();
         }
     }
 

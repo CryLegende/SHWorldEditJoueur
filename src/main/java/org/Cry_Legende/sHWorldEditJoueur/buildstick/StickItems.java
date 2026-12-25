@@ -28,6 +28,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.FurnaceSmeltEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
@@ -299,6 +300,14 @@ public final class StickItems implements Listener {
     public void onAnvil(PrepareAnvilEvent event) {
         if (read(event.getInventory().getFirstItem()) != null || read(event.getInventory().getSecondItem()) != null) {
             event.setResult(null);
+        }
+    }
+
+    /** Le four fond toute pioche en or en une pépite. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSmelt(FurnaceSmeltEvent event) {
+        if (read(event.getSource()) != null) {
+            event.setCancelled(true);
         }
     }
 

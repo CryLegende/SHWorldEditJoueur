@@ -57,10 +57,10 @@ final class Look3D extends Look implements Listener {
     }
 
     @Override
-    void ready(Player player, boolean ready) {
+    void ready(Player player, Boolean ready) {
         Objets3D api = api();
         if (api != null) {
-            api.auClic(player, ready ? "penche" : "");
+            api.auClic(player, ready == null ? null : ready ? "penche" : "");
         }
     }
 

@@ -17,6 +17,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Result;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Stop;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Bukkit;
 import org.bukkit.EntityEffect;
 import org.bukkit.FluidCollisionMode;
@@ -91,8 +92,8 @@ final class StickSession {
     private static final int REREAD = 20;
     /** Demandes qui attendent au plus, et combien passent par tick : un jeu modifié peut en envoyer des centaines. */
     private static final int WAITING = 16, PER_TICK = 4;
-    /** Cases changées à la fois. */
-    private static final int SLICE = 192;
+    /** Cases changées à la fois : moins d'une milliseconde. */
+    private static final int SLICE = 1024;
     /** D'aussi loin qu'on touche un bloc sans BuildStick, créatif compris. */
     private static final double TOUCH = 5.2;
     /** Deux coups de bras si proches sont le même clic (ns). */
@@ -1109,7 +1110,7 @@ final class StickSession {
             why(pressed);
             return;
         }
-        if (s.item != null && editor.owned(player, s.item) < s.each) {
+        if (s.item != null && !editor.owns(player, s.item, s.each)) {
             refuse("stick-bar-no-block", s.item);
             return;
         }
@@ -1131,7 +1132,7 @@ final class StickSession {
             refuse("stick-bar-nothing-" + mode.key, null);
             return;
         }
-        if (plan.item != null && editor.owned(player, plan.item) < plan.each) {
+        if (plan.item != null && !editor.owns(player, plan.item, plan.each)) {
             // elle attend qu'il revienne avec les blocs
             refuse("stick-bar-no-block-zone", plan.item);
             label(true);
@@ -1188,7 +1189,7 @@ final class StickSession {
             }
             now.changed += r.changed();
             now.owed += r.changed();
-            manager.shapes().connect(now.world, Arrays.stream(r.cells()).mapToObj(StickSession::cell).toArray(Cell[]::new));
+            manager.shapes().connect(now.world, r.cells(), now.undoes || now.item != null && Kind.of(now.item).joins);
         }
         return !now.edit.done();
     }
@@ -1207,6 +1208,7 @@ final class StickSession {
             finish();
         } else {
             pay();
+            work.edit.settle();
             // le BuildStick n'est plus dans sa case, ou il vient de casser : le reste attend avec la zone
             if (!pays(work)) {
                 finish();

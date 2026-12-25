@@ -4,12 +4,12 @@ main: org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur
 api-version: '1.21'
 author: Cry_Legende
 description: Le BuildStick, un outil qui pose et enlève des blocs sur l'île du joueur, d'un clic ou par zones.
-softdepend: [SuperiorSkyblock2, FastAsyncWorldEdit, SHLogs, SHInventoryPages, packetevents]
+softdepend: [SuperiorSkyblock2, SHLogs, SHInventoryPages, packetevents, prism]
 
 commands:
   shworldeditjoueur:
     description: Administration de SHWorldEditJoueur.
-    usage: /shworldeditjoueur <reload|info|sticks|give>
+    usage: /shworldeditjoueur <reload|info|sticks|give|gift>
     aliases: [shwe]
 
 permissions:
@@ -36,6 +36,7 @@ permissions:
       shworldeditjoueur.admin.info: true
       shworldeditjoueur.admin.sticks: true
       shworldeditjoueur.admin.give: true
+      shworldeditjoueur.admin.gift: true
   shworldeditjoueur.admin.reload:
     description: /shworldeditjoueur reload (recharger config.yml, messages.yml et buildsticks.yml).
     default: op
@@ -47,4 +48,7 @@ permissions:
     default: op
   shworldeditjoueur.admin.give:
     description: /shworldeditjoueur give (donner un BuildStick).
+    default: op
+  shworldeditjoueur.admin.gift:
+    description: /shworldeditjoueur gift (offrir un BuildStick, même à un joueur absent).
     default: op

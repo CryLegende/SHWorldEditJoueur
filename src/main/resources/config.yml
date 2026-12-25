@@ -14,7 +14,10 @@
 #   /shworldeditjoueur info [joueur]   Palier que le plugin applique à un joueur : son groupe et sa limite de blocs (console : le
 #                       joueur est obligatoire, en ligne).
 #   /shworldeditjoueur sticks   Les BuildSticks de buildsticks.yml, et ce qu'ils coûtent au serveur.
-#   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs.
+#   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs, sans
+#                       rien dire au joueur.
+#   /shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]   L'offre : le joueur le lit. Absent, il le reçoit à sa
+#                       prochaine connexion (en attente dans gifts.yml).
 #
 # Permissions :
 #   shworldeditjoueur.buildstick         Se servir d'un BuildStick (tous les joueurs par défaut).
@@ -23,7 +26,7 @@
 #                                        « youtube » ajouté à groups demande shworldeditjoueur.group.youtube, à accorder
 #                                        dans LuckPerms.
 #   shworldeditjoueur.admin              Toutes les sous-commandes de /shworldeditjoueur (op par défaut).
-#   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks ou give (op par défaut).
+#   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks, give ou gift (op par défaut).
 #
 # Les textes sont dans messages.yml. Chaque action s'écrit dans le fichier « actions » de SHLogs.
 settings:

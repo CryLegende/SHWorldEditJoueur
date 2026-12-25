@@ -7,6 +7,7 @@ import org.Cry_Legende.sHWorldEditJoueur.config.Group;
 import org.Cry_Legende.sHWorldEditJoueur.config.ReloadException;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
@@ -17,12 +18,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /shworldeditjoueur : administration du plugin (reload, info, sticks, give), console comprise.
+ * /shworldeditjoueur : administration du plugin (reload, info, sticks, give, gift), console comprise.
  */
 public class AdminCommand implements TabExecutor {
 
     private static final String PERMISSION_PREFIX = "shworldeditjoueur.admin.";
-    private static final List<String> SUBCOMMANDS = List.of("reload", "info", "sticks", "give");
+    private static final List<String> SUBCOMMANDS = List.of("reload", "info", "sticks", "give", "gift");
 
     private final SHWorldEditJoueur plugin;
 
@@ -48,7 +49,8 @@ public class AdminCommand implements TabExecutor {
                 case "reload" -> reload(sender);
                 case "info" -> info(sender, args.length > 1 ? args[1] : null);
                 case "sticks" -> sticks(sender);
-                default -> give(sender, args);
+                case "gift" -> give(sender, args, true);
+                default -> give(sender, args, false);
             }
         }
         return true;
@@ -69,29 +71,47 @@ public class AdminCommand implements TabExecutor {
         }
     }
 
-    /** give &lt;joueur&gt; &lt;BuildStick&gt; [quantité] [blocs]. */
-    private void give(CommandSender sender, String[] args) {
+    /**
+     * give &lt;joueur&gt; &lt;BuildStick&gt; [quantité] [blocs]. {@code told} : c'est un cadeau, le joueur le lit, et l'attend s'il est absent ; sinon la
+     * commande ne lui dit rien (une box écrit elle-même son message).
+     */
+    private void give(CommandSender sender, String[] args, boolean told) {
         ConfigManager config = plugin.getConfigManager();
         StickManager sticks = plugin.getStickManager();
         if (sticks == null) {
             Common.sendMessage(sender, config.getMessage("sticks-off"));
             return;
         }
-        Player target = args.length < 2 ? null : Bukkit.getPlayerExact(args[1]);
+        OfflinePlayer target = args.length < 2 ? null : told ? known(args[1]) : Bukkit.getPlayerExact(args[1]);
         int blocks = args.length < 3 ? 0 : sticks.blocks(args[2]);
         int amount = args.length < 4 ? 1 : positive(args[3], 64);
         int left = args.length < 5 ? blocks : positive(args[4], Integer.MAX_VALUE);
         if (args.length < 3 || amount == 0 || blocks != 0 && left == 0) {
-            Common.sendMessage(sender, config.getMessage("usage-give"));
+            Common.sendMessage(sender, config.getMessage(told ? "usage-gift" : "usage-give"));
         } else if (target == null) {
-            Common.sendMessage(sender, config.getMessage("player-not-found").replace("%player%", args[1]));
+            Common.sendMessage(sender, config.getMessage(told ? "gift-unknown" : "player-not-found").replace("%player%", args[1]));
         } else if (blocks == 0) {
             Common.sendMessage(sender, config.getMessage("stick-unknown").replace("%stick%", args[2]).replace("%sticks%", String.join(", ", sticks.kinds())));
         } else {
-            sticks.give(target, args[2], amount, left);
-            Common.sendMessage(sender, config.getMessage("stick-given").replace("%player%", target.getName())
+            boolean here = true;
+            if (told) {
+                here = plugin.getGifts().give(target, target.getName() == null ? args[1] : target.getName(), args[2], amount, left);
+            } else {
+                sticks.give(target.getPlayer(), args[2], amount, left);
+            }
+            Common.sendMessage(sender, config.getMessage(here ? "stick-given" : "gift-waiting").replace("%player%", target.getName() == null ? args[1] : target.getName())
                 .replace("%amount%", String.valueOf(amount)).replace("%stick%", args[2]).replace("%blocks%", Common.number(left)));
         }
+    }
+
+    /** Un joueur déjà venu, connecté ou non. Null : ce pseudo n'a jamais joué ici. */
+    private static OfflinePlayer known(String name) {
+        Player here = Bukkit.getPlayerExact(name);
+        if (here != null) {
+            return here;
+        }
+        OfflinePlayer player = Bukkit.getOfflinePlayer(name);
+        return player.hasPlayedBefore() ? player : null;
     }
 
     /** Un nombre entre 1 et {@code max}, 0 si ce n'en est pas un. */
@@ -165,10 +185,10 @@ public class AdminCommand implements TabExecutor {
         if (args.length == 1) {
             String typed = args[0].toLowerCase(Locale.ROOT);
             allowed.stream().filter(sub -> sub.startsWith(typed)).forEach(out::add);
-        } else if (args.length == 3 && args[0].equalsIgnoreCase("give") && allowed.contains("give") && plugin.getStickManager() != null) {
+        } else if (args.length == 3 && List.of("give", "gift").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT)) && plugin.getStickManager() != null) {
             String typed = args[2].toLowerCase(Locale.ROOT);
             plugin.getStickManager().kinds().stream().filter(kind -> kind.toLowerCase(Locale.ROOT).startsWith(typed)).forEach(out::add);
-        } else if (args.length == 2 && List.of("info", "give").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT))) {
+        } else if (args.length == 2 && List.of("info", "give", "gift").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT))) {
             String typed = args[1].toLowerCase(Locale.ROOT);
             for (Player online : Bukkit.getOnlinePlayers()) {
                 if (online.getName().toLowerCase(Locale.ROOT).startsWith(typed)) {

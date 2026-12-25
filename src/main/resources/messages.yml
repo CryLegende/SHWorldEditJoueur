@@ -70,6 +70,11 @@ sticks-off: "&7&l« &c&lSH &8&l» &7Les BuildSticks ne marchent pas ici : le plu
 usage-give: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]"
 stick-unknown: "&7&l« &c&lSH &8&l» &7BuildStick &c%stick% &7inconnu. Il y a : &c%sticks%&7."
 stick-given: "&7&l« &a&lSH &8&l» &a%player% &7reçoit &a%amount% × %stick% &7(%blocks% blocs)."
+# /shworldeditjoueur gift : le joueur absent, le pseudo jamais venu, puis ce que lit celui qui reçoit le cadeau.
+usage-gift: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]"
+gift-waiting: "&7&l« &e&lSH &8&l» &e%player% &7n'est pas là : &e%amount% × %stick% &7(%blocks% blocs) l'attend à sa prochaine connexion."
+gift-unknown: "&7&l« &c&lSH &8&l» &c%player% &7n'a jamais joué ici."
+gift-received: "&7&l« &a&lSH &8&l» &aCadeau de l'équipe &8• &d+%amount% BuildStick &7(&a%blocks% blocs&7, /buildstick)"
 
 # ----------------------------------------------------------------#
 #                 BuildStick (voir buildsticks.yml)               #

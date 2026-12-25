@@ -1,21 +1,18 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import com.bgsoftware.superiorskyblock.api.island.Island;
-import com.fastasyncworldedit.core.Fawe;
-import com.sk89q.worldedit.bukkit.BukkitAdapter;
-import com.sk89q.worldedit.world.block.BlockState;
-import com.sk89q.worldedit.world.block.BlockTypes;
-import com.sk89q.worldedit.world.block.BlockTypesCache;
 import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.PagesHook;
+import org.Cry_Legende.sHWorldEditJoueur.hooks.PrismHook;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.SuperiorSkyblockHook;
-import org.Cry_Legende.sHWorldEditJoueur.utils.BlockStates;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
+import org.Cry_Legende.sHWorldEditJoueur.utils.LongSet;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
-import org.Cry_Legende.sHWorldEditJoueur.utils.SectionReader;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Reader;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -32,7 +29,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -43,17 +40,23 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
 
 /**
  * {@link ZoneEditor} : lire une zone, en changer les blocs, défaire.
  *
- * <p>Une tranche tient dans un seul appel, sur le fil principal : chaque case est relue, les objets sont pris, les blocs changés un par un
- * ({@link DirectEdit}), puis relus, et ce qui n'a pas changé est rendu. Rien ne peut se glisser entre deux de ces étapes, ni bloc, ni inventaire. La lecture
- * ne charge aucun chunk.
+ * <p>Tout ce qui peut se faire à côté du serveur s'y fait : lire une zone, écrire les journaux. Changer un bloc, non : le serveur le refuse à un autre fil,
+ * et c'est ce qui rend une tranche sûre. Elle tient dans un seul appel, sur le fil principal : chaque case est relue, les objets sont pris, les blocs
+ * changés, puis relus, et ce qui n'a pas changé est rendu. Rien ne peut se glisser entre deux de ces étapes, ni bloc, ni inventaire.
+ *
+ * <p>Un bloc se change comme le serveur le fait pour un joueur : lui et ses voisins ne reçoivent que ce bloc. Un outil qui réécrit des chunks entiers à
+ * côté refait leur lumière, les renvoie tous à chaque joueur proche, et laisse le temps à un objet ou à un bloc de bouger entre la lecture et l'écriture.
  */
 public final class ZoneManager implements ZoneEditor {
 
@@ -65,38 +68,35 @@ public final class ZoneManager implements ZoneEditor {
     private final SuperiorSkyblockHook islands;
     private final Blocks blocks;
     private final Pockets pockets = new Pockets();
-    private final BlockStates states;
     /** La dernière action de chaque joueur, tant qu'elle peut se défaire. */
     private final UndoLedger<Done> undoable = new UndoLedger<>();
     /** Ce que coûte un bloc dans cet état, 0 s'il ne se pose pas : demandé pour chaque bloc visé, il ne change qu'avec la config. */
     private final Map<BlockData, Integer> costs = new ConcurrentHashMap<>();
     /** Lit les zones. Deux fils : une très grande ne fait pas attendre les autres. */
-    private final ExecutorService readers = Executors.newFixedThreadPool(2, task -> {
-        Thread thread = new Thread(task, "SHWorldEditJoueur");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final ExecutorService readers = Executors.newFixedThreadPool(2, named("SHWorldEditJoueur lecture"));
     private final Queue<Runnable> read = new ConcurrentLinkedQueue<>();
+    /** Écrit les journaux, dans l'ordre. */
+    private final ExecutorService clerk = Executors.newSingleThreadExecutor(named("SHWorldEditJoueur journaux"));
+    /** Le fil principal : celui qui active les plugins. */
+    private final Thread main = Thread.currentThread();
 
     /**
      * Ce qu'il faut pour défaire une action. Elle grandit à chaque tranche.
      *
-     * @param cells    blocs changés, avec l'état que chaque position avait avant
+     * @param cells    blocs changés, avec ce que chaque position avait avant
      * @param template un exemplaire du bloc posé, null si rien n'a été posé
-     * @param placed   état laissé à la place de chaque état d'avant : un bloc remplacé peut donner son sens au nouveau
+     * @param placed   ce qui a été laissé à la place de chaque bloc d'avant : un bloc remplacé peut donner son sens au nouveau
      * @param perBlock objets pris pour chaque bloc posé
-     * @param returned objets qu'un bloc enlevé a rendus, par matériau ({@link BlockStates#cutItems} fois)
+     * @param returned objets qu'un bloc enlevé a rendus, par matériau ({@link Kind#cutItems} fois)
      * @param lost     numéro des blocs dont un autre plugin a remplacé les objets : ils ne se reposent pas
      */
-    private record Done(Action action, Island island, Positions cells, ItemStack template, Map<Character, Character> placed, int perBlock,
+    private record Done(Action action, Island island, Positions cells, ItemStack template, Map<Kind, Kind> placed, int perBlock,
                         Map<Material, List<ItemStack>> returned, BitSet lost) {
 
         /** La suite de la même action. */
         void add(Done more) {
             int before = cells.size;
-            for (int i = 0; i < more.cells.size; i++) {
-                cells.add(more.cells.x[i], more.cells.y[i], more.cells.z[i], more.cells.state[i]);
-            }
+            cells.addAll(more.cells);
             placed.putAll(more.placed);
             returned.putAll(more.returned);
             more.lost.stream().forEach(i -> lost.set(before + i));
@@ -115,10 +115,7 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Un joueur, son île et le monde où il travaille. */
-    private record Job(Player player, Island island, World world, com.sk89q.worldedit.world.World edited) {
-        Job(Player player, Island island, World world) {
-            this(player, island, world, BukkitAdapter.adapt(world));
-        }
+    private record Job(Player player, Island island, World world) {
     }
 
     /** Bords de l'île d'un joueur, compris dedans. */
@@ -139,12 +136,29 @@ public final class ZoneManager implements ZoneEditor {
         this.config = plugin.getConfigManager();
         this.islands = plugin.getSsbHook();
         this.blocks = new Blocks(plugin);
-        this.states = blocks.states;
+        // La fiche de chaque bloc se calcule à sa première lecture : autant le faire avant le premier clic
+        readers.execute(() -> Arrays.stream(Material.values()).filter(m -> m.isBlock() && !m.isLegacy()).forEach(Kind::of));
     }
 
-    /** Arrêt du plugin : une lecture interrompue n'a rien coûté. */
+    private static ThreadFactory named(String name) {
+        return task -> {
+            Thread thread = new Thread(task, name);
+            thread.setDaemon(true);
+            return thread;
+        };
+    }
+
+    /** Arrêt du plugin : une lecture interrompue n'a rien coûté, les journaux finissent de s'écrire. */
     public void shutdown() {
         readers.shutdownNow();
+        clerk.shutdown();
+        try {
+            if (!clerk.awaitTermination(5, TimeUnit.SECONDS)) {
+                plugin.getLogger().warning("Les derniers changements faits au BuildStick n'ont pas tous été écrits dans les journaux.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -210,16 +224,16 @@ public final class ZoneManager implements ZoneEditor {
 
     @Override
     public boolean removable(Block block) {
-        char state = BukkitAdapter.adapt(block.getBlockData()).getOrdinalChar();
-        return blocks.removable(state, config.getBannedCut()) && !config.isProtected(block.getWorld(), block.getX(), block.getY(), block.getZ())
-            && isEmpty(block.getWorld(), state, block.getX(), block.getY(), block.getZ());
+        Kind kind = Kind.of(block);
+        return Blocks.removable(kind, config.getBannedCut()) && !config.isProtected(block.getWorld(), block.getX(), block.getY(), block.getZ())
+            && isEmpty(block.getWorld(), kind, block.getX(), block.getY(), block.getZ());
     }
 
     @Override
     public int itemsPerBlock(BlockData block) {
         return costs.computeIfAbsent(block, b -> {
-            BlockState placed = placeable(b.getMaterial()) ? BlockStates.placed(BukkitAdapter.adapt(b)) : null;
-            return placed == null ? 0 : (int) states.cutItems[placed.getOrdinalChar()];
+            Kind placed = placeable(b.getMaterial()) ? Kind.of(b).placed() : null;
+            return placed == null ? 0 : placed.cutItems;
         });
     }
 
@@ -233,31 +247,37 @@ public final class ZoneManager implements ZoneEditor {
         return item.isItem() && !item.isAir() ? pockets.count(player, new ItemStack(item)) : 0;
     }
 
+    @Override
+    public boolean owns(Player player, Material item, int amount) {
+        // Le plus souvent, ce qu'il porte suffit : ses autres pages ne s'ouvrent pas
+        return item.isItem() && !item.isAir() && (PagesHook.countWorn(player, new ItemStack(item)) >= amount || owned(player, item) >= amount);
+    }
+
     /**
-     * Le bloc de cet état peut-il changer ? D'après son état seul, voir {@link #isEmpty} et la config pour le reste. Tout fil.
+     * Ce bloc peut-il changer ? D'après son état seul, voir {@link #isEmpty} et la config pour le reste. Tout fil.
      *
      * @param item objet du bloc à poser, null pour enlever
      */
-    private boolean matches(Action action, char state, Material item, Set<Material> banned) {
-        return switch (action) {
-            case REMOVE -> blocks.removable(state, banned);
-            case SET -> states.replaceable[state] || states.item[state] != item && !states.twoPart[state] && blocks.removable(state, banned);
+    private static boolean matches(Action action, Kind kind, Material item, Set<Material> banned) {
+        return kind != null && switch (action) {
+            case REMOVE -> Blocks.removable(kind, banned);
+            case SET -> kind.replaceable || kind.item != item && !kind.twoPart && Blocks.removable(kind, banned);
         };
     }
 
     /** L'action enlève-t-elle un bloc de cette case, en rendant ses objets ? Une case libre qu'elle remplit n'en a pas. */
-    private boolean takesDown(Action action, char before) {
-        return action == Action.REMOVE || !states.replaceable[before];
+    private static boolean takesDown(Action action, Kind before) {
+        return action == Action.REMOVE || !before.replaceable;
     }
 
     /** Numéro des cases où l'action enlève un bloc. */
-    private int[] takenDown(Action action, Positions cells) {
-        return IntStream.range(0, cells.size).filter(i -> takesDown(action, cells.state[i])).toArray();
+    private static int[] takenDown(Action action, Positions cells) {
+        return IntStream.range(0, cells.size).filter(i -> takesDown(action, cells.kind[i])).toArray();
     }
 
     /** Le bloc de cette case ne garde rien. Fil principal. */
-    private boolean isEmpty(World world, char state, int x, int y, int z) {
-        return !states.tile[state] || !Blocks.holdsSomething(world, x, y, z);
+    private static boolean isEmpty(World world, Kind kind, int x, int y, int z) {
+        return !kind.tile || !Blocks.holdsSomething(world, x, y, z);
     }
 
     /** Les joueurs qui se tiennent entre ces deux coins : on ne les emmure pas. Fil principal. */
@@ -277,11 +297,11 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Objet d'un bloc, donné comme bloc (torche murale) ou comme objet (torche). */
-    private Material itemOf(Material block) {
+    private static Material itemOf(Material block) {
         if (block == null) {
             return null;
         }
-        Material item = states.itemOf(block);
+        Material item = Kind.itemOf(block);
         return item != null ? item : block.isItem() ? block : null;
     }
 
@@ -298,10 +318,10 @@ public final class ZoneManager implements ZoneEditor {
         if (island == null || !islands.isIslandsWorld(world) || !Area.of(island).contains(x, z)) {
             return false;
         }
-        char state = BukkitAdapter.adapt(block.getBlockData()).getOrdinalChar();
+        Kind kind = Kind.of(block);
         int[] here = {x, y, z};
-        return matches(action, state, itemOf(material), config.getBannedCut()) && !config.isProtected(world, x, y, z) && isEmpty(world, state, x, y, z)
-            && (takesDown(action, state) || !occupied(bodies(world, here, here), x, y, z));
+        return matches(action, kind, itemOf(material), config.getBannedCut()) && !config.isProtected(world, x, y, z) && isEmpty(world, kind, x, y, z)
+            && (takesDown(action, kind) || !occupied(bodies(world, here, here), x, y, z));
     }
 
     @Override
@@ -351,9 +371,9 @@ public final class ZoneManager implements ZoneEditor {
             cells = new long[most];
         }
 
-        private void add(int x, int y, int z, char state) {
-            over.set(count, !states.replaceable[state]);
-            tiles.set(count, states.tile[state]);
+        private void add(int x, int y, int z, Kind kind) {
+            over.set(count, !kind.replaceable);
+            tiles.set(count, kind.tile);
             cells[count++] = ZoneEditor.pack(x, y, z);
         }
 
@@ -389,13 +409,13 @@ public final class ZoneManager implements ZoneEditor {
         }
         int stepX = a[0] <= b[0] ? 1 : -1, stepY = a[1] <= b[1] ? 1 : -1, stepZ = a[2] <= b[2] ? 1 : -1;
         Found found = new Found(world, (int) Math.min(cap, (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1)));
-        SectionReader reader = SectionReader.ofLoaded(BukkitAdapter.adapt(world), world);
+        Reader reader = new Reader(world);
         for (int y = stepY > 0 ? minY : maxY; y >= minY && y <= maxY; y += stepY) {
             for (int z = stepZ > 0 ? minZ : maxZ; z >= minZ && z <= maxZ; z += stepZ) {
                 for (int x = stepX > 0 ? minX : maxX; x >= minX && x <= maxX; x += stepX) {
-                    char state = reader.state(x, y, z);
-                    if (matches(action, state, item, banned) && !config.isProtected(world, x, y, z)) {
-                        found.add(x, y, z, state);
+                    Kind kind = reader.at(x, y, z);
+                    if (matches(action, kind, item, banned) && !config.isProtected(world, x, y, z)) {
+                        found.add(x, y, z, kind);
                         if (found.count == found.cells.length) {
                             return found;
                         }
@@ -415,6 +435,86 @@ public final class ZoneManager implements ZoneEditor {
         return new Change(player, action, world, cells, block, Math.min(most, limit(player)));
     }
 
+    /**
+     * Ce que des tranches laissent à faire une fois par tick : le compte de l'île, et les blocs changés à écrire dans Prism, que le fil des journaux prend.
+     */
+    private final class Aftermath {
+        private final Player player;
+        private final World world;
+        private final List<Trace> traces = new ArrayList<>();
+        private Blocks.Tally tally;
+
+        private Aftermath(Player player, World world) {
+            this.player = player;
+            this.world = world;
+        }
+
+        private Blocks.Tally tally(Island island) {
+            return tally == null ? tally = blocks.new Tally(island) : tally;
+        }
+
+        /** Les mêmes cases, avec ce qu'elles avaient et ce qu'elles ont maintenant. */
+        private void changed(Positions before, Positions after) {
+            if (PrismHook.present()) {
+                traces.add(new Trace(before.size, before.x, before.y, before.z, before.kind, after.kind));
+            }
+        }
+
+        private void settle() {
+            if (tally != null) {
+                tally.settle();
+            }
+            if (!traces.isEmpty()) {
+                List<Trace> written = List.copyOf(traces);
+                traces.clear();
+                write(() -> written.forEach(trace -> PrismHook.record(player, world, trace)));
+            }
+        }
+    }
+
+    /** Des blocs changés, tels que Prism les lit. L'action qui grandit ensuite n'écrit que plus loin dans ces tableaux. */
+    private record Trace(int size, int[] xs, int[] ys, int[] zs, Kind[] befores, Kind[] afters) implements PrismHook.Changes {
+        @Override
+        public int x(int i) {
+            return xs[i];
+        }
+
+        @Override
+        public int y(int i) {
+            return ys[i];
+        }
+
+        @Override
+        public int z(int i) {
+            return zs[i];
+        }
+
+        @Override
+        public Kind before(int i) {
+            return befores[i];
+        }
+
+        @Override
+        public Kind after(int i) {
+            return afters[i];
+        }
+    }
+
+    /** Sur le fil des journaux. */
+    private void write(Runnable journal) {
+        try {
+            clerk.execute(() -> {
+                try {
+                    journal.run();
+                } catch (RuntimeException | LinkageError e) {
+                    plugin.getLogger().log(Level.WARNING, "Une action au BuildStick n'a pas pu s'écrire dans un journal", e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            plugin.getLogger().warning("Une action au BuildStick n'a pas été écrite dans un journal : le plugin s'arrête");
+        }
+    }
+
     /** Une action en cours. */
     private final class Change implements Edit {
         private final Player player;
@@ -422,11 +522,14 @@ public final class ZoneManager implements ZoneEditor {
         private final World world;
         private final long[] cells;
         private final Material type;
-        private final BlockState placed;
+        private final Kind placed;
         private final Component invalid;
+        private final Aftermath aftermath;
         /** Ce que les tranches ont fait, pour pouvoir les défaire ensemble. */
         private UndoLedger.Pose<Done> pose;
         private final Map<ItemStack, Integer> returned = Blocks.items();
+        /** Le bloc posé, tourné comme celui qu'il remplace, pour chaque bloc d'avant : le même revient des centaines de fois. */
+        private final Map<Kind, Kind> after = new IdentityHashMap<>();
         private int next, left, changed, replaced;
         private boolean done;
 
@@ -436,13 +539,19 @@ public final class ZoneManager implements ZoneEditor {
             this.world = world;
             this.cells = cells;
             left = most;
+            aftermath = new Aftermath(player, world);
             type = action == Action.REMOVE ? null : block.getMaterial();
             String key = type == null ? null : placeRefusal(type);
-            placed = type == null || key != null ? null : BlockStates.placed(BukkitAdapter.adapt(block));
+            placed = type == null || key != null ? null : Kind.of(block).placed();
             if (type != null && key == null && placed == null) {
                 key = "invalid-block";
             }
             invalid = key == null ? null : Message.chat(config, key).block("type", type).text();
+        }
+
+        /** Ce qui vient à la place de ce bloc : rien, le bloc posé, ou le bloc posé tourné comme celui de sa famille qu'il remplace. */
+        private Kind after(Kind before) {
+            return after.computeIfAbsent(before, b -> placed == null ? Kind.of(Material.AIR) : placed.sameFamily(b) ? placed.placedOver(b) : placed);
         }
 
         @Override
@@ -465,7 +574,7 @@ public final class ZoneManager implements ZoneEditor {
             int end = Math.min(cells.length, next + Math.max(1, count));
             Result r;
             try {
-                r = change(this, new Job(player, island, world), Arrays.copyOfRange(cells, next, end));
+                r = change(this, new Job(player, island, world), next, end);
             } catch (RuntimeException e) {
                 r = failed(player, world, action, e);
             }
@@ -478,21 +587,27 @@ public final class ZoneManager implements ZoneEditor {
         }
 
         @Override
+        public void settle() {
+            aftermath.settle();
+        }
+
+        @Override
         public void end() {
+            settle();
             if (changed > 0) {
-                plugin.getLogManager().logChange(player, action, changed, replaced, type, Blocks.describe(returned));
+                write(() -> plugin.getLogManager().logChange(player, action, changed, replaced, type, Blocks.describe(returned)));
             }
         }
     }
 
     /** Une tranche : relecture, calcul de ce que le joueur peut faire, objets pris, blocs changés, contrôle, objets rendus. */
-    private Result change(Change work, Job job, long[] cells) {
+    private Result change(Change work, Job job, int from, int to) {
         Action action = work.action;
-        BlockState placed = work.placed;
+        Kind placed = work.placed;
         BitSet withNext = new BitSet();
-        Positions targets = select(job, action, cells, itemOf(work.type), withNext, work.left);
-        ItemStack template = placed == null ? null : new ItemStack(states.material[placed.getOrdinalChar()]);
-        int perBlock = placed == null ? 0 : states.cutItems[placed.getOrdinalChar()];
+        Positions targets = select(job, action, work.cells, from, to, itemOf(work.type), withNext, work.left);
+        ItemStack template = placed == null ? null : new ItemStack(placed.material);
+        int perBlock = placed == null ? 0 : placed.cutItems;
 
         ZonePlan plan = plan(job, action, targets, withNext, template, perBlock, work.left);
         int amount = plan.count();
@@ -510,106 +625,119 @@ public final class ZoneManager implements ZoneEditor {
             return nothing(action, stop);
         }
 
-        // État à mettre à la place de chaque état d'avant
-        Map<Character, Character> after = new HashMap<>();
-        for (int i = 0; i < amount; i++) {
-            after.computeIfAbsent(targets.state[i], before -> after(placed, before));
-        }
-        Material type = placed == null ? Material.AIR : template.getType();
-        Throwable error = DirectEdit.setBlocks(job.edited, job.player, targets, amount, i -> BlockTypesCache.states[after.get(targets.state[i])]);
-        Positions done = changed(job, targets, amount, type);
+        Throwable error = write(job.world, targets, amount, work::after);
+        Positions done = changed(job, targets, amount, placed == null ? Material.AIR : placed.material);
         int missed = amount - done.size;
         if (missed > 0 && template != null) {
             pockets.give(job.player, template, missed * perBlock);
         }
         if (missed > 0 || error != null) {
             stop = Stop.ERROR;
-            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit pendant une action au BuildStick de " + job.player.getName()
+            plugin.getLogger().log(Level.SEVERE, "Erreur pendant une action au BuildStick de " + job.player.getName()
                 + " (" + done.size + "/" + amount + " blocs changés, le reste lui est rendu)", error);
         }
         if (done.size == 0) {
             return nothing(action, stop);
         }
+        Positions now = done.with(work.after::get);
+        work.aftermath.changed(done, now);
 
         // Les blocs que l'action a enlevés rendent leurs objets
         BitSet lost = new BitSet();
         Map<Material, List<ItemStack>> returned = new EnumMap<>(Material.class);
         int[] old = takenDown(action, done);
         if (old.length > 0) {
-            for (int i : old) {
-                returned.computeIfAbsent(states.material[done.state[i]], blocks::dropsOf);
-            }
+            Positions gone = old.length == done.size ? done : done.only(old);
             BitSet others = new BitSet();
-            Map<ItemStack, Integer> drops = takeDown(job, done.only(old), others);
+            Map<ItemStack, Integer> drops = takeDown(work.aftermath, job, gone, others, returned);
             others.stream().forEach(i -> lost.set(old[i]));
             pockets.give(job.player, drops);
             drops.forEach((item, n) -> work.returned.merge(item, n, Integer::sum));
         }
         // Blocs et objets sont justes : une panne d'ici à la fin n'enlèverait rien au joueur
         if (placed != null) {
-            appeared(job, done.withStates(after::get));
+            appeared(work.aftermath, job, now);
         }
-        remember(work, job, new Done(action, job.island, done, template, after, perBlock, returned, lost));
+        remember(work, job, new Done(action, job.island, done, template, new IdentityHashMap<>(work.after), perBlock, returned, lost));
         return new Result(action, done.size, placed == null ? 0 : old.length, done.keys(), stop, null);
     }
 
-    /** État à mettre à la place de {@code before} : rien, le bloc posé, ou le bloc posé tourné comme celui de sa famille qu'il remplace. */
-    private char after(BlockState placed, char before) {
-        if (placed == null) {
-            return BlockTypes.AIR.getDefaultState().getOrdinalChar();
+    /**
+     * Met à chacune des {@code count} premières positions le bloc que {@code block} donne pour celui d'avant, sans mettre à jour ses voisins : un bloc à la
+     * fois, comme une pose à la main.
+     *
+     * @return l'erreur éventuelle : les blocs d'avant sont posés, pas les suivants
+     */
+    private static Throwable write(World world, Positions positions, int count, UnaryOperator<Kind> block) {
+        try {
+            Kind before = null, now = null;
+            for (int i = 0; i < count; i++) {
+                if (positions.kind[i] != before) {
+                    before = positions.kind[i];
+                    now = block.apply(before);
+                }
+                world.getBlockAt(positions.x[i], positions.y[i], positions.z[i]).setBlockData(now.data, false);
+            }
+            return null;
+        } catch (RuntimeException e) {
+            return e;
         }
-        boolean family = BlockStates.sameFamily(states.material[placed.getOrdinalChar()], states.material[before]);
-        return (family ? states.placedOver(placed, BlockTypesCache.states[before]) : placed).getOrdinalChar();
     }
 
-    /** Parmi les {@code count} premières positions, celles qui portent maintenant ce bloc. L'état gardé pour chacune est celui d'avant. */
-    private Positions changed(Job job, Positions positions, int count, Material type) {
-        SectionReader reader = SectionReader.ofLoaded(job.edited, job.world);
+    /** Parmi les {@code count} premières positions, celles qui portent maintenant ce bloc, avec ce que chacune avait avant. */
+    private static Positions changed(Job job, Positions positions, int count, Material type) {
+        Reader reader = new Reader(job.world);
+        int same = 0;
+        while (same < count && reader.material(positions.x[same], positions.y[same], positions.z[same]) == type) {
+            same++;
+        }
+        if (same == count) {
+            positions.size = count;
+            return positions;
+        }
         Positions changed = new Positions(count);
         for (int i = 0; i < count; i++) {
-            if (states.material[reader.state(positions.x[i], positions.y[i], positions.z[i])] == type) {
-                changed.add(positions.x[i], positions.y[i], positions.z[i], positions.state[i]);
+            if (reader.material(positions.x[i], positions.y[i], positions.z[i]) == type) {
+                changed.add(positions.x[i], positions.y[i], positions.z[i], positions.kind[i]);
             }
         }
         return changed;
     }
 
     /**
-     * Les cases données qui peuvent changer, dans leur ordre, chacune une seule fois : une case donnée deux fois rendrait deux fois ses objets. S'arrête un
-     * peu après la limite.
+     * Les cases données qui peuvent changer, de {@code from} à {@code to}, dans leur ordre, chacune une seule fois : une case donnée deux fois rendrait
+     * deux fois ses objets. S'arrête un peu après la limite.
      *
      * @param item     voir {@link #matches}
      * @param withNext reçoit le numéro des moitiés (porte, lit, grande plante) dont l'autre suit
      */
-    private Positions select(Job job, Action action, long[] cells, Material item, BitSet withNext, int limit) {
+    private Positions select(Job job, Action action, long[] cells, int from, int to, Material item, BitSet withNext, int limit) {
         Area area = Area.of(job.island);
-        SectionReader reader = SectionReader.ofLoaded(job.edited, job.world);
+        Reader reader = new Reader(job.world);
         Set<Material> banned = config.getBannedCut();
-        Set<Long> seen = HashSet.newHashSet(Math.min(cells.length, limit));
-        List<BoundingBox> bodies = action == Action.REMOVE ? List.of() : bodies(job.world, corner(cells, false), corner(cells, true));
-        Positions targets = new Positions(Math.min(cells.length, limit));
-        for (long cell : cells) {
+        int most = Math.min(to - from, limit) + 1;
+        LongSet seen = new LongSet(2 * (to - from));
+        List<BoundingBox> bodies = action == Action.REMOVE ? List.of() : bodies(job.world, corner(cells, from, to, false), corner(cells, from, to, true));
+        Positions targets = new Positions(most);
+        for (int c = from; c < to; c++) {
             if (targets.size > limit) {
                 break;
             }
-            int x = ZoneEditor.x(cell);
-            int y = ZoneEditor.y(cell);
-            int z = ZoneEditor.z(cell);
-            char state = reader.state(x, y, z);
-            if (!area.contains(x, z) || !matches(action, state, item, banned) || !seen.add(cell) || config.isProtected(job.world, x, y, z)
-                || !isEmpty(job.world, state, x, y, z) || !takesDown(action, state) && occupied(bodies, x, y, z)) {
+            long cell = cells[c];
+            int x = ZoneEditor.x(cell), y = ZoneEditor.y(cell), z = ZoneEditor.z(cell);
+            Kind kind = area.contains(x, z) ? reader.at(x, y, z) : null;
+            if (!matches(action, kind, item, banned) || !seen.add(cell) || config.isProtected(job.world, x, y, z)
+                || !isEmpty(job.world, kind, x, y, z) || !bodies.isEmpty() && !takesDown(action, kind) && occupied(bodies, x, y, z)) {
                 continue;
             }
-            targets.add(x, y, z, state);
-            if (!states.twoPart[state]) {
+            targets.add(x, y, z, kind);
+            if (!kind.twoPart) {
                 continue;
             }
             // Comme quand on casse à la main : l'autre moitié part avec, même hors de la zone
-            int px = x + states.partnerDx[state];
-            int py = y + states.partnerDy[state];
-            int pz = z + states.partnerDz[state];
-            char other = reader.state(px, py, pz);
-            if (area.contains(px, pz) && states.twins(state, other) && !config.isProtected(job.world, px, py, pz) && seen.add(ZoneEditor.pack(px, py, pz))) {
+            int px = x + kind.partnerDx, py = y + kind.partnerDy, pz = z + kind.partnerDz;
+            Kind other = area.contains(px, pz) ? reader.at(px, py, pz) : null;
+            if (other != null && kind.twins(other) && !config.isProtected(job.world, px, py, pz) && seen.add(ZoneEditor.pack(px, py, pz))) {
                 withNext.set(targets.size - 1);
                 targets.add(px, py, pz, other);
             }
@@ -618,49 +746,62 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Le plus petit coin de ces cases, ou le plus grand. */
-    private static int[] corner(long[] cells, boolean high) {
-        int[] c = {ZoneEditor.x(cells[0]), ZoneEditor.y(cells[0]), ZoneEditor.z(cells[0])};
-        for (long cell : cells) {
-            int[] v = {ZoneEditor.x(cell), ZoneEditor.y(cell), ZoneEditor.z(cell)};
-            for (int i = 0; i < 3; i++) {
-                c[i] = high ? Math.max(c[i], v[i]) : Math.min(c[i], v[i]);
-            }
+    private static int[] corner(long[] cells, int from, int to, boolean high) {
+        int[] c = {ZoneEditor.x(cells[from]), ZoneEditor.y(cells[from]), ZoneEditor.z(cells[from])};
+        for (int i = from; i < to; i++) {
+            int x = ZoneEditor.x(cells[i]), y = ZoneEditor.y(cells[i]), z = ZoneEditor.z(cells[i]);
+            c[0] = high ? Math.max(c[0], x) : Math.min(c[0], x);
+            c[1] = high ? Math.max(c[1], y) : Math.min(c[1], y);
+            c[2] = high ? Math.max(c[2], z) : Math.min(c[2], z);
         }
         return c;
     }
 
     /** Combien de ces blocs le joueur peut changer avec sa limite, ses objets et sa place. */
     private ZonePlan plan(Job job, Action action, Positions targets, BitSet withNext, ItemStack template, int perBlock, int limit) {
-        Player player = job.player;
         List<ItemStack> kinds = new ArrayList<>();
-        Map<Character, ZonePlan.Drop[]> drops = new HashMap<>();
-        for (int i : takenDown(action, targets)) {
-            drops.computeIfAbsent(targets.state[i], state -> dropsOf(state, kinds));
+        Map<Kind, ZonePlan.Drop[]> drops = new IdentityHashMap<>();
+        for (int i = 0; i < targets.size; i++) {
+            Kind kind = targets.kind[i];
+            if (takesDown(action, kind) && !drops.containsKey(kind)) {
+                drops.put(kind, dropsOf(kind, kinds));
+            }
         }
+        // Ce qu'il porte suffit le plus souvent. Ses autres pages ne s'ouvrent que s'il en faut plus
+        PagesHook.Worn worn = PagesHook.Worn.of(job.player);
+        ZonePlan plan = plan(job.player, worn, targets, withNext, template, perBlock, limit, kinds, drops, false);
+        return plan.stop() == Stop.BLOCKS || plan.stop() == Stop.ROOM ? plan(job.player, worn, targets, withNext, template, perBlock, limit, kinds, drops, true) : plan;
+    }
+
+    private ZonePlan plan(Player player, PagesHook.Worn worn, Positions targets, BitSet withNext, ItemStack template, int perBlock, int limit, List<ItemStack> kinds,
+                          Map<Kind, ZonePlan.Drop[]> drops, boolean pages) {
         ZonePlan.Room room = ZonePlan.Room.NONE;
         if (!kinds.isEmpty()) {
-            int empty = pockets.pages.emptySlots(player);
+            int empty = pages ? pockets.pages.emptySlots(player) : worn.empty();
             int[] stack = kinds.stream().mapToInt(ItemStack::getMaxStackSize).toArray();
             // Plusieurs objets : seules les piles entamées de l'inventaire porté sont sûres d'être remplies avant qu'une case
             // vide serve. Un seul : celles des autres pages finissent toujours par servir aussi.
-            int[] partial = kinds.size() == 1
+            int[] partial = pages && kinds.size() == 1
                 ? new int[]{Math.max(0, pockets.pages.freeSpace(player, kinds.getFirst()) - empty * stack[0])}
-                : kinds.stream().mapToInt(kind -> PagesHook.partialSpace(player, kind)).toArray();
+                : kinds.stream().mapToInt(worn::partial).toArray();
             room = new ZonePlan.Room(empty, partial, stack);
         }
-        ZonePlan.Supply supply = template == null ? ZonePlan.Supply.NONE : new ZonePlan.Supply(perBlock,
-            pockets.count(player, template), PagesHook.wornPiles(player, template), template.getMaxStackSize(), kinds.indexOf(template));
+        ZonePlan.Supply supply = ZonePlan.Supply.NONE;
+        if (template != null) {
+            int[] piles = worn.piles(template);
+            supply = new ZonePlan.Supply(perBlock, pages ? pockets.count(player, template) : IntStream.of(piles).sum(), piles, template.getMaxStackSize(), kinds.indexOf(template));
+        }
         ZonePlan.Drop[] nothing = {};
-        return ZonePlan.of(targets.size, withNext, limit, supply, i -> drops.getOrDefault(targets.state[i], nothing), room);
+        return ZonePlan.of(targets.size, withNext, limit, supply, i -> drops.getOrDefault(targets.kind[i], nothing), room);
     }
 
-    /** Objets rendus par un bloc de cet état ; une sorte pas encore vue s'ajoute à {@code kinds}. */
-    private ZonePlan.Drop[] dropsOf(char state, List<ItemStack> kinds) {
-        int units = states.cutItems[state];
+    /** Objets rendus par ce bloc ; une sorte pas encore vue s'ajoute à {@code kinds}. */
+    private ZonePlan.Drop[] dropsOf(Kind block, List<ItemStack> kinds) {
+        int units = block.cutItems;
         if (units == 0) {
             return new ZonePlan.Drop[0];
         }
-        return blocks.dropsOf(states.material[state]).stream().map(drop -> {
+        return blocks.dropsOf(block.material).stream().map(drop -> {
             ItemStack kind = drop.asOne();
             if (!kinds.contains(kind)) {
                 kinds.add(kind);
@@ -670,32 +811,35 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /**
-     * Juste après le retrait de ces blocs ({@code removed} garde leur état d'avant) : les sort du compte de l'île et des actions à défaire.
+     * Juste après le retrait de ces blocs ({@code removed} dit ce qu'ils étaient) : les sort du compte de l'île.
      *
      * @param replaced reçoit le numéro des blocs dont un autre plugin a remplacé les objets
+     * @param returned reçoit les objets que chaque sorte de bloc rend
      * @return les objets à rendre au joueur, sans les donner
      */
-    private Map<ItemStack, Integer> takeDown(Job job, Positions removed, BitSet replaced) {
+    private Map<ItemStack, Integer> takeDown(Aftermath aftermath, Job job, Positions removed, BitSet replaced, Map<Material, List<ItemStack>> returned) {
         PlayerCutBlocksEvent event = blocks.announceCut(job.player, job.world, removed);
         Map<ItemStack, Integer> drops = Blocks.items();
-        Map<Material, Integer> items = new EnumMap<>(Material.class);
+        Map<Kind, int[]> amounts = new IdentityHashMap<>();
         for (int i = 0; i < removed.size; i++) {
-            char state = removed.state[i];
             List<ItemStack> others = event == null ? null : event.getDrops(i);
             if (others == null) {
-                items.merge(states.material[state], (int) states.cutItems[state], Integer::sum);
+                amounts.computeIfAbsent(removed.kind[i], k -> new int[1])[0]++;
             } else {
                 Blocks.addItems(drops, others);
                 replaced.set(i);
             }
         }
-        disown(job.world, removed);
-        blocks.count(job.island, removed, -1);
-        items.forEach((material, amount) -> {
-            for (ItemStack drop : amount > 0 ? blocks.dropsOf(material) : List.<ItemStack>of()) {
-                drops.merge(drop.asOne(), drop.getAmount() * amount, Integer::sum);
+        for (int i = 0; i < removed.size; i++) {
+            Kind kind = removed.kind[i];
+            List<ItemStack> items = returned.computeIfAbsent(kind.material, blocks::dropsOf);
+            // Chaque sorte une fois, dans l'ordre où elles étaient
+            int[] amount = amounts.remove(kind);
+            for (ItemStack drop : amount == null || kind.cutItems == 0 ? List.<ItemStack>of() : items) {
+                drops.merge(drop.asOne(), drop.getAmount() * kind.cutItems * amount[0], Integer::sum);
             }
-        });
+        }
+        aftermath.tally(job.island).add(removed, -1);
         return drops;
     }
 
@@ -742,13 +886,6 @@ public final class ZoneManager implements ZoneEditor {
         undoable.touch(block.getWorld().getUID(), Positions.pack(block.getX(), block.getY(), block.getZ()));
     }
 
-    /** Ces blocs viennent d'être changés ici : ils ne font plus partie d'une action à défaire. */
-    private void disown(World world, Positions changed) {
-        for (int i = 0; hasUndoable() && i < changed.size; i++) {
-            undoable.touch(world.getUID(), changed.key(i));
-        }
-    }
-
     @Override
     public Edit undo(Player player) {
         return new Undo(player, undoable.find(player.getUniqueId(), 0));
@@ -760,6 +897,7 @@ public final class ZoneManager implements ZoneEditor {
         private final UndoLedger.Pose<Done> pose;
         private final Action action;
         private final int all;
+        private final Aftermath aftermath;
         private final Map<ItemStack, Integer> taken = Blocks.items(), given = Blocks.items();
         private int changed;
         private boolean done;
@@ -769,6 +907,7 @@ public final class ZoneManager implements ZoneEditor {
             this.pose = pose;
             action = pose == null ? Action.SET : pose.data.action();
             all = pose == null ? 0 : undoable.size(pose);
+            aftermath = new Aftermath(player, pose == null ? player.getWorld() : Bukkit.getWorld(pose.world));
         }
 
         @Override
@@ -787,7 +926,7 @@ public final class ZoneManager implements ZoneEditor {
                 return new Result(action, 0, 0, NO_CELLS, Stop.REFUSED, text("undo-none"));
             }
             Island island = islands.getIsland(player);
-            World world = Bukkit.getWorld(pose.world);
+            World world = aftermath.world;
             Component refusal = refusal(player, world, island);
             if (refusal == null && !island.getUniqueId().equals(pose.data.island().getUniqueId())) {
                 refusal = text("no-island");
@@ -818,9 +957,15 @@ public final class ZoneManager implements ZoneEditor {
         }
 
         @Override
+        public void settle() {
+            aftermath.settle();
+        }
+
+        @Override
         public void end() {
+            settle();
             if (changed > 0) {
-                plugin.getLogManager().logUndo(player, action, changed, all, Blocks.describe(taken), Blocks.describe(given));
+                write(() -> plugin.getLogManager().logUndo(player, action, changed, all, Blocks.describe(taken), Blocks.describe(given)));
             }
         }
     }
@@ -832,10 +977,8 @@ public final class ZoneManager implements ZoneEditor {
         List<int[]> groups = intact(job, done, undoable.still(work.pose, from));
 
         // Ce que le joueur a encore des objets rendus par les blocs à remettre. S'il en manque, on s'arrête là : le reste attend qu'il aille les chercher
-        Map<ItemStack, Integer> purse = new HashMap<>();
-        for (int[] group : groups) {
-            forEachReturned(done, group, (item, amount) -> purse.computeIfAbsent(item, i -> pockets.count(player, i)));
-        }
+        Map<ItemStack, Integer> purse = needed(done, groups);
+        purse.replaceAll((item, amount) -> pockets.count(player, item));
         int first = affordable(done, groups, purse);
         if (first == groups.size() && !groups.isEmpty()) {
             return nothing(done.action(), Stop.BLOCKS);
@@ -856,10 +999,7 @@ public final class ZoneManager implements ZoneEditor {
         if (groups.isEmpty()) {
             return nothing(done.action(), stop);
         }
-        Map<ItemStack, Integer> taken = Blocks.items();
-        for (int[] group : groups) {
-            forEachReturned(done, group, (item, amount) -> taken.merge(item, amount, Integer::sum));
-        }
+        Map<ItemStack, Integer> taken = needed(done, groups);
         taken.replaceAll((item, amount) -> pockets.take(player, item, amount));
         // Pages d'inventaire occupées entre-temps : seuls les blocs dont on a vraiment repris les objets reviennent
         Map<ItemStack, Integer> change = new HashMap<>(taken);
@@ -867,21 +1007,21 @@ public final class ZoneManager implements ZoneEditor {
         Positions cells = done.cells();
         Positions wanted = cells.only(back.stream().flatMapToInt(Arrays::stream).toArray());
 
-        Throwable error = DirectEdit.setBlocks(job.edited, player, wanted, wanted.size, i -> BlockTypesCache.states[wanted.state[i]]);
-        SectionReader reader = SectionReader.ofLoaded(job.edited, job.world);
+        Throwable error = write(job.world, wanted, wanted.size, UnaryOperator.identity());
+        Reader reader = new Reader(job.world);
         Positions returned = new Positions(wanted.size);
         for (int i = 0; i < wanted.size; i++) {
-            char state = wanted.state[i];
-            if (states.material[reader.state(wanted.x[i], wanted.y[i], wanted.z[i])] == states.material[state]) {
-                returned.add(wanted.x[i], wanted.y[i], wanted.z[i], state);
+            Kind kind = wanted.kind[i];
+            if (reader.material(wanted.x[i], wanted.y[i], wanted.z[i]) == kind.material) {
+                returned.add(wanted.x[i], wanted.y[i], wanted.z[i], kind);
             } else {
                 // Pas remis : ses objets reviennent au joueur
-                forEachReturned(done, state, (item, amount) -> change.merge(item, amount, Integer::sum));
+                forEachReturned(done, kind, (item, amount) -> change.merge(item, amount, Integer::sum));
             }
         }
         if (returned.size < wanted.size || error != null) {
             stop = Stop.ERROR;
-            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit en défaisant une action au BuildStick de " + player.getName()
+            plugin.getLogger().log(Level.SEVERE, "Erreur en défaisant une action au BuildStick de " + player.getName()
                 + " (" + returned.size + "/" + wanted.size + " blocs remis comme avant, le reste lui est rendu)", error);
         }
         change.values().removeIf(amount -> amount <= 0);
@@ -889,41 +1029,40 @@ public final class ZoneManager implements ZoneEditor {
         work.taken.values().removeIf(amount -> amount <= 0);
 
         // Les blocs que l'action avait posés s'en vont
-        Map<ItemStack, Integer> given = done.template() == null || returned.size == 0 ? Map.of() : pickUp(job, done, returned);
+        Map<ItemStack, Integer> given = done.template() == null || returned.size == 0 ? Map.of() : pickUp(work.aftermath, job, done, returned);
         given.forEach((item, amount) -> work.given.merge(item, amount, Integer::sum));
+        // Ensemble : ce qui revient et ce qui est rendu se rangent mieux en une fois
+        given.forEach((item, amount) -> change.merge(item, amount, Integer::sum));
         pockets.give(player, change);
-        pockets.give(player, given);
         if (returned.size == 0) {
             return nothing(done.action(), stop);
         }
-        disown(job.world, returned);
         int[] old = takenDown(done.action(), returned);
         if (old.length > 0) {
-            appeared(job, returned.only(old));
+            appeared(work.aftermath, job, old.length == returned.size ? returned : returned.only(old));
         }
+        work.aftermath.changed(returned.with(done.placed()::get), returned);
         return new Result(done.action(), returned.size, done.template() == null ? 0 : old.length, returned.keys(), stop, null);
     }
 
     /**
      * Les cases restées comme l'action les a laissées, par groupes à remettre ensemble : une case, ou les deux moitiés d'une
      * porte. Encore libres si l'action les avait vidées, sinon le bloc posé là, dans son sens, ni doublé, ni entamé, ni rempli ;
-     * raccordé ou non à ses voisins ({@link BlockStates#sameAsPlaced}).
+     * raccordé ou non à ses voisins ({@link Kind#stillAsPlaced}).
      *
      * @param still numéro des cases que rien n'a touchées depuis
      */
     private List<int[]> intact(Job job, Done done, int[] still) {
         Positions cells = done.cells();
         Area area = Area.of(job.island);
-        SectionReader reader = SectionReader.ofLoaded(job.edited, job.world);
-        Map<Integer, Boolean> asPlaced = new HashMap<>();
+        Reader reader = new Reader(job.world);
         BitSet intact = new BitSet(cells.size);
         for (int i : still) {
             int x = cells.x[i], y = cells.y[i], z = cells.z[i];
-            char now = reader.state(x, y, z);
-            char placed = done.placed().get(cells.state[i]);
-            boolean same = done.action() == Action.REMOVE ? states.replaceable[now]
-                : asPlaced.computeIfAbsent(now << 16 | placed, pair -> states.sameAsPlaced(now, placed)) && !(states.tile[now] && Blocks.wasUsed(job.world, x, y, z));
-            if (same && !done.lost().get(i) && area.contains(x, z) && !config.isProtected(job.world, x, y, z) && isEmpty(job.world, now, x, y, z)) {
+            Kind now = area.contains(x, z) ? reader.at(x, y, z) : null;
+            boolean same = now != null && (done.action() == Action.REMOVE ? now.replaceable
+                : now.stillAsPlaced(done.placed().get(cells.kind[i])) && !(now.tile && Blocks.wasUsed(job.world, x, y, z)));
+            if (same && !done.lost().get(i) && !config.isProtected(job.world, x, y, z) && isEmpty(job.world, now, x, y, z)) {
                 intact.set(i);
             }
         }
@@ -942,16 +1081,35 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Ce bloc enlevé et le suivant étaient les deux moitiés d'une porte, d'un lit ou d'une grande plante. */
-    private boolean isPair(Positions cells, int i) {
-        char state = cells.state[i];
-        return states.twins(state, cells.state[i + 1])
-            && cells.x[i + 1] == cells.x[i] + states.partnerDx[state]
-            && cells.y[i + 1] == cells.y[i] + states.partnerDy[state]
-            && cells.z[i + 1] == cells.z[i] + states.partnerDz[state];
+    private static boolean isPair(Positions cells, int i) {
+        Kind half = cells.kind[i];
+        return half.twins(cells.kind[i + 1])
+            && cells.x[i + 1] == cells.x[i] + half.partnerDx
+            && cells.y[i + 1] == cells.y[i] + half.partnerDy
+            && cells.z[i + 1] == cells.z[i] + half.partnerDz;
+    }
+
+    /** Les objets qu'il faut reprendre au joueur pour remettre tous ces groupes. */
+    private static Map<ItemStack, Integer> needed(Done done, List<int[]> groups) {
+        Map<Kind, int[]> amounts = new IdentityHashMap<>();
+        for (int[] group : groups) {
+            for (int i : group) {
+                amounts.computeIfAbsent(done.cells().kind[i], k -> new int[1])[0]++;
+            }
+        }
+        Map<ItemStack, Integer> needed = Blocks.items();
+        amounts.forEach((kind, n) -> forEachReturned(done, kind, (item, amount) -> needed.merge(item, amount * n[0], Integer::sum)));
+        return needed;
     }
 
     /** À partir de quel groupe ces objets suffisent, en partant du dernier. {@code purse} garde ce qui n'a pas servi. */
-    private int affordable(Done done, List<int[]> groups, Map<ItemStack, Integer> purse) {
+    private static int affordable(Done done, List<int[]> groups, Map<ItemStack, Integer> purse) {
+        // Le plus souvent, il a de quoi tout remettre
+        Map<ItemStack, Integer> all = needed(done, groups);
+        if (all.entrySet().stream().allMatch(e -> purse.getOrDefault(e.getKey(), 0) >= e.getValue())) {
+            all.forEach((item, amount) -> purse.merge(item, -amount, Integer::sum));
+            return 0;
+        }
         for (int g = groups.size() - 1; g >= 0; g--) {
             Map<ItemStack, Integer> cost = new HashMap<>();
             forEachReturned(done, groups.get(g), (item, amount) -> cost.merge(item, amount, Integer::sum));
@@ -964,37 +1122,41 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Objets que l'action avait rendus pour ce groupe de blocs. Une porte en rend un pour ses deux moitiés. */
-    private void forEachReturned(Done done, int[] group, BiConsumer<ItemStack, Integer> visitor) {
+    private static void forEachReturned(Done done, int[] group, BiConsumer<ItemStack, Integer> visitor) {
         for (int i : group) {
-            forEachReturned(done, done.cells().state[i], visitor);
+            forEachReturned(done, done.cells().kind[i], visitor);
         }
     }
 
-    private void forEachReturned(Done done, char state, BiConsumer<ItemStack, Integer> visitor) {
-        int units = takesDown(done.action(), state) ? states.cutItems[state] : 0;
+    private static void forEachReturned(Done done, Kind block, BiConsumer<ItemStack, Integer> visitor) {
+        int units = takesDown(done.action(), block) ? block.cutItems : 0;
         if (units == 0) {
             return;
         }
-        for (ItemStack item : done.returned().getOrDefault(states.material[state], List.of())) {
+        for (ItemStack item : done.returned().getOrDefault(block.material, List.of())) {
             visitor.accept(item.asOne(), item.getAmount() * units);
         }
     }
 
     /** Les blocs posés par l'action viennent de laisser ces cases : sortis du compte de l'île. Rend leurs objets, sans les donner. */
-    private Map<ItemStack, Integer> pickUp(Job job, Done done, Positions back) {
-        Positions left = back.withStates(done.placed()::get);
+    private Map<ItemStack, Integer> pickUp(Aftermath aftermath, Job job, Done done, Positions back) {
+        Positions left = back.with(done.placed()::get);
         // Un plugin qui garde des données sur un de ces blocs peut remplacer l'objet rendu pour lui
         PlayerCutBlocksEvent event = blocks.announceCut(job.player, job.world, left);
         Map<ItemStack, Integer> items = Blocks.items();
+        int same = 0;
         for (int i = 0; i < left.size; i++) {
             List<ItemStack> others = event == null ? null : event.getDrops(i);
             if (others == null) {
-                items.merge(done.template(), done.perBlock(), Integer::sum);
+                same++;
             } else {
                 Blocks.addItems(items, others);
             }
         }
-        blocks.count(job.island, left, -1);
+        if (same > 0) {
+            items.merge(done.template(), same * done.perBlock(), Integer::sum);
+        }
+        aftermath.tally(job.island).add(left, -1);
         return items;
     }
 
@@ -1015,12 +1177,11 @@ public final class ZoneManager implements ZoneEditor {
      * Des blocs viennent d'apparaître, chacun dans l'état donné : ils entrent dans le compte de l'île (niveau et valeur) et sont annoncés aux autres
      * plugins si la config le demande.
      */
-    private void appeared(Job job, Positions now) {
-        blocks.count(job.island, now, 1);
-        disown(job.world, now);
+    private void appeared(Aftermath aftermath, Job job, Positions now) {
+        aftermath.tally(job.island).add(now, 1);
         Blocks.markChunksDirty(job.island, job.world, now);
         if (config.isAnnouncePlaced() && PlayerPlaceBlocksEvent.hasListeners()) {
-            Bukkit.getPluginManager().callEvent(new PlayerPlaceBlocksEvent(job.player, job.world, now.placed(i -> states.material[now.state[i]])));
+            Bukkit.getPluginManager().callEvent(new PlayerPlaceBlocksEvent(job.player, job.world, now.placed(i -> now.kind[i].material)));
         }
     }
 
@@ -1043,8 +1204,8 @@ public final class ZoneManager implements ZoneEditor {
      * Toute la sûreté d'une tranche vient de ce que rien d'autre ne bouge pendant elle. Ce n'est vrai que sur le fil principal, hors des fils des mondes, où
      * {@code Bukkit.isPrimaryThread()} répond pourtant vrai.
      */
-    private static void requireMainThread() {
-        if (!Fawe.isMainThread()) {
+    private void requireMainThread() {
+        if (Thread.currentThread() != main) {
             throw new IllegalStateException("ZoneEditor s'appelle depuis une tâche du planificateur, sur le fil principal du serveur");
         }
     }

@@ -1,8 +1,8 @@
 package org.Cry_Legende.sHWorldEditJoueur;
 
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
-import com.sk89q.worldedit.bukkit.WorldEditPlugin;
 import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.Gifts;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickManager;
 import org.Cry_Legende.sHWorldEditJoueur.commands.AdminCommand;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
@@ -27,6 +27,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     private VoileObjets veil;
     // Null sans PacketEvents
     private StickManager stickManager;
+    private Gifts gifts;
 
     // Hooks
     private SuperiorSkyblockHook ssbHook;
@@ -67,6 +68,8 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         if (getServer().getPluginManager().isPluginEnabled("packetevents")) {
             this.stickManager = new StickManager(this, zoneManager);
             stickManager.start();
+            this.gifts = new Gifts(this, stickManager);
+            getServer().getPluginManager().registerEvents(gifts, this);
             getServer().getServicesManager().register(BuildSticks.class, stickManager, this, ServicePriority.Normal);
         } else {
             getLogger().severe("PacketEvents est absent : les BuildSticks ne marchent pas.");
@@ -93,10 +96,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     }
 
     private boolean setupHooks() {
-        if (!(getServer().getPluginManager().getPlugin("FastAsyncWorldEdit") instanceof WorldEditPlugin)) {
-            getLogger().severe("FastAsyncWorldEdit n'a pas été trouvé.");
-            return false;
-        }
         this.ssbHook = new SuperiorSkyblockHook(this);
         return ssbHook.setup();
     }
@@ -154,6 +153,11 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
     public VoileObjets getVeil() {
         return veil;
+    }
+
+    /** Null avec {@link #getStickManager}. */
+    public Gifts getGifts() {
+        return gifts;
     }
 
     /** Null si les BuildSticks ne marchent pas ici (PacketEvents absent). */

@@ -42,18 +42,43 @@ public final class PagesHook {
         return freeSpace(player, new ItemStack(Material.WOODEN_SWORD));
     }
 
-    /** Exemplaires de cet objet qui tiennent encore dans ses piles entamées de l'inventaire porté. */
-    public static int partialSpace(Player player, ItemStack item) {
-        int stack = item.getMaxStackSize();
-        return Arrays.stream(wornPiles(player, item)).map(amount -> Math.max(0, stack - amount)).sum();
-    }
+    /** L'inventaire porté tel qu'il est maintenant, barre d'action comprise, sans armure ni main secondaire. */
+    public record Worn(ItemStack[] slots) {
 
-    /** Piles de cet objet dans l'inventaire porté, dans l'ordre de ses cases. */
-    public static int[] wornPiles(Player player, ItemStack item) {
-        return Arrays.stream(player.getInventory().getStorageContents())
-            .filter(slot -> slot != null && slot.isSimilar(item))
-            .mapToInt(ItemStack::getAmount)
-            .toArray();
+        public static Worn of(Player player) {
+            return new Worn(player.getInventory().getStorageContents());
+        }
+
+        /** Piles de cet objet, dans l'ordre des cases. */
+        public int[] piles(ItemStack item) {
+            int[] piles = new int[slots.length];
+            int n = 0;
+            for (ItemStack slot : slots) {
+                if (slot != null && slot.isSimilar(item)) {
+                    piles[n++] = slot.getAmount();
+                }
+            }
+            return Arrays.copyOf(piles, n);
+        }
+
+        /** Exemplaires de cet objet qui tiennent encore dans ses piles entamées. */
+        public int partial(ItemStack item) {
+            int stack = item.getMaxStackSize(), space = 0;
+            for (int pile : piles(item)) {
+                space += Math.max(0, stack - pile);
+            }
+            return space;
+        }
+
+        public int empty() {
+            int empty = 0;
+            for (ItemStack slot : slots) {
+                if (slot == null || slot.isEmpty()) {
+                    empty++;
+                }
+            }
+            return empty;
+        }
     }
 
     /**

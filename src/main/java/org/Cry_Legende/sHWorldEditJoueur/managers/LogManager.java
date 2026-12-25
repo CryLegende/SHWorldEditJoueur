@@ -40,6 +40,11 @@ public final class LogManager {
             player.getName(), action == ZoneEditor.Action.REMOVE ? "enlevé" : "posé", amount, all, taken, given));
     }
 
+    /** Des BuildSticks offerts par l'équipe. */
+    public void logGift(String player, int amount, String kind, int blocks) {
+        log(String.format("%s reçoit en cadeau %d × %s (%d blocs).", player, amount, kind, blocks));
+    }
+
     /** Des BuildSticks réunis en un seul. */
     public void logStickMerge(Player player, int count, String kind, int left) {
         log(String.format("%s a réuni %d BuildSticks en un seul %s : %d bloc(s) restant(s).", player.getName(), count, kind, left));

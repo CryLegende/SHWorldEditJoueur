@@ -2,10 +2,11 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
 import com.bgsoftware.superiorskyblock.api.island.Island;
+import com.bgsoftware.superiorskyblock.api.island.IslandBlockFlags;
 import com.bgsoftware.superiorskyblock.api.key.Key;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
-import org.Cry_Legende.sHWorldEditJoueur.utils.BlockStates;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -41,11 +42,9 @@ import java.util.stream.Collectors;
 final class Blocks {
 
     private final SHWorldEditJoueur plugin;
-    final BlockStates states;
 
     Blocks(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
-        this.states = new BlockStates(plugin.getLogger());
     }
 
     // ------------------------------------------------------------------ permis ou non
@@ -70,9 +69,9 @@ final class Blocks {
     }
 
     /** Bloc qu'on a le droit d'enlever : ni air, ni incassable en survie, ni interdit par banned-blocks.cut. Tout fil. */
-    boolean removable(char state, Set<Material> banned) {
+    static boolean removable(Kind block, Set<Material> banned) {
         // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
-        return !states.neverCut[state] && !banned.contains(states.material[state]) && (states.item[state] == null || !banned.contains(states.item[state]));
+        return !block.neverCut && !banned.contains(block.material) && (block.item == null || !banned.contains(block.item));
     }
 
     /**
@@ -140,7 +139,7 @@ final class Blocks {
             return drops;
         }
         // Le bloc lui-même, sinon l'objet qui le pose (torche murale : torche, carottes : carotte...). Eau, lave : rien
-        Material item = states.itemOf(material);
+        Material item = Kind.itemOf(material);
         return item == null ? List.of() : List.of(new ItemStack(item));
     }
 
@@ -165,7 +164,7 @@ final class Blocks {
         }
         List<PlayerCutBlocksEvent.CutBlock> blocks = new ArrayList<>(cut.size);
         for (int i = 0; i < cut.size; i++) {
-            blocks.add(new PlayerCutBlocksEvent.CutBlock(cut.x[i], cut.y[i], cut.z[i], states.material[cut.state[i]]));
+            blocks.add(new PlayerCutBlocksEvent.CutBlock(cut.x[i], cut.y[i], cut.z[i], cut.kind[i].material));
         }
         PlayerCutBlocksEvent event = new PlayerCutBlocksEvent(player, world, blocks);
         Bukkit.getPluginManager().callEvent(event);
@@ -174,28 +173,56 @@ final class Blocks {
 
     // ------------------------------------------------------------------ le compte de l'île
 
-    /** Ces blocs viennent d'apparaître sur l'île ({@code sign} 1), ou de la quitter (-1) : son niveau et sa valeur suivent. */
-    void count(Island island, Positions blocks, int sign) {
-        Map<Material, Integer> amounts = new EnumMap<>(Material.class);
-        for (int i = 0; i < blocks.size; i++) {
-            amounts.merge(states.material[blocks.state[i]], (int) states.islandAmount[blocks.state[i]], Integer::sum);
-        }
-        amounts.forEach((material, amount) -> count(island, material, sign * amount));
-    }
+    /**
+     * Ce que des blocs changés font au compte de l'île (niveau, valeur). Il est tenu à jour d'un seul coup, à la fin du tick : SuperiorSkyblock2 enregistre
+     * et reclasse l'île à chaque appel.
+     */
+    final class Tally {
+        private final Island island;
+        private final Map<Material, Integer> amounts = new EnumMap<>(Material.class);
 
-    void count(Island island, Material material, int amount) {
-        Key key = SuperiorSkyblockAPI.getKeys().getKey(material, (short) 0);
-        if (key == null || amount == 0) {
-            return;
+        Tally(Island island) {
+            this.island = island;
         }
-        try {
-            if (amount > 0) {
-                island.handleBlockPlace(key, amount);
-            } else {
-                island.handleBlockBreak(key, -amount);
+
+        /** Ces blocs viennent d'apparaître sur l'île ({@code sign} 1), ou de la quitter (-1). */
+        void add(Positions blocks, int sign) {
+            Kind last = null;
+            int same = 0;
+            for (int i = 0; i <= blocks.size; i++) {
+                Kind kind = i < blocks.size ? blocks.kind[i] : null;
+                if (kind != last && last != null) {
+                    amounts.merge(last.material, sign * same * last.islandAmount, Integer::sum);
+                    same = 0;
+                }
+                last = kind;
+                same++;
             }
-        } catch (RuntimeException e) {
-            plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amount + " " + material, e);
+        }
+
+        void settle() {
+            Map<Key, Integer> counted = new LinkedHashMap<>();
+            amounts.forEach((material, amount) -> {
+                Key key = amount == 0 ? null : SuperiorSkyblockAPI.getKeys().getKey(material, (short) 0);
+                if (key != null) {
+                    counted.put(key, amount);
+                }
+            });
+            amounts.clear();
+            int left = counted.size();
+            for (Map.Entry<Key, Integer> entry : counted.entrySet()) {
+                // Le dernier appel enregistre pour tous
+                int flags = --left == 0 ? IslandBlockFlags.SAVE_BLOCK_COUNTS | IslandBlockFlags.UPDATE_LAST_TIME_STATUS : 0, amount = entry.getValue();
+                try {
+                    if (amount > 0) {
+                        island.handleBlockPlace(entry.getKey(), amount, flags);
+                    } else {
+                        island.handleBlockBreak(entry.getKey(), -amount, flags);
+                    }
+                } catch (RuntimeException e) {
+                    plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amount + " " + entry.getKey(), e);
+                }
+            }
         }
     }
 
@@ -206,7 +233,9 @@ final class Blocks {
     static void markChunksDirty(Island island, World world, Positions placed) {
         Set<Long> chunks = new LinkedHashSet<>();
         for (int i = 0; i < placed.size; i++) {
-            chunks.add(((long) (placed.x[i] >> 4) << 32) | ((placed.z[i] >> 4) & 0xFFFFFFFFL));
+            if (i == 0 || placed.x[i] >> 4 != placed.x[i - 1] >> 4 || placed.z[i] >> 4 != placed.z[i - 1] >> 4) {
+                chunks.add(((long) (placed.x[i] >> 4) << 32) | ((placed.z[i] >> 4) & 0xFFFFFFFFL));
+            }
         }
         List<long[]> toMark = new ArrayList<>();
         for (long chunk : chunks) {

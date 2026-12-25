@@ -48,7 +48,7 @@ public interface ZoneEditor {
         LIMIT,
         /** Rien de plus n'est permis : {@link Result#refusal} dit pourquoi. */
         REFUSED,
-        /** WorldEdit ou un autre plugin a échoué : {@link Result#cells} est ce qui a vraiment changé, la console a le détail. */
+        /** Le serveur ou un autre plugin a échoué : {@link Result#cells} est ce qui a vraiment changé, la console a le détail. */
         ERROR
     }
 
@@ -81,6 +81,9 @@ public interface ZoneEditor {
 
         /** Il ne reste rien à faire, ou quelque chose l'a arrêtée. */
         boolean done();
+
+        /** À la fin de chaque tick où elle a avancé : le compte de l'île suit, et ce qui a changé part aux journaux. */
+        void settle();
 
         /** À appeler une fois, quand elle est finie ou abandonnée : elle s'écrit dans le journal. */
         void end();
@@ -126,6 +129,9 @@ public interface ZoneEditor {
 
     /** Exemplaires de cet objet que le joueur peut poser : inventaire porté et autres pages, sans la main secondaire. */
     int owned(@NotNull Player player, @NotNull Material item);
+
+    /** Le joueur en a-t-il au moins autant ? Plus vite que {@link #owned}. */
+    boolean owns(@NotNull Player player, @NotNull Material item, int amount);
 
     /** L'action changerait-elle ce bloc ? {@code material} : comme pour {@link #scan}. */
     boolean changes(@NotNull Player player, @NotNull Action action, @NotNull Block block, @Nullable Material material);

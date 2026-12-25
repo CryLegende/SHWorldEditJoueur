@@ -1,5 +1,9 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
+import org.Cry_Legende.sHWorldEditJoueur.utils.LongSet;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Reader;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -10,18 +14,13 @@ import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Orientable;
-import org.bukkit.block.data.type.Fence;
-import org.bukkit.block.data.type.GlassPane;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Stairs;
-import org.bukkit.block.data.type.Wall;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -84,29 +83,33 @@ final class BlockShapes {
         return d;
     }
 
-    /** Ces cases viennent de changer : elles et celles qui les touchent se relient de nouveau. */
-    void connect(World w, Cell[] cells) {
+    /**
+     * Ces cases viennent de changer : elles et celles qui les touchent se relient de nouveau.
+     *
+     * @param themselves faux si leurs nouveaux blocs ne se relient à rien : seuls leurs voisins comptent
+     */
+    void connect(World world, long[] cells, boolean themselves) {
         if (!working) return;
-        Set<Cell> done = new HashSet<>(cells.length * 2);
-        for (Cell c : cells) done.add(c);
-        for (Cell c : cells) {
-            connect(c.in(w));
+        LongSet done = new LongSet(cells.length * 2);
+        for (long c : cells) done.add(c);
+        Reader reader = new Reader(world);
+        for (long c : cells) {
+            int x = ZoneEditor.x(c), y = ZoneEditor.y(c), z = ZoneEditor.z(c);
+            if (themselves) connect(reader, world, x, y, z);
+            // au milieu de la zone, les voisins viennent de changer eux aussi : ils ont leur tour
             for (BlockFace f : AROUND) {
-                Cell v = new Cell(c.x() + f.getModX(), c.y() + f.getModY(), c.z() + f.getModZ());
-                if (!done.add(v) || v.y() < w.getMinHeight() || v.y() >= w.getMaxHeight() || !w.isChunkLoaded(v.x() >> 4, v.z() >> 4)) continue;
-                connect(v.in(w));
+                int vx = x + f.getModX(), vy = y + f.getModY(), vz = z + f.getModZ();
+                if (!done.contains(ZoneEditor.pack(vx, vy, vz))) connect(reader, world, vx, vy, vz);
             }
         }
     }
 
-    private void connect(Block b) {
-        if (!working || !b.getType().isBlock() || b.getType().isAir()) return;
-        BlockData d = b.getBlockData();
-        if (!(d instanceof Fence || d instanceof Wall || d instanceof GlassPane || d instanceof Stairs)) return;
+    private void connect(Reader reader, World world, int x, int y, int z) {
+        Kind kind = reader.at(x, y, z);
+        if (kind == null || !kind.joins || !working) return;
         try {
-            Object p = position.newInstance(b.getX(), b.getY(), b.getZ());
-            BlockData r = (BlockData) toBukkit.invoke(connect.invoke(null, state.invoke(d), handle.invoke(b.getWorld()), p));
-            if (r.getMaterial() == d.getMaterial() && !r.equals(d)) b.setBlockData(r, false);
+            BlockData joined = (BlockData) toBukkit.invoke(connect.invoke(null, state.invoke(kind.data), handle.invoke(world), position.newInstance(x, y, z)));
+            if (joined.getMaterial() == kind.material && !joined.equals(kind.data)) world.getBlockAt(x, y, z).setBlockData(joined, false);
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken(String.valueOf(e));
         }

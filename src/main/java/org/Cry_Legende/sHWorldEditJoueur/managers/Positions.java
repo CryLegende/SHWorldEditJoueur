@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent.PlacedBlock;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
@@ -9,13 +10,13 @@ import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 
-/** Positions retenues par un parcours et l'état lu à chacune. */
+/** Des positions, et un bloc à chacune. */
 final class Positions {
 
     int[] x;
     int[] y;
     int[] z;
-    char[] state;
+    Kind[] kind;
     int size;
 
     Positions(int capacity) {
@@ -23,22 +24,36 @@ final class Positions {
         x = new int[c];
         y = new int[c];
         z = new int[c];
-        state = new char[c];
+        kind = new Kind[c];
     }
 
-    void add(int px, int py, int pz, char s) {
+    void add(int px, int py, int pz, Kind k) {
         if (size == x.length) {
-            int c = size * 2;
-            x = Arrays.copyOf(x, c);
-            y = Arrays.copyOf(y, c);
-            z = Arrays.copyOf(z, c);
-            state = Arrays.copyOf(state, c);
+            grow(size * 2);
         }
         x[size] = px;
         y[size] = py;
         z[size] = pz;
-        state[size] = s;
+        kind[size] = k;
         size++;
+    }
+
+    void addAll(Positions more) {
+        if (size + more.size > x.length) {
+            grow(Math.max(size * 2, size + more.size));
+        }
+        System.arraycopy(more.x, 0, x, size, more.size);
+        System.arraycopy(more.y, 0, y, size, more.size);
+        System.arraycopy(more.z, 0, z, size, more.size);
+        System.arraycopy(more.kind, 0, kind, size, more.size);
+        size += more.size;
+    }
+
+    private void grow(int c) {
+        x = Arrays.copyOf(x, c);
+        y = Arrays.copyOf(y, c);
+        z = Arrays.copyOf(z, c);
+        kind = Arrays.copyOf(kind, c);
     }
 
     /** Position n° {@code i} en un seul nombre (voir {@link #pack}). */
@@ -64,20 +79,20 @@ final class Positions {
         return blocks;
     }
 
-    /** Seulement ces numéros, avec leur état. */
+    /** Seulement ces numéros, avec leur bloc. */
     Positions only(int[] indexes) {
         Positions kept = new Positions(indexes.length);
         for (int i : indexes) {
-            kept.add(x[i], y[i], z[i], state[i]);
+            kept.add(x[i], y[i], z[i], kind[i]);
         }
         return kept;
     }
 
-    /** Les mêmes positions, chacune avec l'état que {@code other} donne pour le sien. */
-    Positions withStates(UnaryOperator<Character> other) {
+    /** Les mêmes positions, chacune avec le bloc que {@code other} donne pour le sien. */
+    Positions with(UnaryOperator<Kind> other) {
         Positions same = new Positions(size);
         for (int i = 0; i < size; i++) {
-            same.add(x[i], y[i], z[i], other.apply(state[i]));
+            same.add(x[i], y[i], z[i], other.apply(kind[i]));
         }
         return same;
     }

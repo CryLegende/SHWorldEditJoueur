@@ -44,7 +44,8 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 ## Fonctionnement
 
 - Rien ne fait attendre le joueur. Ce qu'il va changer est montré tout de suite et suit son regard ; un clic agit dans le tick où il arrive, même s'il change d'objet juste après.
-- Ce qui est long ne retient pas le serveur. Une zone se lit sur un autre fil, et ses blocs changent par tranches : toutes les zones en cours se partagent quelques millisecondes par tick (`zone.work-ms`). Une petite zone est faite en un tick, 5 000 blocs en une fraction de seconde.
+- Ce qui est long ne retient pas le serveur. Une zone se lit sur un autre fil, et les journaux (Prism, SHLogs) s'écrivent sur un autre encore. Seuls les blocs changent sur le fil principal, parce que le serveur le refuse ailleurs et que rien ne doit bouger entre le moment où une case est relue et celui où elle change. Cela coûte environ 0,6 µs par bloc, contrôles et objets compris : un simple clic 0,1 ms, 5 000 blocs 3 ms. Toutes les zones en cours se partagent quelques millisecondes par tick (`zone.work-ms`).
+- Aucun outil de construction n'est nécessaire. Un bloc se change comme le serveur le fait pour un joueur, et ses voisins ne reçoivent que lui : ni chunk renvoyé, ni lumière refaite partout.
 - Chaque tranche est juste à elle seule : les cases sont relues, les objets pris, les blocs changés puis relus, et ce qui n'a pas changé est rendu. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et attend la suite.
 - Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
@@ -52,14 +53,15 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux qui gardent quelque chose : conteneur non vide, pupitre avec livre, ruche habitée, bannière à motifs, feu de camp garni, spawner.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action et reste égal à un recalcul.
-- Chaque action est une édition WorldEdit au nom du joueur : Prism la range à son nom et sait la défaire. Les blocs changent un par un, pas par chunks entiers : les joueurs proches ne reçoivent que ceux-là.
+- Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire.
 
 Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur.
 
 | Où | Quoi |
 |---|---|
 | `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
-| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `Blocks` (les règles), `Pockets` (les objets du joueur), `UndoLedger` (ce qui peut se défaire) |
+| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `Blocks` (les règles, le compte de l'île), `Pockets` (les objets du joueur), `UndoLedger` (ce qui peut se défaire) |
+| `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk) |
 
 ## API
 
@@ -74,8 +76,8 @@ Ces évènements partent du thread principal, une fois par tranche. Ils ne s'ann
 
 ## Dépendances
 
-- Obligatoires pour fonctionner : `SuperiorSkyblock2`, `FastAsyncWorldEdit`, `PacketEvents`
-- Optionnelles : `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal)
+- Obligatoires pour fonctionner : `SuperiorSkyblock2`, `PacketEvents`
+- Optionnelles : `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal), `Prism` (qui a changé quel bloc)
 
 ## Commandes
 
@@ -84,7 +86,8 @@ Ces évènements partent du thread principal, une fois par tranche. Ils ne s'ann
 | `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml`, `messages.yml` et `buildsticks.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. | `shworldeditjoueur.admin.reload` |
 | `/shworldeditjoueur info [joueur]` | `/shwe` | Palier appliqué à un joueur : son groupe et sa limite de blocs. | `shworldeditjoueur.admin.info` |
 | `/shworldeditjoueur sticks` | `/shwe` | Les BuildSticks de `buildsticks.yml`, et ce qu'ils coûtent au serveur. | `shworldeditjoueur.admin.sticks` |
-| `/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | Donne un BuildStick, neuf ou avec ce nombre de blocs. | `shworldeditjoueur.admin.give` |
+| `/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | Donne un BuildStick, neuf ou avec ce nombre de blocs, sans rien dire au joueur. | `shworldeditjoueur.admin.give` |
+| `/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | L'offre : le joueur le lit dans le chat, et le reçoit à sa prochaine connexion s'il est absent (`gifts.yml`). | `shworldeditjoueur.admin.gift` |
 
 ## Permissions
 
@@ -101,6 +104,7 @@ Ces évènements partent du thread principal, une fois par tranche. Ils ne s'ann
 | `shworldeditjoueur.admin.info` | `/shworldeditjoueur info`. | `op` |
 | `shworldeditjoueur.admin.sticks` | `/shworldeditjoueur sticks`. | `op` |
 | `shworldeditjoueur.admin.give` | `/shworldeditjoueur give`. | `op` |
+| `shworldeditjoueur.admin.gift` | `/shworldeditjoueur gift`. | `op` |
 
 Le privilège d'île SuperiorSkyblock2 `SHWORLDEDIT_USE` (réglé par île dans `/is permissions`) n'est pas une permission de serveur : il reste inchangé.
 
@@ -119,7 +123,7 @@ Chaque action s'écrit dans le fichier `actions` du dossier `SHWorldEditJoueur` 
 
 ## Compilation
 
-Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun) :
+Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun), et les jars `prism-api` et `prism-paper-api` de Prism 4.5 (`mvn install:install-file`, groupe `org.prism_mc`) :
 
 ```bash
 mvn clean package

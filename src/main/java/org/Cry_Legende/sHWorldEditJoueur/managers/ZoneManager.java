@@ -350,7 +350,7 @@ public final class ZoneManager implements ZoneEditor {
         }
         if (missed > 0 || error != null) {
             stop = Stop.ERROR;
-            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit pendant une action au bâton de " + player.getName()
+            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit pendant une action au BuildStick de " + player.getName()
                 + " (" + done.size + "/" + amount + " blocs changés, le reste lui est rendu)", error);
         }
         if (done.size == 0) {
@@ -582,7 +582,7 @@ public final class ZoneManager implements ZoneEditor {
         }
         if (back.size < wanted.size || error != null) {
             stop = Stop.ERROR;
-            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit en défaisant une action au bâton de " + player.getName()
+            plugin.getLogger().log(Level.SEVERE, "Erreur WorldEdit en défaisant une action au BuildStick de " + player.getName()
                 + " (" + back.size + "/" + wanted.size + " blocs remis comme avant, le reste lui est rendu)", error);
         }
         change.values().removeIf(amount -> amount <= 0);
@@ -778,7 +778,7 @@ public final class ZoneManager implements ZoneEditor {
 
     /** Panne imprévue au milieu d'une action : l'état exact est inconnu, tout est journalisé pour une vérification à la main. */
     private Result failed(Job job, Action action, RuntimeException e) {
-        plugin.getLogger().log(Level.SEVERE, "Action au bâton (" + action + ") de " + job.player.getName() + " interrompue dans "
+        plugin.getLogger().log(Level.SEVERE, "Action au BuildStick (" + action + ") de " + job.player.getName() + " interrompue dans "
             + job.bukkitWorld.getName() + ". À vérifier et rendre à la main si besoin.", e);
         return nothing(action, Stop.ERROR);
     }

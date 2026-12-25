@@ -3,8 +3,8 @@ version: '${project.version}'
 main: org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur
 api-version: '1.21'
 author: Cry_Legende
-description: Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des limites.
-softdepend: [SuperiorSkyblock2, FastAsyncWorldEdit, Vault, SHLogs, SHInventoryPages]
+description: Permet aux joueurs de placer ou couper des blocs en survie, contre de l'argent ou avec un BuildStick.
+softdepend: [SuperiorSkyblock2, FastAsyncWorldEdit, Vault, SHLogs, SHInventoryPages, packetevents, SH3DItems]
 
 commands:
   place:
@@ -16,12 +16,15 @@ commands:
     usage: /cut [confirm|cancel]
   shworldeditjoueur:
     description: Administration de SHWorldEditJoueur.
-    usage: /shworldeditjoueur <reload|info>
+    usage: /shworldeditjoueur <reload|info|sticks|give>
     aliases: [shwe]
 
 permissions:
   shworldeditjoueur.use:
     description: Permet d'utiliser /place et /cut.
+    default: true
+  shworldeditjoueur.buildstick:
+    description: Permet de se servir d'un BuildStick.
     default: true
   shworldeditjoueur.group.default:
     description: Palier par défaut (limite de blocs et prix du groupe default de config.yml).
@@ -41,9 +44,17 @@ permissions:
     children:
       shworldeditjoueur.admin.reload: true
       shworldeditjoueur.admin.info: true
+      shworldeditjoueur.admin.sticks: true
+      shworldeditjoueur.admin.give: true
   shworldeditjoueur.admin.reload:
-    description: /shworldeditjoueur reload (recharger config.yml et messages.yml).
+    description: /shworldeditjoueur reload (recharger config.yml, messages.yml et buildsticks.yml).
     default: op
   shworldeditjoueur.admin.info:
     description: /shworldeditjoueur info (palier appliqué à un joueur).
+    default: op
+  shworldeditjoueur.admin.sticks:
+    description: /shworldeditjoueur sticks (les BuildSticks de buildsticks.yml).
+    default: op
+  shworldeditjoueur.admin.give:
+    description: /shworldeditjoueur give (donner un BuildStick).
     default: op

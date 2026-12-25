@@ -4,7 +4,7 @@
 
 # SHWorldEditJoueur
 
-*Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des limites.*
+*Permet aux joueurs de placer ou couper des blocs en survie, contre de l'argent ou avec un BuildStick.*
 
 <img src="https://img.shields.io/badge/Paper-26.4-f2a900?style=for-the-badge" alt="Paper 26.4"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
 
@@ -14,11 +14,36 @@
 
 ## Présentation
 
-Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des limites.
+Permet aux joueurs de changer beaucoup de blocs d'un coup sur leur île, en survie et avec des limites. De deux façons :
 
-Un autre plugin peut faire la même chose sans prix, avec un outil qui s'use : voir [Changer une zone sans prix](#changer-une-zone-sans-prix).
+- `/place` et `/cut`, sur une sélection WorldEdit, contre de l'argent.
+- Le **BuildStick**, un outil : le joueur dessine la zone du regard, et chaque bloc changé l'use d'un point. Voir [Le BuildStick](#le-buildstick).
 
 Utilisé sur : **Opale**.
+
+## Le BuildStick
+
+| Geste | Effet |
+|---|---|
+| Clic droit | Met son bloc à la place du bloc visé, jusqu'à 30 blocs de distance. Contre la face visée s'il est accroupi, ou si le bloc visé est déjà le bon |
+| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. En levant les yeux, un mur se dresse ; accroupi, la zone est contre la face |
+| Clic droit sur la zone | La remplit, dans le vide comme à la place des autres blocs, qui reviennent au joueur |
+| Maintenu sur la zone | Tire la face qu'il regarde : hauteur, longueur, épaisseur |
+| Clic gauche | Passe de « poser » à « enlever » ; sur la zone, l'efface |
+| Accroupi + clic gauche | La fenêtre : poser ou enlever, choisir le bloc, défaire la dernière fois |
+| Clic molette | C'est le bloc visé qu'il posera |
+
+- Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.
+- Ce qu'un clic ferait est montré d'avance : le bloc, ou la zone avec ses mesures, le nombre de blocs, ceux qui prennent la place d'un autre et ceux qui manquent.
+- Une zone se dessine sans avoir les blocs. Le clic pose ce que le joueur a, et la zone attend la suite. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
+- Marches, dalles et bûches se posent dans le bon sens ; clôtures, murets, vitres et angles d'escalier se relient.
+- Mêmes règles que `/place` et `/cut` : île et privilège, `max-blocks` du groupe par clic, blocs interdits, objets rendus, autres pages d'inventaire, `undo-time`.
+- Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
+- Il ne sert ni d'ingrédient, ni d'outil, ni d'objet à enchanter. De plus loin que d'habitude, il n'ouvre ni coffre ni porte.
+- Avec SH3DItems, on le voit en 3D dans la main (`Look3D`) : un Enderman qui porte le bloc à poser. Sans lui, il garde l'image de son outil et tout marche pareil.
+- Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence et se finit alors par un clic, accroupi.
+
+Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur. Le code est dans `buildstick/` : `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickItems` (l'objet), `StickManager` (les clics).
 
 ## Fonctionnement
 
@@ -44,7 +69,7 @@ Utilisé sur : **Opale**.
 
 ### Changer une zone sans prix
 
-`org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor`, dans le ServicesManager de Bukkit tant que le plugin est en marche : poser, remplacer ou enlever des blocs au nom d'un joueur, sans argent. C'est fait pour un outil qui s'use à la place, comme un bâton de pose. Rien n'est écrit au joueur : l'appelant parle, avec les textes de refus de `messages.yml` s'il le veut.
+`org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor`, dans le ServicesManager de Bukkit tant que le plugin est en marche : poser, remplacer ou enlever des blocs au nom d'un joueur, sans argent. C'est ce dont se sert le BuildStick. Rien n'est écrit au joueur : l'appelant parle, avec les textes de refus de `messages.yml` s'il le veut.
 
 ```java
 ZoneEditor editor = Bukkit.getServicesManager().load(ZoneEditor.class);
@@ -62,7 +87,7 @@ editor.undo(player);
 | `apply` | Pose (`PLACE`), remplace (`REPLACE`), enlève (`REMOVE`) ou met un bloc partout, dans le vide comme à la place des autres (`SET`), tout de suite, en un tick, au plus la limite du groupe, et dit pourquoi elle s'est arrêtée. |
 | `canUndo`, `undo` | Défait la dernière action du joueur faite par `apply`, une fois, dans le délai de `undo-time`. Le `[Défaire]` de `/place` reste à part. |
 
-- Mêmes règles que `/place` et `/cut` : île et privilège, `max-blocks` du groupe, `banned-blocks`, `protected-metadata`, blocs qui gardent quelque chose, `replace-give`, autres pages d'inventaire, compte de l'île, annonces aux autres plugins, journal staff (« au bâton »). La permission `shworldeditjoueur.use` ne concerne que les commandes.
+- Mêmes règles que `/place` et `/cut` : île et privilège, `max-blocks` du groupe, `banned-blocks`, `protected-metadata`, blocs qui gardent quelque chose, `replace-give`, autres pages d'inventaire, compte de l'île, annonces aux autres plugins, journal staff (« au BuildStick »). La permission `shworldeditjoueur.use` ne concerne que les commandes.
 - Tout est relu dans `apply` : des cases données deux fois, périmées, hors de l'île ou d'un chunk absent ne coûtent et ne rendent rien. `REMOVE` et `REPLACE` s'arrêtent quand les objets rendus ne tiendraient plus chez le joueur, `/cut` les pose à ses pieds.
 - Un bloc posé garde de l'état demandé ce qu'un joueur choisit (sens, moitié, raccords, nombre) et coûte ce que `/cut` rendrait pour lui : deux dalles pour une dalle double, quatre bougies pour quatre. Le reste est celui d'un bloc neuf, sans eau : une verrue du Nether mûre ou une ruche pleine se posent jeunes et vides. Des feuilles posées ne tombent pas.
 - `REPLACE` garde le sens de chaque bloc remplacé : un toit d'escaliers garde ses pentes, des bûches leur axe, des dalles leur moitié.
@@ -81,7 +106,7 @@ Mesuré dans un tick : `cells` 2 ms pour 128 × 128 cases et 0,7 ms pour 25 × 2
 ## Dépendances
 
 - Obligatoires pour fonctionner : `SuperiorSkyblock2`, `FastAsyncWorldEdit`, `Vault` (et un plugin d'économie)
-- Optionnelles : `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal)
+- Optionnelles : `PacketEvents` (les BuildSticks ne marchent pas sans lui), `SH3DItems` (les voir en 3D), `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal)
 
 ## Commandes
 
@@ -91,14 +116,17 @@ Mesuré dans un tick : `cells` 2 ms pour 128 × 128 cases et 0,7 ms pour 25 × 2
 | `/place continuer` | `/p` | Reprend la dernière pose incomplète (bouton `[Continuer]`). | `shworldeditjoueur.use` |
 | `/place defaire` | `/p` | Rend le dernier `/place` (bouton `[Défaire]`). | `shworldeditjoueur.use` |
 | `/cut [confirm\|cancel]` | — | Coupe les blocs de votre sélection. | `shworldeditjoueur.use` |
-| `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml` et `messages.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. Les actions en attente ne changent pas. | `shworldeditjoueur.admin.reload` |
+| `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml`, `messages.yml` et `buildsticks.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. Les actions en attente ne changent pas. | `shworldeditjoueur.admin.reload` |
 | `/shworldeditjoueur info [joueur]` | `/shwe` | Palier appliqué à un joueur : groupe, limite de blocs, prix, action en attente. | `shworldeditjoueur.admin.info` |
+| `/shworldeditjoueur sticks` | `/shwe` | Les BuildSticks de `buildsticks.yml`, et ce qu'ils coûtent au serveur. | `shworldeditjoueur.admin.sticks` |
+| `/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | Donne un BuildStick, neuf ou avec ce nombre de blocs. | `shworldeditjoueur.admin.give` |
 
 ## Permissions
 
 | Permission | Description | Par défaut |
 |---|---|---|
 | `shworldeditjoueur.use` | Permet d'utiliser `/place` et `/cut`. | `true` |
+| `shworldeditjoueur.buildstick` | Permet de se servir d'un BuildStick. | `true` |
 | `shworldeditjoueur.group.default` | Palier par défaut. | `true` |
 | `shworldeditjoueur.group.vip` | Palier VIP. | `op` |
 | `shworldeditjoueur.group.vip+` | Palier VIP+. | `op` |
@@ -107,6 +135,8 @@ Mesuré dans un tick : `cells` 2 ms pour 128 × 128 cases et 0,7 ms pour 25 × 2
 | `shworldeditjoueur.admin` | Toutes les sous-commandes de `/shworldeditjoueur`. | `op` |
 | `shworldeditjoueur.admin.reload` | `/shworldeditjoueur reload`. | `op` |
 | `shworldeditjoueur.admin.info` | `/shworldeditjoueur info`. | `op` |
+| `shworldeditjoueur.admin.sticks` | `/shworldeditjoueur sticks`. | `op` |
+| `shworldeditjoueur.admin.give` | `/shworldeditjoueur give`. | `op` |
 
 Le privilège d'île SuperiorSkyblock2 `SHWORLDEDIT_USE` (réglé par île dans `/is permissions`) n'est pas une permission de serveur : il reste inchangé.
 
@@ -116,15 +146,16 @@ Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'
 
 <pre>
 plugins/SHWorldEditJoueur/
+├── <a href="src/main/resources/buildsticks.yml">buildsticks.yml</a>
 ├── <a href="src/main/resources/config.yml">config.yml</a>
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-Les poses, coupes, remplacements et poses défaites sont écrits dans le fichier `actions` du dossier `SHWorldEditJoueur` de SHLogs (`plugins/SHLogs/`), ceux du bâton de pose avec « au bâton » et sans prix. Sans SHLogs, les lignes passent dans la console.
+Les poses, coupes, remplacements et poses défaites sont écrits dans le fichier `actions` du dossier `SHWorldEditJoueur` de SHLogs (`plugins/SHLogs/`), ceux du BuildStick avec « au BuildStick » et sans prix. Sans SHLogs, les lignes passent dans la console.
 
 ## Compilation
 
-Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun) :
+Java 25 et Maven, avec SHLogs, SHInventoryPages et SH3DItems installés dans le dépôt Maven local (`mvn install` dans chacun) :
 
 ```bash
 mvn clean package

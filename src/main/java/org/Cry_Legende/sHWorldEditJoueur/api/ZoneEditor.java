@@ -12,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Poser, remplacer ou enlever les blocs d'une zone au nom d'un joueur, sans prix : pour un outil qui s'use au lieu de
- * coûter de l'argent (bâton de pose). Mêmes règles que /place, son remplacement et /cut : l'île du joueur et son
+ * coûter de l'argent (BuildStick). Mêmes règles que /place, son remplacement et /cut : l'île du joueur et son
  * privilège, la limite de blocs de son groupe, les blocs interdits, protégés ou remplis, les objets pris dans toutes ses
  * pages d'inventaire, le compte de l'île, les journaux.
  *

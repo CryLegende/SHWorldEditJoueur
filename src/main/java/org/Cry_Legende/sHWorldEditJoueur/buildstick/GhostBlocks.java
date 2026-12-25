@@ -1,0 +1,125 @@
+package org.Cry_Legende.sHWorldEditJoueur.buildstick;
+
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.util.Vector3f;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
+import io.github.retrooper.packetevents.util.SpigotConversionUtil;
+import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
+import org.Cry_Legende.socle.Numeros;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.Slab;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Les blocs montrés d'avance, un par case. Ils n'existent que chez le porteur du BuildStick. */
+final class GhostBlocks {
+
+    /** Un bloc qui viendra dans le vide se montre plus petit ; celui qui en remplacera un autre le recouvre tout juste. */
+    static final double NEW = 0.5, OVER = 1.014;
+
+    static final class Ghost {
+        final int id = SpigotReflectionUtil.generateEntityId();
+        final BlockData block;
+        /** Sa taille voulue ; il naît invisible et ne grandit qu'au tick d'après, quand le client l'a déjà dessiné une fois. */
+        double size;
+        private boolean grown;
+
+        private Ghost(BlockData block) {
+            this.block = block;
+        }
+    }
+
+    final Map<Cell, Ghost> cells = new LinkedHashMap<>();
+    private final List<PacketWrapper<?>> batch;
+
+    /** {@code batch} : où il écrit ce qu'il faut dire au client. */
+    GhostBlocks(List<PacketWrapper<?>> batch) {
+        this.batch = batch;
+    }
+
+    /** Ceux nés au tick d'avant prennent leur taille. */
+    void tick() {
+        for (Ghost g : cells.values()) if (!g.grown) grow(g, g.size, 3);
+    }
+
+    /** Montre ces cases, chacune à sa taille, et retire les autres. */
+    void show(Map<Cell, Double> wanted, BlockData block, World world) {
+        List<Integer> gone = new ArrayList<>();
+        cells.entrySet().removeIf(e -> {
+            if (wanted.containsKey(e.getKey()) && e.getValue().block.equals(block)) return false;
+            gone.add(e.getValue().id);
+            return true;
+        });
+        remove(gone);
+        wanted.forEach((c, size) -> {
+            Ghost g = cells.get(c);
+            if (g == null) {
+                cells.put(c, g = spawn(c, block, light(c, world, size > 1)));
+                g.size = size;
+            } else if (g.size != size) {
+                if (g.grown) grow(g, size, 3);
+                g.size = size;
+            }
+        });
+    }
+
+    void clear() {
+        List<Integer> gone = cells.values().stream().map(g -> g.id).toList();
+        cells.clear();
+        remove(gone);
+    }
+
+    void remove(Collection<Integer> ids) {
+        if (!ids.isEmpty()) batch.add(new WrapperPlayServerDestroyEntities(ids.stream().mapToInt(i -> i).toArray()));
+    }
+
+    private Ghost spawn(Cell c, BlockData block, int light) {
+        Ghost g = new Ghost(block);
+        batch.add(new WrapperPlayServerSpawnEntity(g.id, Optional.of(UUID.randomUUID()), EntityTypes.BLOCK_DISPLAY, new Vector3d(c.x(), c.y(), c.z()), 0f, 0f, 0f, 0, Optional.empty()));
+        batch.add(new WrapperPlayServerEntityMetadata(g.id, List.of(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, state(block)), new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, light),
+            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, offset(block, 0.01)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(0.01f, 0.01f, 0.01f)))));
+        return g;
+    }
+
+    void grow(Ghost g, double s, int ticks) {
+        g.grown = true;
+        batch.add(new WrapperPlayServerEntityMetadata(g.id, List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
+            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, offset(g.block, s)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) s, (float) s, (float) s)))));
+    }
+
+    /** Il grandit depuis son milieu ; une dalle, depuis son milieu à elle. */
+    private static Vector3f offset(BlockData block, double s) {
+        double y = block instanceof Slab d && d.getType() != Slab.Type.DOUBLE ? d.getType() == Slab.Type.TOP ? 0.75 : 0.25 : 0.5;
+        return new Vector3f((float) (0.5 * (1 - s)), (float) (y * (1 - s)), (float) (0.5 * (1 - s)));
+    }
+
+    static int state(BlockData d) {
+        return SpigotConversionUtil.fromBukkitBlockData(d).getGlobalId();
+    }
+
+    /** La lumière d'une case, comme le jeu l'écrit. Dans un bloc plein il fait noir : la plus claire de ses voisines. */
+    private static int light(Cell c, World w, boolean solid) {
+        Block b = c.in(w);
+        int block = b.getLightFromBlocks(), sky = b.getLightFromSky();
+        if (solid) for (int[] d : new int[][] {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}}) {
+            Block v = b.getRelative(d[0], d[1], d[2]);
+            block = Math.max(block, v.getLightFromBlocks());
+            sky = Math.max(sky, v.getLightFromSky());
+        }
+        return block << 4 | sky << 20;
+    }
+}

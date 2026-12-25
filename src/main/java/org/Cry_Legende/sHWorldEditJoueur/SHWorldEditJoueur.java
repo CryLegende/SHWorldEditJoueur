@@ -2,6 +2,7 @@ package org.Cry_Legende.sHWorldEditJoueur;
 
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
 import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickManager;
 import org.Cry_Legende.sHWorldEditJoueur.commands.AdminCommand;
 import org.Cry_Legende.sHWorldEditJoueur.commands.CutCommand;
 import org.Cry_Legende.sHWorldEditJoueur.commands.PlaceCommand;
@@ -34,6 +35,8 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     private ActionManager actionManager;
     private WorldEditManager worldEditManager;
     private LogManager logManager;
+    // Null sans PacketEvents
+    private StickManager stickManager;
 
     // Hooks
     private VaultHook vaultHook;
@@ -79,13 +82,25 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
         getServer().getPluginManager().registerEvents(new PlacedBlocksListener(worldEditManager), this);
 
-        // 6. API sans prix, pour un outil qui s'use (bâton de pose)
-        getServer().getServicesManager().register(ZoneEditor.class, new ZoneManager(this, worldEditManager), this, ServicePriority.Normal);
+        // 6. API sans prix, pour un outil qui s'use
+        ZoneManager zoneManager = new ZoneManager(this, worldEditManager);
+        getServer().getServicesManager().register(ZoneEditor.class, zoneManager, this, ServicePriority.Normal);
+
+        // 7. BuildSticks : ce qu'ils montrent d'avance passe par PacketEvents
+        if (getServer().getPluginManager().isPluginEnabled("packetevents")) {
+            this.stickManager = new StickManager(this, zoneManager);
+            stickManager.start();
+        } else {
+            getLogger().warning("PacketEvents est absent : les BuildSticks ne marchent pas. /place et /cut n'en ont pas besoin.");
+        }
     }
 
     @Override
     public void onDisable() {
         getServer().getServicesManager().unregisterAll(this);
+        if (stickManager != null) {
+            stickManager.stop();
+        }
         // Une fenêtre de /place restée ouverte sans le plugin laisserait prendre ses icônes
         for (Player player : getServer().getOnlinePlayers()) {
             if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof PlaceMenu) {
@@ -186,5 +201,10 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
     public LogManager getLogManager() {
         return logManager;
+    }
+
+    /** Null si les BuildSticks ne marchent pas ici (PacketEvents absent). */
+    public StickManager getStickManager() {
+        return stickManager;
     }
 }

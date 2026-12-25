@@ -1,0 +1,169 @@
+package org.Cry_Legende.sHWorldEditJoueur.buildstick;
+
+import net.kyori.adventure.text.Component;
+import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.List;
+
+/**
+ * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser ou enlever, le bloc à poser, et défaire la dernière fois. Le joueur clique un bloc de son
+ * propre inventaire pour le choisir ; l'objet ne bouge pas.
+ */
+final class StickMenu implements InventoryHolder {
+
+    private static final int SET = 10, REMOVE = 12, BLOCK = 14, UNDO = 16;
+
+    private final StickManager manager;
+    private final ConfigManager config;
+    private final StickSession session;
+    private final Inventory inventory;
+
+    private StickMenu(StickManager manager, StickSession session) {
+        this.manager = manager;
+        this.config = manager.config();
+        this.session = session;
+        inventory = manager.plugin().getServer().createInventory(this, 27, first(Message.icon(config, "stick-menu-title")));
+    }
+
+    static void open(StickManager manager, Player player, StickSession session) {
+        StickMenu menu = new StickMenu(manager, session);
+        if (menu.draw()) {
+            player.openInventory(menu.inventory);
+        }
+    }
+
+    @Override
+    public @NotNull Inventory getInventory() {
+        return inventory;
+    }
+
+    private boolean draw() {
+        StickItems.Stick stick = session.stick();
+        if (stick == null) {
+            return false;
+        }
+        for (int i = 0; i < 27; i++) {
+            inventory.setItem(i, pane(i == 11 || i == 13 || i == 15 ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+        }
+        inventory.setItem(SET, mode(StickSession.Mode.SET));
+        inventory.setItem(REMOVE, mode(StickSession.Mode.REMOVE));
+        inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("aimed"), "stick-menu-aimed", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null));
+        inventory.setItem(UNDO, icon(config.getSticks().icon("undo"), "stick-menu-undo", null, session.canUndo() ? "stick-menu-undo-yes" : "stick-menu-undo-no"));
+        return true;
+    }
+
+    private ItemStack mode(StickSession.Mode mode) {
+        boolean on = session.mode() == mode;
+        ItemStack icon = icon(config.getSticks().icon(mode.key), "stick-menu-" + mode.key, null, on ? "stick-menu-on" : "stick-menu-choose");
+        if (on) {
+            icon.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        }
+        return icon;
+    }
+
+    private ItemStack icon(Material material, String key, Material block, String choice) {
+        ItemStack icon = ItemStack.of(material);
+        Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice));
+        if (block != null) {
+            name.block("type", block);
+            lore.block("type", block);
+        }
+        icon.editMeta(meta -> {
+            meta.displayName(first(name));
+            meta.lore(lore.lore());
+            meta.addItemFlags(ItemFlag.values());
+        });
+        return icon;
+    }
+
+    private static ItemStack pane(Material material) {
+        ItemStack pane = ItemStack.of(material);
+        pane.editMeta(meta -> {
+            meta.displayName(Component.empty());
+            meta.setHideTooltip(true);
+        });
+        return pane;
+    }
+
+    private static Component first(Message message) {
+        List<Component> lines = message.lore();
+        return lines.isEmpty() ? Component.empty() : lines.getFirst();
+    }
+
+    private void click(InventoryClickEvent event, Player player) {
+        if (event.getClickedInventory() == player.getInventory()) {
+            ItemStack item = event.getCurrentItem();
+            if (item == null || item.isEmpty()) {
+                return;
+            }
+            if (!manager.editor().placeable(item)) {
+                Message.chat(config, "stick-menu-refused").send(player);
+                config.playRefusalSound(player);
+                return;
+            }
+            Material material = item.getType();
+            finish(player, () -> session.choose(material, true));
+            return;
+        }
+        switch (event.getRawSlot()) {
+            case SET -> finish(player, () -> session.change(StickSession.Mode.SET));
+            case REMOVE -> finish(player, () -> session.change(StickSession.Mode.REMOVE));
+            case BLOCK -> {
+                if (session.stick() != null && session.stick().block() != null) {
+                    finish(player, () -> session.choose(null, true));
+                }
+            }
+            case UNDO -> {
+                if (session.canUndo()) {
+                    finish(player, session::undo);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** La fenêtre se ferme, et on voit tout de suite ce qu'on a demandé. */
+    private void finish(Player player, Runnable request) {
+        session.ask(request);
+        manager.later(1, () -> {
+            if (player.getOpenInventory().getTopInventory() == inventory) {
+                player.closeInventory();
+            }
+        });
+    }
+
+    /** L'oreille de toutes ces fenêtres. */
+    static final class Clicks implements Listener {
+
+        @EventHandler(priority = EventPriority.LOW)
+        public void onClick(InventoryClickEvent event) {
+            if (event.getView().getTopInventory().getHolder(false) instanceof StickMenu menu) {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() != null) {
+                    menu.click(event, player);
+                }
+            }
+        }
+
+        @EventHandler(priority = EventPriority.LOW)
+        public void onDrag(InventoryDragEvent event) {
+            if (event.getView().getTopInventory().getHolder(false) instanceof StickMenu) {
+                event.setCancelled(true);
+            }
+        }
+    }
+}

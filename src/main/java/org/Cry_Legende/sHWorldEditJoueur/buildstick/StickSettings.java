@@ -1,0 +1,86 @@
+package org.Cry_Legende.sHWorldEditJoueur.buildstick;
+
+import org.Cry_Legende.socle.NomsJeu;
+import org.bukkit.Material;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.logging.Logger;
+
+/** Les réglages de buildsticks.yml, relus d'un bloc. */
+public final class StickSettings {
+
+    /**
+     * Une sorte de BuildStick.
+     *
+     * @param id     sa clé dans le fichier, écrite sur les objets donnés
+     * @param blocks blocs que change un BuildStick neuf
+     * @param image  l'outil qu'on voit dans la barre
+     * @param model  son modèle dans SH3DItems, vide : aucun
+     * @param look   l'empreinte de son apparence : quand elle change, ceux qui circulent sont refaits
+     */
+    record Kind(String id, int blocks, String name, List<String> description, Material image, String model, int look) {
+    }
+
+    /** Jusqu'où porte un BuildStick, en blocs : au-delà, le jeu lui-même n'accepte plus de clic. */
+    private static final double LONGEST_REACH = 60;
+
+    final Map<String, Kind> kinds;
+    final double reach;
+    final int side;
+    final double visible;
+    /** Combien de temps une zone attend un joueur parti (ms). */
+    final long kept;
+    final boolean announce;
+    private final Map<String, Material> icons;
+
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, boolean announce, Map<String, Material> icons) {
+        this.kinds = kinds;
+        this.reach = reach;
+        this.side = side;
+        this.visible = visible;
+        this.kept = kept;
+        this.announce = announce;
+        this.icons = icons;
+    }
+
+    public static StickSettings read(YamlConfiguration yaml, Logger logger) {
+        double reach = Math.clamp(yaml.getDouble("zone.reach"), 5, LONGEST_REACH);
+        Map<String, Kind> kinds = new LinkedHashMap<>();
+        ConfigurationSection sticks = yaml.getConfigurationSection("sticks");
+        for (String id : sticks == null ? List.<String>of() : sticks.getKeys(false)) {
+            ConfigurationSection s = sticks.getConfigurationSection(id);
+            if (s == null) {
+                continue;
+            }
+            int blocks = Math.clamp(s.getInt("blocks"), 0, StickItems.MOST);
+            if (blocks == 0) {
+                logger.warning("buildsticks.yml, sticks." + id + ".blocks : un nombre de blocs plus grand que 0 est attendu, ce BuildStick est ignoré.");
+                continue;
+            }
+            Material image = s.isSet("image") ? NomsJeu.materiau(s.getString("image"), logger, "buildsticks.yml, sticks." + id + ".image") : null;
+            if (image == null || !image.isItem() || image.isAir()) {
+                image = Material.GOLDEN_SHOVEL;
+            }
+            String name = s.getString("name", id), model = s.getString("model", "");
+            List<String> description = List.copyOf(s.getStringList("description"));
+            kinds.put(id, new Kind(id, blocks, name, description, image, model, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
+        }
+        Map<String, Material> icons = new HashMap<>();
+        for (String key : List.of("set", "remove", "aimed", "undo")) {
+            Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
+            icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
+        }
+        return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 256), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, yaml.getBoolean("announce-merges", true), icons);
+    }
+
+    Material icon(String key) {
+        return icons.getOrDefault(key, Material.PAPER);
+    }
+}

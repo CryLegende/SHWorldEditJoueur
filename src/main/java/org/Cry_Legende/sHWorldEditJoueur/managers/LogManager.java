@@ -97,8 +97,13 @@ public class LogManager {
         ));
     }
 
+    /** Enregistre des BuildSticks réunis en un seul. */
+    public void logStickMerge(Player player, int count, String kind, int left) {
+        log(String.format("%s a réuni %d BuildSticks en un seul %s : %d bloc(s) restant(s).", player.getName(), count, kind, left));
+    }
+
     /**
-     * Enregistre une action de l'API (bâton de pose), sans prix.
+     * Enregistre une action de l'API (BuildStick), sans prix.
      *
      * @param player   Le joueur qui a effectué l'action.
      * @param done     L'action et ses blocs.
@@ -108,19 +113,19 @@ public class LogManager {
     public void logZone(Player player, ZoneManager.Done done, int replaced, String items) {
         int amount = done.cells().size;
         log(switch (done.action()) {
-            case PLACE -> String.format("%s a placé %d bloc(s) de %s au bâton, avec %d objet(s).",
+            case PLACE -> String.format("%s a placé %d bloc(s) de %s au BuildStick, avec %d objet(s).",
                 player.getName(), amount, name(done.template()), amount * done.perBlock());
-            case REPLACE -> String.format("%s a remplacé %d bloc(s) de %s par %s au bâton, avec %d objet(s). Items récupérés: [%s]",
+            case REPLACE -> String.format("%s a remplacé %d bloc(s) de %s par %s au BuildStick, avec %d objet(s). Items récupérés: [%s]",
                 player.getName(), amount, name(done.replaced()), name(done.template()), amount * done.perBlock(), items);
-            case REMOVE -> String.format("%s a coupé %d bloc(s) au bâton. Items récupérés: [%s]",
+            case REMOVE -> String.format("%s a coupé %d bloc(s) au BuildStick. Items récupérés: [%s]",
                 player.getName(), amount, items);
-            case SET -> String.format("%s a posé %d bloc(s) de %s au bâton, dont %d à la place d'autres blocs, avec %d objet(s). Items récupérés: [%s]",
+            case SET -> String.format("%s a posé %d bloc(s) de %s au BuildStick, dont %d à la place d'autres blocs, avec %d objet(s). Items récupérés: [%s]",
                 player.getName(), amount, name(done.template()), replaced, amount * done.perBlock(), items);
         });
     }
 
     /**
-     * Enregistre une action de l'API (bâton de pose) défaite.
+     * Enregistre une action de l'API (BuildStick) défaite.
      *
      * @param player Le joueur qui a effectué l'action.
      * @param done   L'action et ses blocs.
@@ -129,7 +134,7 @@ public class LogManager {
      * @param given  La liste formatée des items qui lui sont rendus.
      */
     public void logZoneUndo(Player player, ZoneManager.Done done, int amount, String taken, String given) {
-        log(String.format("%s a défait %s au bâton : %d bloc(s) sur %d. Items repris: [%s], rendus: [%s]",
+        log(String.format("%s a défait %s au BuildStick : %d bloc(s) sur %d. Items repris: [%s], rendus: [%s]",
             player.getName(),
             switch (done.action()) {
                 case PLACE, SET -> "sa pose de " + name(done.template());

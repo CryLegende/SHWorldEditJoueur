@@ -1,0 +1,173 @@
+package org.Cry_Legende.sHWorldEditJoueur.buildstick;
+
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.util.Quaternion4f;
+import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.util.Vector3f;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
+import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
+import net.kyori.adventure.text.Component;
+import org.Cry_Legende.socle.Numeros;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.joml.Quaternionf;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Une zone telle que la voit celui qui la dessine : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Dix-neuf affichages,
+ * quelle que soit sa taille, envoyés à lui seul ; rien n'existe sur le serveur.
+ */
+final class ZoneDisplay {
+
+    private static final int VEILS = 6, EDGES = 12, LABEL = VEILS + EDGES;
+    /** Un rien plus grand que les blocs : sinon les deux surfaces clignotent. */
+    private static final double GAP = 0.012;
+    /** Le fond d'une espace, dans un texte du jeu, fait un huitième de bloc sur un quart, un peu décalé. */
+    private static final float WIDE = 8, HIGH = 4, SHIFT = 0.4f;
+
+    private final int[] ids = new int[LABEL + 1];
+    private boolean shown;
+    private int color;
+    /** Le voile éclairé, celui de la face que regarde le joueur ; -1 : aucun. */
+    private int lit = -1;
+    private double x, y, z;
+    private Component said;
+
+    ZoneDisplay() {
+        Arrays.setAll(ids, i -> SpigotReflectionUtil.generateEntityId());
+    }
+
+    boolean shown() {
+        return shown;
+    }
+
+    /** Le voile de chaque face, dans l'ordre de {@link WorkZone#face}. */
+    private static final int[] VEIL_OF = {2, 3, 4, 5, 0, 1};
+
+    /** Éclaire cette face (-1 : aucune) : un clic agit sur la zone, et c'est elle qu'on tirerait. */
+    void light(int face, List<PacketWrapper<?>> batch) {
+        int veil = face < 0 ? -1 : VEIL_OF[face], before = lit;
+        if (veil == before) return;
+        lit = veil;
+        if (!shown) return;
+        if (before >= 0) tint(before, batch);
+        if (veil >= 0) tint(veil, batch);
+    }
+
+    private void tint(int veil, List<PacketWrapper<?>> batch) {
+        batch.add(new WrapperPlayServerEntityMetadata(ids[veil], List.of(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, shade(veil)))));
+    }
+
+    /** Sa couleur, presque deux fois moins transparente s'il est éclairé. */
+    private int shade(int veil) {
+        return veil == lit ? Math.min(0xC0, (color >>> 24) * 9 / 5) << 24 | color & 0xFFFFFF : color;
+    }
+
+    /** Montre cette boîte, ou la fait glisser jusqu'à sa nouvelle taille en {@code ticks}. */
+    void show(int[] min, int[] max, int argb, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
+        if (!shown) {
+            shown = true;
+            x = min[0];
+            y = min[1];
+            z = min[2];
+            color = argb;
+            ticks = 0;
+            for (int i = 0; i < ids.length; i++) spawn(i, batch);
+        } else if (argb != color) {
+            color = argb;
+            for (int i = 0; i < VEILS; i++) tint(i, batch);
+        }
+        double x0 = min[0] - x - GAP, y0 = min[1] - y - GAP, z0 = min[2] - z - GAP, lx = max[0] - min[0] + 1 + 2 * GAP, ly = max[1] - min[1] + 1 + 2 * GAP, lz = max[2] - min[2] + 1 + 2 * GAP;
+        double x1 = x0 + lx, y1 = y0 + ly, z1 = z0 + lz;
+        veil(0, new Quaternionf(), x0, y0, z1, lx, ly, ticks, batch);
+        veil(1, new Quaternionf().rotateY((float) Math.PI), x1, y0, z0, lx, ly, ticks, batch);
+        veil(2, new Quaternionf().rotateY((float) Math.PI / 2), x1, y0, z1, lz, ly, ticks, batch);
+        veil(3, new Quaternionf().rotateY((float) -Math.PI / 2), x0, y0, z0, lz, ly, ticks, batch);
+        veil(4, new Quaternionf().rotateX((float) -Math.PI / 2), x0, y1, z1, lx, lz, ticks, batch);
+        veil(5, new Quaternionf().rotateX((float) Math.PI / 2), x0, y0, z0, lx, lz, ticks, batch);
+        // des arêtes qui restent visibles de loin
+        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2), e = Math.clamp(0.030 + far * 0.0028, 0.045, 0.20), m = e / 2;
+        int n = VEILS;
+        for (int a = 0; a < 4; a++) {
+            double u = a & 1, v = a >> 1;
+            edge(n++, x0 - m, y0 + ly * u - m, z0 + lz * v - m, lx + e, e, e, ticks, batch);
+            edge(n++, x0 + lx * u - m, y0 - m, z0 + lz * v - m, e, ly + e, e, ticks, batch);
+            edge(n++, x0 + lx * u - m, y0 + ly * v - m, z0 - m, e, e, lz + e, ticks, batch);
+        }
+    }
+
+    /** Le travail est fait : le voile se retire vers ce coin, comme un rideau, et l'étiquette s'efface. */
+    void close(int[] corner, int argb, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
+        if (!shown) return;
+        said = Component.empty();
+        batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], List.of(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said))));
+        show(corner, corner, argb, ticks, eyes, batch);
+    }
+
+    private void spawn(int i, List<PacketWrapper<?>> batch) {
+        boolean text = i < VEILS || i == LABEL;
+        batch.add(new WrapperPlayServerSpawnEntity(ids[i], Optional.of(UUID.randomUUID()), text ? EntityTypes.TEXT_DISPLAY : EntityTypes.BLOCK_DISPLAY, new Vector3d(x, y, z), 0f, 0f, 0f, 0, Optional.empty()));
+        List<EntityData<?>> d = new ArrayList<>(List.of(new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, 15 << 4 | 15 << 20), new EntityData<>(Numeros.PORTEE, EntityDataTypes.FLOAT, 4f)));
+        if (i < VEILS) {
+            d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, Component.text(" ")));
+            d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, shade(i)));
+        } else if (i == LABEL) {
+            said = Component.empty();
+            d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said));
+            d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, 0));
+            d.add(new EntityData<>(Numeros.LARGEUR_LIGNE, EntityDataTypes.INT, 600));
+            // ombre, et lisible à travers les blocs
+            d.add(new EntityData<>(Numeros.STYLE_TEXTE, EntityDataTypes.BYTE, (byte) 3));
+            d.add(new EntityData<>(Numeros.FACE_AU_JOUEUR, EntityDataTypes.BYTE, (byte) 3));
+            d.add(new EntityData<>(Numeros.DUREE_DEPLACEMENT, EntityDataTypes.INT, 2));
+        } else {
+            d.add(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, GhostBlocks.state(Material.WHITE_CONCRETE.createBlockData())));
+        }
+        batch.add(new WrapperPlayServerEntityMetadata(ids[i], d));
+    }
+
+    private void veil(int i, Quaternionf r, double px, double py, double pz, double wide, double high, int ticks, List<PacketWrapper<?>> batch) {
+        org.joml.Vector3f p = r.transform(new org.joml.Vector3f((float) wide * SHIFT, 0, 0)).add((float) px, (float) py, (float) pz);
+        batch.add(new WrapperPlayServerEntityMetadata(ids[i], List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
+            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, new Vector3f(p.x, p.y, p.z)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) wide * WIDE, (float) high * HIGH, 1)),
+            new EntityData<>(Numeros.ROTATION_GAUCHE, EntityDataTypes.QUATERNION, new Quaternion4f(r.x, r.y, r.z, r.w)))));
+    }
+
+    private void edge(int i, double px, double py, double pz, double sx, double sy, double sz, int ticks, List<PacketWrapper<?>> batch) {
+        batch.add(new WrapperPlayServerEntityMetadata(ids[i], List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
+            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, new Vector3f((float) px, (float) py, (float) pz)),
+            new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) sx, (float) sy, (float) sz)))));
+    }
+
+    /** L'étiquette : à ce point, de la même taille à l'écran où qu'elle soit. */
+    void say(Component text, double px, double py, double pz, double distance, List<PacketWrapper<?>> batch) {
+        if (!shown) return;
+        List<EntityData<?>> d = new ArrayList<>();
+        if (!text.equals(said)) {
+            said = text;
+            d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, text));
+        }
+        float s = (float) Math.clamp(distance * 0.21, 0.7, 12);
+        d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(s, s, s)));
+        batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], d));
+        batch.add(new WrapperPlayServerEntityTeleport(ids[LABEL], new Vector3d(px, py, pz), 0, 0, false));
+    }
+
+    void hide(List<PacketWrapper<?>> batch) {
+        if (!shown) return;
+        shown = false;
+        lit = -1;
+        batch.add(new WrapperPlayServerDestroyEntities(ids.clone()));
+    }
+}

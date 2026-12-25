@@ -2,7 +2,7 @@
 #                 Messages de SHWorldEditJoueur                   #
 # ----------------------------------------------------------------#
 #
-# Un outil qui change des zones sans prix (bâton de pose) reprend d'ici ses refus : île, droits, blocs interdits.
+# Le BuildStick a ses textes en bas de ce fichier, et reprend ceux d'ici pour ses refus : île, droits, blocs interdits.
 #
 # Couleurs : codes & classiques.
 # Les messages de chat portent leur préfixe typé :
@@ -100,7 +100,7 @@ undo-nothing: "&7&l« &c&lSH &8&l» &7Plus aucun bloc de cette pose n'est &cen p
 undo-gone: "&7&l« &c&lSH &8&l» &7Ce /place ne peut &cplus être défait&7."
 # Action confirmée (bouton, clic sur un bloc, /cut confirm) depuis un autre monde que celui de la zone.
 other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
-# Bâton de pose : aucune action à défaire (délai passé, déjà défaite), puis blocs trop loin pour être changés.
+# BuildStick : aucune action à défaire (délai passé, déjà défaite), puis blocs trop loin pour être changés.
 undo-none: "&7&l« &c&lSH &8&l» &7Vous n'avez &crien à défaire&7."
 undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
 
@@ -281,3 +281,123 @@ info:
 info-pending-none: "aucune"
 info-pending-place: "/place"
 info-pending-cut: "/cut"
+
+# /shworldeditjoueur sticks. Placeholders : %cost% BuildSticks en main et leur coût par tick, puis une ligne par sorte :
+# %stick% son id, %name% son nom, %blocks% ses blocs.
+sticks: "&7&l« &e&lSH &8&l» &7BuildSticks en main : &e%cost% &7par tick."
+sticks-line: "&8• &e%stick% &7: %name%&7, %blocks% blocs"
+sticks-off: "&7&l« &c&lSH &8&l» &7Les BuildSticks ne marchent pas ici : le plugin &cPacketEvents &7est absent."
+
+# /shworldeditjoueur give. Placeholders : %stick% id demandé, %sticks% ceux qui existent, %player%, %amount%, %blocks%.
+usage-give: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]"
+stick-unknown: "&7&l« &c&lSH &8&l» &7BuildStick &c%stick% &7inconnu. Il y a : &c%sticks%&7."
+stick-given: "&7&l« &a&lSH &8&l» &a%player% &7reçoit &a%amount% × %stick% &7(%blocks% blocs)."
+
+# ----------------------------------------------------------------#
+#                 BuildStick (voir buildsticks.yml)               #
+# ----------------------------------------------------------------#
+# Deux BuildSticks réunis. Placeholders : %amount% combien, %left% blocs de celui qui reste.
+stick-merged: "&7&l« &a&lSH &8&l» &7Vos &a%amount% BuildSticks &7n'en font plus qu'un &8• &a%left% blocs"
+
+# Ce qui suit s'affiche au-dessus de la barre d'objets : 455 pixels au plus. %type% est toujours le nom d'un bloc.
+# Il vient d'être pris en main, ou de changer de mode. %block% : stick-aimed-block ou stick-chosen-block, %zone% : stick-zone-*.
+stick-bar-set: "&#8fe39a&lPoser &7%block% &8• %zone% &8• &fAccroupi &7: contre la face"
+stick-bar-remove: "&#ffb066&lEnlever &7le bloc visé &8• %zone% &8• &fClic gauche &7: poser"
+stick-aimed-block: "le bloc visé"
+stick-chosen-block: "&f%type%"
+stick-zone-hold: "&fMaintenir &7: une zone"
+# Pour un joueur Bedrock ou un jeu d'avant la 1.21.2, qui ne disent pas quand le bouton est relâché.
+stick-zone-tap: "&fAccroupi + clic &7: une zone"
+# Il dessine sa zone, ou tire une face. %end% : stick-end-*
+stick-bar-draw: "&fRegardez &7le coin d'en face, &fen l'air &7pour un mur &8• %end%"
+stick-bar-pull: "&fRegardez &7où amener cette face &8• %end%"
+stick-end-hold: "&fRelâchez &7pour garder"
+stick-end-tap: "&fCliquez &7pour garder"
+# Une zone attend. %pull% : stick-pull-*
+stick-bar-wait-set: "&fClic droit &7: poser &8• %pull% &8• &fClic gauche &7: effacer"
+stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
+stick-pull-hold: "&fMaintenir &7: tirer une face"
+stick-pull-tap: "&fAccroupi + clic &7: tirer une face"
+# C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer.
+stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
+stick-bar-done-remove: "&#ffb066%amount% blocs enlevés &8• &7encore &f%left% &7dans ce BuildStick"
+stick-bar-undone: "&7Défait : &a%amount% blocs &7sont comme avant"
+stick-bar-chosen: "&7Vous posez maintenant &d%type%"
+# Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
+stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
+stick-bar-more: "&#ffcf5cEncore %amount% blocs &8• &7cliquez pour continuer"
+stick-bar-full: "&#ffcf5cVotre inventaire est plein"
+# Il ne peut pas.
+stick-bar-no-block: "&7Vous n'avez aucun bloc du type &c%type%"
+stick-bar-no-block-zone: "&7Vous n'avez aucun bloc du type &c%type% &8• &7la zone vous attend"
+stick-bar-not-placeable: "&7Le BuildStick ne pose pas &c%type%"
+stick-bar-not-replaceable: "&7Le BuildStick ne remplace pas &c%type%"
+stick-bar-not-removable: "&7Le BuildStick n'enlève pas &c%type%"
+stick-bar-nothing-set: "&7C'est déjà fait ici &8• &fAccroupi &7: contre la face"
+stick-bar-nothing-remove: "&7Il n'y a &crien à enlever &7ici"
+stick-bar-undo-nothing: "&7Il n'y a &crien à défaire"
+stick-bar-undo-missing: "&7Vous n'avez plus &cles blocs à remettre"
+stick-bar-denied: "&7Vous ne pouvez rien changer &cici"
+stick-bar-unavailable: "&7Le BuildStick est &cindisponible &7pour le moment"
+
+# L'étiquette qui flotte au-dessus de la zone. Placeholders : %sizes% « 24 × 16 », %amount% blocs à changer, %over%
+# stick-label-over s'il y a déjà des blocs dans la zone, %next% l'une des quatre lignes d'après quand la zone attend.
+stick-label-set:
+  - "&#8fe39a&l%sizes%"
+  - "&f%amount% × %type%"
+  - "%over%"
+  - "%next%"
+stick-label-remove:
+  - "&#ffb066&l%sizes%"
+  - "&fEnlever %amount% blocs"
+  - "%next%"
+stick-label-over: "&#ffcf5cdont %amount% à la place d'un autre bloc"
+stick-label-click-set: "&7Clic droit : poser"
+stick-label-click-remove: "&7Clic droit : enlever"
+stick-label-missing: "&#ffcf5cIl vous en manque %amount%"
+stick-label-limit: "&#ffcf5c%amount% par clic"
+stick-label-worn: "&#ffcf5c%amount% avec ce BuildStick"
+
+# La fenêtre (accroupi + clic gauche). %choice% : stick-menu-on ou stick-menu-choose.
+stick-menu-title: "&8&lBuildStick &8| Choisir"
+stick-menu-set-name: "&aPoser"
+stick-menu-set-lore:
+  - ""
+  - "&8&l« &7Met votre bloc &apartout dans la zone&7."
+  - "&7Les blocs remplacés vous reviennent &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-remove-name: "&6Enlever"
+stick-menu-remove-lore:
+  - ""
+  - "&8&l« &7Reprend les blocs &6dans votre inventaire &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-on: "&a&lACTIVÉ"
+stick-menu-choose: "&7&o(( &e&oCliquez pour choisir &7&o))"
+# Aucun bloc choisi, puis un bloc choisi (%type%).
+stick-menu-aimed-name: "&dLe bloc que vous visez"
+stick-menu-aimed-lore:
+  - ""
+  - "&8&l« &7Il pose &dle même bloc que celui visé&7."
+  - "&7Cliquez un bloc de &dvotre inventaire"
+  - "&7pour en poser un autre &8&l»"
+stick-menu-chosen-name: "&d%type%"
+stick-menu-chosen-lore:
+  - ""
+  - "&8&l« &7C'est le bloc que vous posez."
+  - "&7Cliquez-en un autre dans &dvotre inventaire"
+  - "&7pour changer &8&l»"
+  - ""
+  - "&7&o(( &c&oCliquez pour poser de nouveau le bloc visé &7&o))"
+stick-menu-undo-name: "&cDéfaire"
+stick-menu-undo-lore:
+  - ""
+  - "&8&l« &7Remet les blocs comme avant la &cdernière fois&7."
+  - "&7Le BuildStick retrouve sa durabilité &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-undo-yes: "&7&o(( &c&oCliquez pour défaire &7&o))"
+stick-menu-undo-no: "&8&o(( Rien à défaire. ))"
+# Un objet cliqué qui ne se pose pas.
+stick-menu-refused: "&7&l« &c&lSH &8&l» &7Cet objet &cne se pose pas &7avec un BuildStick."

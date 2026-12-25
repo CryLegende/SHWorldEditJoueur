@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.config;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSettings;
 import org.Cry_Legende.socle.Couleurs;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -23,7 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
- * Gère le chargement, l'analyse et l'accès aux valeurs de config.yml et aux textes de messages.yml.
+ * Gère le chargement, l'analyse et l'accès aux valeurs de config.yml et de buildsticks.yml, et aux textes de messages.yml.
  * Centralise la configuration pour faciliter la maintenance et l'accès aux données.
  */
 public class ConfigManager {
@@ -64,6 +65,9 @@ public class ConfigManager {
     // Groups
     private volatile Map<String, Group> groups = new HashMap<>();
 
+    // BuildSticks
+    private volatile StickSettings sticks;
+
     public ConfigManager(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
     }
@@ -76,6 +80,7 @@ public class ConfigManager {
         loadSettings(config);
         loadMessages();
         loadGroups(config);
+        sticks = StickSettings.read(read("buildsticks.yml", "sticks"), plugin.getLogger());
     }
 
     /**
@@ -397,6 +402,11 @@ public class ConfigManager {
     }
 
     // --- GETTERS ---
+
+    /** Les réglages des BuildSticks. */
+    public StickSettings getSticks() {
+        return sticks;
+    }
 
     /** Joue au joueur le son de fin de /place. */
     public void playBuildSound(Player player) {

@@ -1,0 +1,78 @@
+# ----------------------------------------------------------------#
+#          BuildSticks : poser et enlever des blocs d'un geste      #
+# ----------------------------------------------------------------#
+#
+# Un BuildStick change des blocs sur l'île du joueur, sans prix : chaque bloc changé l'use d'un point. Les blocs viennent de
+# l'inventaire du joueur (autres pages comprises) ou y retournent.
+#
+# Ce que fait un joueur :
+#   Clic droit                  Met son bloc à la place du bloc visé, jusqu'à « reach » blocs de distance. Contre la face visée s'il
+#                               est accroupi, ou si le bloc visé est déjà le bon.
+#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Il lève les yeux : un mur se dresse. Accroupi :
+#                               la zone est contre la face. La zone attend ensuite un clic, même s'il n'a pas encore les blocs.
+#   Clic droit sur la zone      La remplit (ou la vide). S'il manque des blocs, elle attend la suite.
+#   Maintenu sur la zone        Tire la face qu'il regarde : hauteur, longueur, épaisseur.
+#   Clic gauche                 Passe de « poser » à « enlever » ; sur la zone, l'efface.
+#   Accroupi + clic gauche      Ouvre la fenêtre : poser ou enlever, choisir le bloc, défaire la dernière fois.
+#   Clic molette sur un bloc    C'est ce bloc-là qu'il posera.
+#
+# Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.
+#
+# Une zone n'est jamais perdue : elle attend le joueur s'il change d'objet, de monde ou se déconnecte, et il la revoit dès qu'il
+# revient près d'elle avec un BuildStick en main. Elle est oubliée au redémarrage du serveur.
+#
+# Mêmes règles que /place et /cut (config.yml) : île et privilège SHWORLDEDIT_USE, max-blocks de chaque groupe par clic, blocs
+# interdits, objets rendus, undo-time. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
+#
+# Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
+#
+# Avec le plugin SH3DItems, il se voit en 3D dans la main (« model »). Sans lui, il garde l'image de son outil.
+#
+# Commandes :
+#   /shworldeditjoueur sticks                                     Les BuildSticks de ce fichier.
+#   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs.
+#   /shworldeditjoueur reload                                     Relit ce fichier. Les BuildSticks déjà donnés suivent : nom,
+#                                                                 description et image changent, leurs blocs restent.
+#
+# Permission : shworldeditjoueur.buildstick, se servir d'un BuildStick (tous les joueurs par défaut).
+
+# La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
+#   blocks       Blocs que change un BuildStick neuf.
+#   image        L'outil que l'on voit dans la barre.
+#   model        Son modèle dans SH3DItems (vide : aucun).
+#   name, description   %left% : les blocs qui lui restent, %most% : au plus haut, %block% : le bloc choisi.
+sticks:
+  buildstick:
+    blocks: 50000
+    image: GOLDEN_SHOVEL
+    model: enderman
+    name: "&dBuildStick"
+    description:
+      - "&7"
+      - "&7• &fDurabilité: &d%left%&7/&d%most% blocs"
+      - "&7• &fBloc choisi: &d%block%"
+      - "&r"
+      - "&8&m------------------------------"
+      - "&7• &fClic droit &7: poser ce bloc"
+      - "&7• &fMaintenir &7: dessiner une zone"
+      - "&7• &fClic gauche &7: poser ou enlever"
+      - "&7• &fAccroupi + clic gauche &7: choisir, défaire"
+      - "&8&m------------------------------"
+
+zone:
+  # Jusqu'où porte un BuildStick, en blocs (60 au plus) : le bloc visé, et la zone qu'on dessine. Un coffre ou une porte ne
+  # s'ouvrent pas de plus loin que d'habitude.
+  reach: 30
+  # Son plus long côté, en blocs. Une zone a 16 384 cases au plus.
+  max-side: 128
+  # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs.
+  visible-distance: 48
+  # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
+  keep-minutes: 120
+
+# Les icônes de la fenêtre. aimed : quand aucun bloc n'est choisi.
+icons:
+  set: BRICKS
+  remove: IRON_PICKAXE
+  aimed: ENDER_EYE
+  undo: CLOCK

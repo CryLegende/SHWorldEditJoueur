@@ -18,6 +18,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager;
 import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
 import org.Cry_Legende.socle.Socle;
+import org.Cry_Legende.socle.VoileObjets;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -34,6 +35,8 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     private ActionManager actionManager;
     private WorldEditManager worldEditManager;
     private LogManager logManager;
+    // Grise dans l'inventaire ce que la fenêtre ouverte ne prend pas
+    private VoileObjets veil;
 
     // Hooks
     private VaultHook vaultHook;
@@ -70,6 +73,7 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         this.actionManager = new ActionManager(this);
         this.worldEditManager = new WorldEditManager(this);
         this.logManager = new LogManager(this);
+        this.veil = new VoileObjets(this);
 
         // 4. Commandes
         setupCommands();
@@ -92,6 +96,9 @@ public final class SHWorldEditJoueur extends JavaPlugin {
                 actionManager.cancelAction(player, false);
                 player.closeInventory();
             }
+        }
+        if (veil != null) {
+            veil.arreter();
         }
         if (worldEditManager != null) {
             worldEditManager.shutdown();
@@ -186,5 +193,9 @@ public final class SHWorldEditJoueur extends JavaPlugin {
 
     public LogManager getLogManager() {
         return logManager;
+    }
+
+    public VoileObjets getVeil() {
+        return veil;
     }
 }

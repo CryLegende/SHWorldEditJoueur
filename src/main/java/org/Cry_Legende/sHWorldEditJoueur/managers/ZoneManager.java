@@ -23,7 +23,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
@@ -263,8 +262,9 @@ public final class ZoneManager implements ZoneEditor {
 
     /** Les joueurs qui se tiennent entre ces deux coins : on ne les emmure pas. Fil principal. */
     private static List<BoundingBox> bodies(World world, int[] a, int[] b) {
-        return world.getNearbyEntities(new BoundingBox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1,
-            Math.max(a[2], b[2]) + 1), x -> x instanceof Player p && p.getGameMode() != GameMode.SPECTATOR).stream().map(Entity::getBoundingBox).toList();
+        BoundingBox zone = new BoundingBox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1,
+            Math.max(a[2], b[2]) + 1);
+        return world.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR).map(Player::getBoundingBox).filter(zone::overlaps).toList();
     }
 
     private static boolean occupied(List<BoundingBox> bodies, int x, int y, int z) {

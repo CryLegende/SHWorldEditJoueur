@@ -3,10 +3,12 @@ package org.Cry_Legende.sHWorldEditJoueur.hooks;
 import org.Cry_Legende.sHInventoryPages.api.ISHInventoryPagesAPI;
 import org.Cry_Legende.socle.Dons;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -32,6 +34,26 @@ public final class PagesHook {
     /** Exemplaires de cet objet que le joueur peut encore recevoir, autres pages comprises. */
     public int freeSpace(Player player, ItemStack item) {
         return present() ? Link.freeSpace(player, item) : wornSpace(player, item);
+    }
+
+    /** Cases vides du joueur, autres pages comprises. */
+    public int emptySlots(Player player) {
+        // Un objet qui ne s'empile pas prend une case à lui seul
+        return freeSpace(player, new ItemStack(Material.WOODEN_SWORD));
+    }
+
+    /** Exemplaires de cet objet qui tiennent encore dans ses piles entamées de l'inventaire porté. */
+    public static int partialSpace(Player player, ItemStack item) {
+        int stack = item.getMaxStackSize();
+        return Arrays.stream(wornPiles(player, item)).map(amount -> Math.max(0, stack - amount)).sum();
+    }
+
+    /** Piles de cet objet dans l'inventaire porté, dans l'ordre de ses cases. */
+    public static int[] wornPiles(Player player, ItemStack item) {
+        return Arrays.stream(player.getInventory().getStorageContents())
+            .filter(slot -> slot != null && slot.isSimilar(item))
+            .mapToInt(ItemStack::getAmount)
+            .toArray();
     }
 
     /**

@@ -9,6 +9,7 @@ import com.sk89q.worldedit.regions.Region;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 public class SuperiorSkyblockHook {
@@ -36,6 +37,11 @@ public class SuperiorSkyblockHook {
         return SuperiorSkyblockAPI.getIslandAt(location);
     }
 
+    /** Ce monde est-il un de ceux des îles ? */
+    public boolean isIslandsWorld(World world) {
+        return SuperiorSkyblockAPI.getGrid().isIslandsWorld(world);
+    }
+
     public boolean isSelectionOnIsland(Region selection, Island island) {
         if (island == null || selection == null || selection.getWorld() == null) {
             return false;
@@ -43,7 +49,7 @@ public class SuperiorSkyblockHook {
 
         org.bukkit.World bukkitWorld = Bukkit.getWorld(selection.getWorld().getName());
 
-        if (bukkitWorld == null || !SuperiorSkyblockAPI.getGrid().isIslandsWorld(bukkitWorld)) {
+        if (bukkitWorld == null || !isIslandsWorld(bukkitWorld)) {
             return false;
         }
 

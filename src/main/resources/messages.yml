@@ -2,6 +2,8 @@
 #                 Messages de SHWorldEditJoueur                   #
 # ----------------------------------------------------------------#
 #
+# Un outil qui change des zones sans prix (bâton de pose) reprend d'ici ses refus : île, droits, blocs interdits.
+#
 # Couleurs : codes & classiques.
 # Les messages de chat portent leur préfixe typé :
 #   &7&l« &<couleur>&lSH &8&l» &7texte en gris et &<couleur>mots clés
@@ -98,6 +100,9 @@ undo-nothing: "&7&l« &c&lSH &8&l» &7Plus aucun bloc de cette pose n'est &cen p
 undo-gone: "&7&l« &c&lSH &8&l» &7Ce /place ne peut &cplus être défait&7."
 # Action confirmée (bouton, clic sur un bloc, /cut confirm) depuis un autre monde que celui de la zone.
 other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
+# Bâton de pose : aucune action à défaire (délai passé, déjà défaite), puis blocs trop loin pour être changés.
+undo-none: "&7&l« &c&lSH &8&l» &7Vous n'avez &crien à défaire&7."
+undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
 
 # Le joueur n'a pas assez d'argent. Placeholders : %missing% somme manquante.
 no-money: "&7&l« &c&lSH &8&l» &7Vous n'avez pas assez d'argent pour faire cela. Il vous manque &c%missing% SHCoins&7."

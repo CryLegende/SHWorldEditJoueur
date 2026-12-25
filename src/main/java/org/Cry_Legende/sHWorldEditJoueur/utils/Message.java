@@ -2,6 +2,7 @@ package org.Cry_Legende.sHWorldEditJoueur.utils;
 
 import org.Cry_Legende.socle.Couleurs;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -73,6 +74,11 @@ public final class Message {
         for (Component line : lines()) {
             target.sendMessage(line);
         }
+    }
+
+    /** Le message en un seul texte, pour un autre plugin qui l'écrira lui-même. Vide si messages.yml l'a vidé. */
+    public Component text() {
+        return Component.join(JoinConfiguration.newlines(), lines());
     }
 
     /** Lignes d'un nom ou d'une description d'icône, sans l'italique que le jeu leur met. */

@@ -18,13 +18,15 @@ import java.util.Map;
  */
 public final class SectionReader {
 
-    /** État renvoyé hors des hauteurs du monde (état réservé de FAWE : aucune table ne l'accepte). */
+    /** État renvoyé hors des hauteurs du monde ou d'un chunk non lu (état réservé de FAWE : aucune table ne l'accepte). */
     public static final char OUTSIDE = 0;
 
     /** Chunks gardés en mémoire : un parcours de cuboïde n'en touche qu'un à la fois, les autres formes un peu plus. */
     private static final int MAX_CACHED_CHUNKS = 64;
 
     private final World world;
+    /** Monde dont seuls les chunks déjà chargés sont lus, null pour lire (et charger) tous les chunks. */
+    private final org.bukkit.World loadedOnly;
     private final int minY;
     private final int maxY;
     private final int minSection;
@@ -39,7 +41,20 @@ public final class SectionReader {
     private ChunkData last;
 
     public SectionReader(World world) {
+        this(world, null);
+    }
+
+    /**
+     * Lecture qui ne charge rien : un bloc d'un chunk absent est lu {@link #OUTSIDE}. Pour le thread principal, où un
+     * chargement figerait le serveur.
+     */
+    public static SectionReader ofLoaded(World world, org.bukkit.World bukkitWorld) {
+        return new SectionReader(world, bukkitWorld);
+    }
+
+    private SectionReader(World world, org.bukkit.World loadedOnly) {
         this.world = world;
+        this.loadedOnly = loadedOnly;
         this.minY = world.getMinY();
         this.maxY = world.getMaxY();
         this.minSection = minY >> 4;
@@ -47,7 +62,7 @@ public final class SectionReader {
     }
 
     /**
-     * Numéro d'état FAWE du bloc à cette position, {@link #OUTSIDE} hors des hauteurs du monde.
+     * Numéro d'état FAWE du bloc à cette position, {@link #OUTSIDE} hors des hauteurs du monde ou d'un chunk non lu.
      */
     public char state(int x, int y, int z) {
         if (y < minY || y > maxY) {
@@ -60,11 +75,15 @@ public final class SectionReader {
         if (key != lastKey) {
             chunk = chunks.get(key);
             if (chunk == null) {
-                chunk = new ChunkData(world.get(chunkX, chunkZ), sectionCount);
+                boolean readable = loadedOnly == null || loadedOnly.isChunkLoaded(chunkX, chunkZ);
+                chunk = new ChunkData(readable ? world.get(chunkX, chunkZ) : null, sectionCount);
                 chunks.put(key, chunk);
             }
             last = chunk;
             lastKey = key;
+        }
+        if (chunk.blocks == null) {
+            return OUTSIDE;
         }
         int layer = y >> 4;
         int index = layer - minSection;
@@ -77,6 +96,7 @@ public final class SectionReader {
     }
 
     private static final class ChunkData {
+        /** Null : chunk non lu ({@link SectionReader#ofLoaded}). */
         final IChunkGet blocks;
         final char[][] sections;
 

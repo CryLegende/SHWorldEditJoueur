@@ -4,6 +4,7 @@ import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.utils.ActionLog;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 
 /**
  * Écrit les actions du plugin dans le fichier « actions » de SHLogs.
@@ -94,6 +95,57 @@ public class LogManager {
             type.toString().toLowerCase(),
             plugin.getVaultHook().format(refund)
         ));
+    }
+
+    /**
+     * Enregistre une action de l'API (bâton de pose), sans prix.
+     *
+     * @param player Le joueur qui a effectué l'action.
+     * @param done   L'action et ses blocs.
+     * @param items  La liste formatée des items récupérés, vide pour une pose.
+     */
+    public void logZone(Player player, ZoneManager.Done done, String items) {
+        int amount = done.cells().size;
+        log(switch (done.action()) {
+            case PLACE -> String.format("%s a placé %d bloc(s) de %s au bâton, avec %d objet(s).",
+                player.getName(), amount, name(done.template()), amount * done.perBlock());
+            case REPLACE -> String.format("%s a remplacé %d bloc(s) de %s par %s au bâton, avec %d objet(s). Items récupérés: [%s]",
+                player.getName(), amount, name(done.replaced()), name(done.template()), amount * done.perBlock(), items);
+            case REMOVE -> String.format("%s a coupé %d bloc(s) au bâton. Items récupérés: [%s]",
+                player.getName(), amount, items);
+        });
+    }
+
+    /**
+     * Enregistre une action de l'API (bâton de pose) défaite.
+     *
+     * @param player Le joueur qui a effectué l'action.
+     * @param done   L'action et ses blocs.
+     * @param amount La quantité de blocs revenus comme avant.
+     * @param taken  La liste formatée des items repris au joueur.
+     * @param given  La liste formatée des items qui lui sont rendus.
+     */
+    public void logZoneUndo(Player player, ZoneManager.Done done, int amount, String taken, String given) {
+        log(String.format("%s a défait %s au bâton : %d bloc(s) sur %d. Items repris: [%s], rendus: [%s]",
+            player.getName(),
+            switch (done.action()) {
+                case PLACE -> "sa pose de " + name(done.template());
+                case REPLACE -> "son remplacement de " + name(done.replaced()) + " par " + name(done.template());
+                case REMOVE -> "sa coupe";
+            },
+            amount,
+            done.cells().size,
+            taken,
+            given
+        ));
+    }
+
+    private static String name(ItemStack item) {
+        return name(item.getType());
+    }
+
+    private static String name(Material type) {
+        return type.toString().toLowerCase();
     }
 
     private void log(String message) {

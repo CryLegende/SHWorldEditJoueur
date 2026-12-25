@@ -16,6 +16,8 @@
 
 Permet aux joueurs de placer ou couper des blocs en survie avec un coût et des limites.
 
+Un autre plugin peut faire la même chose sans prix, avec un outil qui s'use : voir [Changer une zone sans prix](#changer-une-zone-sans-prix).
+
 Utilisé sur : **Opale**.
 
 ## Fonctionnement
@@ -40,9 +42,41 @@ Utilisé sur : **Opale**.
 
 ## API
 
-`org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent` : appelé sur le thread principal quand le plugin vient de retirer des blocs pour un joueur (`/cut`, blocs enlevés par un remplacement, `[Défaire]`), juste avant de rendre les objets. Il donne le joueur, le monde et chaque bloc coupé (position, matériau). Un plugin qui garde des données sur un bloc ailleurs que dans le bloc (par exemple dans le chunk) peut remplacer les objets rendus pour ce bloc avec `setDrops(index, objets)`. Les blocs sont déjà retirés et payés : l'événement ne s'annule pas. Sans écouteur, il n'est pas construit.
+### Changer une zone sans prix
 
-`org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent` : son pendant pour les blocs posés par `/place` et par un remplacement, seulement si `settings.annoncer-blocs-poses: true` (éteint par défaut). Appelé une fois par action, sur le thread principal, dans le tick de la pose. Il donne le joueur, le monde et chaque bloc vraiment en place (position, matériau), au plus `max-blocks` du groupe. Un plugin qui distingue les blocs posés des blocs naturels (métiers, quêtes) les note ici et les oublie avec `PlayerCutBlocksEvent`, `[Défaire]` compris. Il ne s'annule pas et, sans écouteur, n'est pas construit.
+`org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor`, dans le ServicesManager de Bukkit tant que le plugin est en marche : poser, remplacer ou enlever des blocs au nom d'un joueur, sans argent. C'est fait pour un outil qui s'use à la place, comme un bâton de pose. Rien n'est écrit au joueur : l'appelant parle, avec les textes de refus de `messages.yml` s'il le veut.
+
+```java
+ZoneEditor editor = Bukkit.getServicesManager().load(ZoneEditor.class);
+if (editor.refusal(player, world) == null) {
+    long[] cells = editor.cells(player, Action.PLACE, world, x0, y0, z0, x1, y1, z1, null, 16384);
+    Result result = editor.apply(player, Action.PLACE, world, cells, block, null);   // result.changed() blocs posés
+}
+editor.undo(player);
+```
+
+| Appel | Ce qu'il fait |
+|---|---|
+| `refusal`, `limit`, `placeable`, `removable`, `itemsPerBlock`, `owned` | Les règles : île et privilège, limite du groupe, blocs autorisés, objets qu'il faut et objets du joueur. |
+| `cells` | Les cases d'une zone que l'action changerait, dans l'île seulement, sans charger de chunk. |
+| `apply` | Pose (`PLACE`), remplace (`REPLACE`) ou enlève (`REMOVE`) ces cases tout de suite, en un tick, au plus la limite du groupe, et dit pourquoi elle s'est arrêtée. |
+| `canUndo`, `undo` | Défait la dernière action du joueur faite par `apply`, une fois, dans le délai de `undo-time`. Le `[Défaire]` de `/place` reste à part. |
+
+- Mêmes règles que `/place` et `/cut` : île et privilège, `max-blocks` du groupe, `banned-blocks`, `protected-metadata`, blocs qui gardent quelque chose, `replace-give`, autres pages d'inventaire, compte de l'île, annonces aux autres plugins, journal staff (« au bâton »). La permission `shworldeditjoueur.use` ne concerne que les commandes.
+- Tout est relu dans `apply` : des cases données deux fois, périmées, hors de l'île ou d'un chunk absent ne coûtent et ne rendent rien. `REMOVE` et `REPLACE` s'arrêtent quand les objets rendus ne tiendraient plus chez le joueur, `/cut` les pose à ses pieds.
+- Un bloc posé garde de l'état demandé ce qu'un joueur choisit (sens, moitié, raccords, nombre) et coûte ce que `/cut` rendrait pour lui : deux dalles pour une dalle double, quatre bougies pour quatre. Le reste est celui d'un bloc neuf, sans eau : une verrue du Nether mûre ou une ruche pleine se posent jeunes et vides. Des feuilles posées ne tombent pas.
+- `REPLACE` garde le sens de chaque bloc remplacé : un toit d'escaliers garde ses pentes, des bûches leur axe, des dalles leur moitié.
+- `undo` après `REMOVE` repose les blocs comme ils étaient, en reprenant les objets rendus, autant que le joueur en a encore. Un bloc dont un autre plugin avait remplacé les objets (`PlayerCutBlocksEvent.setDrops`) ne se repose pas. Une case changée entre-temps est laissée.
+- Les blocs changent un par un, pas par chunks entiers comme avec FAWE : les joueurs proches ne reçoivent que ces blocs. Prism les note comme une édition WorldEdit au nom du joueur ; l'historique de FAWE ne les garde pas.
+- `cells`, `apply` et `undo` s'appellent depuis une tâche du planificateur, sur le thread principal. Ailleurs, elles lèvent une exception sans rien toucher.
+
+Mesuré dans un tick : `cells` 2 ms pour 128 × 128 cases et 0,7 ms pour 25 × 25 × 10 ; `apply` 0,1 ms pour 9 blocs et 11 ms pour 5 000.
+
+### Événements
+
+`org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent` : appelé sur le thread principal quand le plugin vient de retirer des blocs pour un joueur (`/cut`, blocs enlevés par un remplacement, `[Défaire]`, et de même par `ZoneEditor`), juste avant de rendre les objets. Il donne le joueur, le monde et chaque bloc coupé (position, matériau). Un plugin qui garde des données sur un bloc ailleurs que dans le bloc (par exemple dans le chunk) peut remplacer les objets rendus pour ce bloc avec `setDrops(index, objets)`. Les blocs sont déjà retirés et payés : l'événement ne s'annule pas. Sans écouteur, il n'est pas construit.
+
+`org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent` : son pendant pour les blocs posés par `/place`, par un remplacement ou par `ZoneEditor` (blocs remis par son `undo` compris), seulement si `settings.annoncer-blocs-poses: true` (éteint par défaut). Appelé une fois par action, sur le thread principal, dans le tick de la pose. Il donne le joueur, le monde et chaque bloc vraiment en place (position, matériau), au plus `max-blocks` du groupe. Un plugin qui distingue les blocs posés des blocs naturels (métiers, quêtes) les note ici et les oublie avec `PlayerCutBlocksEvent`, `[Défaire]` compris. Il ne s'annule pas et, sans écouteur, n'est pas construit.
 
 ## Dépendances
 
@@ -86,7 +120,7 @@ plugins/SHWorldEditJoueur/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-Les poses, coupes, remplacements et poses défaites sont écrits dans le fichier `actions` du dossier `SHWorldEditJoueur` de SHLogs (`plugins/SHLogs/`). Sans SHLogs, les lignes passent dans la console.
+Les poses, coupes, remplacements et poses défaites sont écrits dans le fichier `actions` du dossier `SHWorldEditJoueur` de SHLogs (`plugins/SHLogs/`), ceux du bâton de pose avec « au bâton » et sans prix. Sans SHLogs, les lignes passent dans la console.
 
 ## Compilation
 

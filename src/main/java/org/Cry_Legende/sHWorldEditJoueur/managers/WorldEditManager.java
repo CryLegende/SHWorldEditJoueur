@@ -74,11 +74,13 @@ import java.util.stream.Collectors;
  * retenu est relu, l'argent et les objets sont pris, les blocs sont posés ou retirés par FAWE (appliqué immédiatement
  * sur le thread principal), puis relus. Le joueur paie et reçoit exactement ce qui a changé dans le monde : un bloc
  * cassé, posé ou modifié entre le parcours et la confirmation est simplement laissé de côté, jamais compté deux fois.
+ *
+ * <p>{@link ZoneManager} fait les mêmes actions sans prix pour l'API, avec les méthodes du bas de cette classe.
  */
 public class WorldEditManager {
 
     private final SHWorldEditJoueur plugin;
-    private final BlockStates states;
+    final BlockStates states;
     private final char airState;
 
     /** Parcours des sélections. Deux threads : un joueur ne bloque pas les autres. */
@@ -89,10 +91,12 @@ public class WorldEditManager {
     private final Set<UUID> busyIslands = ConcurrentHashMap.newKeySet();
 
     /** Autres pages d'inventaire du joueur. */
-    private final PagesHook pages = new PagesHook();
+    final PagesHook pages = new PagesHook();
 
     /** Le dernier /place de chaque joueur, tant que son bouton [Défaire] marche. */
     private final UndoLedger<Placement> undoable = new UndoLedger<>();
+    /** La dernière action de chaque joueur faite par l'API, tant qu'elle peut se défaire. */
+    final UndoLedger<ZoneManager.Done> undoableZones = new UndoLedger<>();
 
     /**
      * Ce qu'il faut pour défaire une pose.
@@ -443,6 +447,7 @@ public class WorldEditManager {
         if (blockKey != null) {
             job.island.handleBlockPlace(blockKey, placed.size);
         }
+        disown(job.bukkitWorld, placed);
         markChunksDirty(job.island, job.bukkitWorld, placed);
         if (plugin.getConfigManager().isAnnouncePlaced() && PlayerPlaceBlocksEvent.hasListeners()) {
             Bukkit.getPluginManager().callEvent(new PlayerPlaceBlocksEvent(job.player, job.bukkitWorld, placed.placed(template.getType())));
@@ -479,7 +484,7 @@ public class WorldEditManager {
      * Le calcul du niveau (/is level) ne lit que les chunks que SuperiorSkyblock2 sait occupés : un /place dans un
      * chunk encore vide doit l'y ajouter, sinon le prochain calcul ignore ces blocs.
      */
-    private static void markChunksDirty(Island island, org.bukkit.World world, Positions placed) {
+    static void markChunksDirty(Island island, org.bukkit.World world, Positions placed) {
         Set<Long> chunks = new LinkedHashSet<>();
         for (int i = 0; i < placed.size; i++) {
             chunks.add(((long) (placed.x[i] >> 4) << 32) | ((placed.z[i] >> 4) & 0xFFFFFFFFL));
@@ -526,19 +531,36 @@ public class WorldEditManager {
         return undoable.find(player.getUniqueId(), 0) != null;
     }
 
-    /** Le joueur est parti : son dernier /place ne se défait plus. */
+    /** Le joueur est parti : son dernier /place et sa dernière action de l'API ne se défont plus. */
     public void forgetUndo(Player player) {
         undoable.forget(player.getUniqueId(), 0);
+        undoableZones.forget(player.getUniqueId(), 0);
     }
 
-    /** Vrai si au moins une pose peut être défaite : sinon les événements de blocs n'ont rien à signaler. */
+    /** Vrai si au moins une action peut être défaite : sinon les événements de blocs n'ont rien à signaler. */
     public boolean hasUndoable() {
-        return !undoable.isEmpty();
+        return !undoable.isEmpty() || !undoableZones.isEmpty();
     }
 
-    /** Un bloc vient d'être cassé, posé ou déplacé : il ne fera plus partie d'une pose à défaire. Tout thread. */
+    /** Un bloc vient d'être cassé, posé ou déplacé : il ne fera plus partie d'une action à défaire. Tout thread. */
     public void blockChanged(Block block) {
-        undoable.touch(block.getWorld().getUID(), Positions.pack(block.getX(), block.getY(), block.getZ()));
+        disown(block.getWorld().getUID(), Positions.pack(block.getX(), block.getY(), block.getZ()));
+    }
+
+    /** Ces blocs viennent d'être changés par le plugin : ils ne font plus partie d'une action à défaire. */
+    void disown(org.bukkit.World world, Positions changed) {
+        if (!hasUndoable()) {
+            return;
+        }
+        UUID worldId = world.getUID();
+        for (int i = 0; i < changed.size; i++) {
+            disown(worldId, changed.key(i));
+        }
+    }
+
+    private void disown(UUID world, long position) {
+        undoable.touch(world, position);
+        undoableZones.touch(world, position);
     }
 
     /**
@@ -926,10 +948,7 @@ public class WorldEditManager {
                 returnedStack = Math.min(returnedStack, drop.getMaxStackSize());
             }
         }
-        int[] worn = Arrays.stream(player.getInventory().getStorageContents())
-            .filter(item -> item != null && item.isSimilar(template))
-            .mapToInt(ItemStack::getAmount)
-            .toArray();
+        int[] worn = PagesHook.wornPiles(player, template);
         // Rien n'est rendu (verre, glace...) : la place ne manque jamais
         boolean nothing = room == Long.MAX_VALUE;
         return ReplacePlan.of(returned, countItems(player, template), worn, template.getMaxStackSize(),
@@ -1039,7 +1058,7 @@ public class WorldEditManager {
     }
 
     /** Bloc que /cut a le droit de prendre : ni air, ni incassable en survie, ni interdit par banned-blocks.cut. */
-    private boolean isCuttable(char state, Set<Material> banned) {
+    boolean isCuttable(char state, Set<Material> banned) {
         // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
         return !states.neverCut[state] && !banned.contains(states.material[state])
             && (states.item[state] == null || !banned.contains(states.item[state]));
@@ -1146,6 +1165,14 @@ public class WorldEditManager {
      * @return les objets à rendre au joueur, sans les donner
      */
     private Map<ItemStack, Integer> takeDown(Job job, Positions removed) {
+        return takeDown(job, removed, new BitSet());
+    }
+
+    /**
+     * @param replaced reçoit le numéro des blocs dont un autre plugin a remplacé les objets
+     * @see #takeDown(Job, Positions)
+     */
+    Map<ItemStack, Integer> takeDown(Job job, Positions removed, BitSet replaced) {
         // Un plugin qui garde des données sur un bloc coupé peut remplacer les objets rendus pour lui
         PlayerCutBlocksEvent cutEvent = PlayerCutBlocksEvent.hasListeners() ? cutEvent(job, removed) : null;
         Map<ItemStack, Integer> drops = new LinkedHashMap<>();
@@ -1153,21 +1180,19 @@ public class WorldEditManager {
         // Objets rendus et blocs retirés du compte de l'île, par matériau
         Map<Material, Integer> items = new EnumMap<>(Material.class);
         Map<Material, Integer> islandBlocks = new EnumMap<>(Material.class);
-        boolean undo = hasUndoable();
         for (int i = 0; i < removed.size; i++) {
             char state = removed.state[i];
             Material material = states.material[state];
-            List<ItemStack> replaced = cutEvent == null ? null : cutEvent.getDrops(i);
-            if (replaced == null) {
+            List<ItemStack> others = cutEvent == null ? null : cutEvent.getDrops(i);
+            if (others == null) {
                 items.merge(material, (int) states.cutItems[state], Integer::sum);
             } else {
-                addItems(drops, replaced);
+                addItems(drops, others);
+                replaced.set(i);
             }
             islandBlocks.merge(material, (int) states.islandAmount[state], Integer::sum);
-            if (undo) {
-                undoable.touch(job.bukkitWorld.getUID(), removed.key(i));
-            }
         }
+        disown(job.bukkitWorld, removed);
         for (Map.Entry<Material, Integer> entry : islandBlocks.entrySet()) {
             Key blockKey = SuperiorSkyblockAPI.getKeys().getKey(entry.getKey(), (short) 0);
             if (blockKey == null) continue;
@@ -1187,14 +1212,14 @@ public class WorldEditManager {
     }
 
     /** Ajoute des piles à un compte d'objets. */
-    private static void addItems(Map<ItemStack, Integer> items, List<ItemStack> stacks) {
+    static void addItems(Map<ItemStack, Integer> items, List<ItemStack> stacks) {
         for (ItemStack stack : stacks) {
             items.merge(stack.asOne(), stack.getAmount(), Integer::sum);
         }
     }
 
     /** Objets rendus, pour le journal : « 320 COBBLESTONE, 2 DIRT ». */
-    private static String describe(Map<ItemStack, Integer> drops) {
+    static String describe(Map<ItemStack, Integer> drops) {
         Map<Material, Integer> logged = new EnumMap<>(Material.class);
         drops.forEach((item, amount) -> logged.merge(item.getType(), amount, Integer::sum));
         return logged.entrySet().stream()
@@ -1203,7 +1228,7 @@ public class WorldEditManager {
     }
 
     /** Thread principal : annonce les blocs retirés ({@link PlayerCutBlocksEvent}). */
-    private PlayerCutBlocksEvent cutEvent(Job job, Positions cut) {
+    PlayerCutBlocksEvent cutEvent(Job job, Positions cut) {
         List<PlayerCutBlocksEvent.CutBlock> blocks = new ArrayList<>(cut.size);
         for (int i = 0; i < cut.size; i++) {
             blocks.add(new PlayerCutBlocksEvent.CutBlock(cut.x[i], cut.y[i], cut.z[i], states.material[cut.state[i]]));
@@ -1218,7 +1243,7 @@ public class WorldEditManager {
      * pupitre, disque, abeilles, motifs d'une bannière, tessons d'un pot décoré, profil d'une tête, nourriture d'un feu
      * de camp, créature d'un spawner). Il reste en place.
      */
-    private static boolean holdsSomething(org.bukkit.World world, int x, int y, int z) {
+    static boolean holdsSomething(org.bukkit.World world, int x, int y, int z) {
         org.bukkit.block.BlockState state = world.getBlockAt(x, y, z).getState(false);
         if (state instanceof InventoryHolder holder && !holder.getInventory().isEmpty()) {
             return true;
@@ -1249,7 +1274,7 @@ public class WorldEditManager {
     }
 
     /** Thread principal : four ou alambic qui a servi, même vidé (combustible allumé, expérience des cuissons en attente). */
-    private static boolean wasUsed(org.bukkit.World world, int x, int y, int z) {
+    static boolean wasUsed(org.bukkit.World world, int x, int y, int z) {
         org.bukkit.block.BlockState state = world.getBlockAt(x, y, z).getState(false);
         if (state instanceof Furnace furnace) {
             return furnace.getBurnTime() > 0 || furnace.getCookTime() > 0 || !furnace.getRecipesUsed().isEmpty();
@@ -1261,7 +1286,7 @@ public class WorldEditManager {
      * Objets rendus pour un bloc coupé : replace-give de la config, sinon l'objet qui pose le bloc. Un pot de fleur
      * garni rend le pot et la plante.
      */
-    private List<ItemStack> dropsOf(Material material) {
+    List<ItemStack> dropsOf(Material material) {
         ItemStack custom = plugin.getConfigManager().getCustomDrop(material);
         if (custom != null) {
             return custom.getType().isAir() ? List.of() : List.of(custom.clone());
@@ -1341,7 +1366,7 @@ public class WorldEditManager {
      * Thread principal : parmi les {@code count} premières positions, celles dont l'état est maintenant accepté par
      * {@code expected}. L'état gardé pour chacune est celui d'avant la modification.
      */
-    private static Positions changed(World world, Positions positions, int count, StatePredicate expected) {
+    static Positions changed(World world, Positions positions, int count, StatePredicate expected) {
         SectionReader reader = new SectionReader(world);
         Positions changed = new Positions(count);
         for (int i = 0; i < count; i++) {
@@ -1384,7 +1409,7 @@ public class WorldEditManager {
      * réapparition). Après une déconnexion, isOnline() reste vrai sur l'ancien objet dès que le joueur est revenu, mais
      * son inventaire n'est plus celui du jeu.
      */
-    private static boolean isLive(Player player) {
+    static boolean isLive(Player player) {
         return player.isConnected() && !player.isDead() && Bukkit.getPlayer(player.getUniqueId()) == player;
     }
 
@@ -1410,11 +1435,7 @@ public class WorldEditManager {
             long key = Positions.pack(px, py, pz);
             if (taken.contains(key)) continue;
             char other = reader.state(px, py, pz);
-            // La vraie jumelle : même bloc, et son décalage pointe en retour vers celui-ci
-            if (!states.twoPart[other] || states.material[other] != states.material[state]
-                || states.partnerDx[other] != -states.partnerDx[state]
-                || states.partnerDy[other] != -states.partnerDy[state]
-                || states.partnerDz[other] != -states.partnerDz[state]) continue;
+            if (!states.twins(state, other)) continue;
             if (config.isProtected(job.bukkitWorld, px, py, pz)
                 || !job.island.isInsideRange(new org.bukkit.Location(job.bukkitWorld, px, py, pz))) continue;
             targets.add(px, py, pz, other);
@@ -1433,12 +1454,12 @@ public class WorldEditManager {
         Common.sendMessage(player, plugin.getConfigManager().getMessage("internal-error"));
     }
 
-    private void lock(Job job) {
+    void lock(Job job) {
         busyPlayers.add(job.playerId);
         busyIslands.add(job.islandId);
     }
 
-    private void unlock(Job job) {
+    void unlock(Job job) {
         busyPlayers.remove(job.playerId);
         busyIslands.remove(job.islandId);
     }
@@ -1481,7 +1502,7 @@ public class WorldEditManager {
     }
 
     /** Exemplaires de cet objet chez le joueur : inventaire porté (sans main secondaire) et autres pages. */
-    private int countItems(Player player, ItemStack template) {
+    int countItems(Player player, ItemStack template) {
         return PagesHook.countWorn(player, template) + pages.countStored(player, template);
     }
 
@@ -1491,13 +1512,20 @@ public class WorldEditManager {
      * @param total  exemplaires retirés
      * @param stored ceux qui viennent de ses autres pages d'inventaire
      */
-    private record Taken(int total, int stored) {
+    record Taken(int total, int stored) {
     }
 
     /**
      * Retire jusqu'à {@code amount} items identiques à {@code itemToRemove} : inventaire porté d'abord, puis autres pages.
      */
     private Taken removeItems(Player player, ItemStack itemToRemove, int amount) {
+        Taken taken = takeItems(player, itemToRemove, amount);
+        player.updateInventory();
+        return taken;
+    }
+
+    /** Comme {@link #removeItems}, sans renvoyer tout l'inventaire au joueur : le serveur lui envoie les cases changées. */
+    Taken takeItems(Player player, ItemStack itemToRemove, int amount) {
         if (amount <= 0) return new Taken(0, 0);
         int remaining = amount;
 
@@ -1517,7 +1545,6 @@ public class WorldEditManager {
         }
         // L'inventaire porté n'en a plus : le reste vient des autres pages
         int stored = pages.takeStored(player, itemToRemove, remaining);
-        player.updateInventory();
         return new Taken(amount - remaining + stored, stored);
     }
 
@@ -1561,7 +1588,7 @@ public class WorldEditManager {
      *
      * @param items objet (quantité ignorée) et nombre à donner
      */
-    private void giveItemsToPlayer(Player player, Map<ItemStack, Integer> items) {
+    void giveItemsToPlayer(Player player, Map<ItemStack, Integer> items) {
         List<ItemStack> stacks = new ArrayList<>();
         items.forEach((item, total) -> {
             int maxStackSize = Math.max(1, item.getMaxStackSize());
@@ -1581,14 +1608,15 @@ public class WorldEditManager {
     }
 
     @FunctionalInterface
-    private interface StatePredicate {
+    interface StatePredicate {
         boolean test(char state);
     }
 
     /** Joueur, sélection et île d'une action confirmée. */
-    private static final class Job {
+    static final class Job {
         final Player player;
         final UUID playerId;
+        /** Null pour une action de l'API, donnée case par case. */
         final Region region;
         final Island island;
         final UUID islandId;

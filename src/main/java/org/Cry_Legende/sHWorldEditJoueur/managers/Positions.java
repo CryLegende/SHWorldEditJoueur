@@ -1,11 +1,14 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent.PlacedBlock;
+import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 
 /** Positions retenues par un parcours et l'état lu à chacune. */
 final class Positions {
@@ -55,15 +58,29 @@ final class Positions {
 
     /** Ces positions, où le même bloc vient d'être posé. */
     List<PlacedBlock> placed(Material type) {
+        return placed(i -> type);
+    }
+
+    /** Ces positions, où un bloc vient d'être posé. {@code type} donne celui de chaque numéro. */
+    List<PlacedBlock> placed(IntFunction<Material> type) {
         List<PlacedBlock> blocks = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
-            blocks.add(new PlacedBlock(x[i], y[i], z[i], type));
+            blocks.add(new PlacedBlock(x[i], y[i], z[i], type.apply(i)));
         }
         return blocks;
     }
 
+    /** Les mêmes positions, chacune avec l'état que {@code other} donne pour le sien. */
+    Positions withStates(UnaryOperator<Character> other) {
+        Positions same = new Positions(size);
+        for (int i = 0; i < size; i++) {
+            same.add(x[i], y[i], z[i], other.apply(state[i]));
+        }
+        return same;
+    }
+
     /** Une position d'un monde en un seul nombre : différent pour deux blocs différents du monde. */
     static long pack(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
+        return ZoneEditor.pack(x, y, z);
     }
 }

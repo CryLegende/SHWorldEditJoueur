@@ -5,6 +5,10 @@
 # Permet aux joueurs de placer ou de couper les blocs de leur sélection WorldEdit sur leur île,
 # contre de l'argent (Vault), avec une limite de blocs et un prix par groupe.
 #
+# Un autre plugin peut faire la même chose sans prix avec son propre outil (bâton de pose). Les réglages d'ici valent aussi
+# pour lui : max-blocks de chaque groupe, undo-time, annoncer-blocs-poses, replace-give, banned-blocks et
+# protected-metadata. Seuls les prix, les sons et la fenêtre ne servent qu'aux commandes.
+#
 # Commandes :
 #   /place (alias /p)   Ouvre la fenêtre de pose : forme (plein, murs, sol, contour) ou remplacement d'un bloc par un
 #                       autre, puis clic sur le bloc à poser dans l'inventaire. Les blocs viennent de l'inventaire porté,
@@ -69,10 +73,12 @@ settings:
   # dessous, dans l'inventaire. Fermée sans choix, la pose reste en attente d'un clic dans l'inventaire.
   # false : pas de fenêtre, /place attend le clic dans l'inventaire et remplit toute la sélection.
   place-menu: true
-  # Secondes pendant lesquelles le bouton [Défaire] marche après un /place. 0 : pas de bouton.
+  # Secondes pendant lesquelles le bouton [Défaire] marche après un /place, et pendant lesquelles la dernière action du bâton
+  # de pose se défait. 0 : rien ne se défait, pas de bouton.
   undo-time: 300
-  # true : les blocs posés par /place, remplacements compris, sont annoncés aux autres plugins. SHJobs et SHQuetes les
-  # comptent alors comme posés par un joueur : recassés, ils ne rapportent rien, ni pour un métier ni pour une quête.
+  # true : les blocs posés par /place ou au bâton, remplacements compris, sont annoncés aux autres plugins. SHJobs et
+  # SHQuetes les comptent alors comme posés par un joueur : recassés, ils ne rapportent rien, ni pour un métier ni pour une
+  # quête.
   # false : ils passent pour des blocs naturels et rapportent comme eux.
   annoncer-blocs-poses: false
   # Icônes de la fenêtre de /place.
@@ -146,7 +152,7 @@ settings:
 # Limites et prix de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
 # shworldeditjoueur.group.<nom>.
 #   priority      Priorité du groupe (la plus haute est vérifiée en premier).
-#   max-blocks    Nombre maximum de blocs par action (0 = pas de limite).
+#   max-blocks    Nombre maximum de blocs par action, au bâton de pose aussi (0 = pas de limite).
 #   place-price   Prix d'un bloc posé avec /place.
 #   cut-price     Prix d'un bloc coupé avec /cut. Un bloc remplacé par un autre coûte les deux prix.
 groups:

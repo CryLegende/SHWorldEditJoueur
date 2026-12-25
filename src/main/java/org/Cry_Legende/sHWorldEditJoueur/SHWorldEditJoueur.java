@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur;
 
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
+import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.commands.AdminCommand;
 import org.Cry_Legende.sHWorldEditJoueur.commands.CutCommand;
 import org.Cry_Legende.sHWorldEditJoueur.commands.PlaceCommand;
@@ -14,9 +15,11 @@ import org.Cry_Legende.sHWorldEditJoueur.listeners.PlayerListener;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ActionManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.LogManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager;
 import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
 import org.Cry_Legende.socle.Socle;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.logging.Level;
@@ -75,10 +78,14 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
         getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
         getServer().getPluginManager().registerEvents(new PlacedBlocksListener(worldEditManager), this);
+
+        // 6. API sans prix, pour un outil qui s'use (bâton de pose)
+        getServer().getServicesManager().register(ZoneEditor.class, new ZoneManager(this, worldEditManager), this, ServicePriority.Normal);
     }
 
     @Override
     public void onDisable() {
+        getServer().getServicesManager().unregisterAll(this);
         // Une fenêtre de /place restée ouverte sans le plugin laisserait prendre ses icônes
         for (Player player : getServer().getOnlinePlayers()) {
             if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof PlaceMenu) {

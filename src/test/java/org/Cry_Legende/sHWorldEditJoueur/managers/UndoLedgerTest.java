@@ -149,6 +149,16 @@ class UndoLedgerTest {
     }
 
     @Test
+    void lookingAtAPoseDoesNotTakeIt() {
+        UndoLedger.Pose<String> pose = place(ALICE, 0, 1, 2);
+        ledger.touch(WORLD, at(1));
+        assertArrayEquals(new int[]{0, 2}, ledger.still(pose));
+        assertArrayEquals(new int[]{0, 2}, ledger.still(pose));
+        assertArrayEquals(new int[]{0, 2}, ledger.claim(pose), "regarder ne prend rien");
+        assertArrayEquals(new int[0], ledger.still(pose));
+    }
+
+    @Test
     void sameCoordinatesInAnotherWorld() {
         UndoLedger.Pose<String> pose = place(ALICE, 0);
         ledger.touch(NETHER, at(0));

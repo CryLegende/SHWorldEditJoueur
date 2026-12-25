@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 /**
  * Les poses qu'on peut encore défaire, et la pose à laquelle chaque bloc appartient.
@@ -78,6 +79,15 @@ final class UndoLedger<T> {
     Pose<T> find(UUID owner, int id) {
         Pose<T> pose = lastOf.get(owner);
         return pose == null || (id != 0 && pose.id != id) ? null : pose;
+    }
+
+    /**
+     * Numéro (dans l'ordre de {@link #record}) des blocs qui appartiennent encore à cette pose, sans la prendre : de quoi voir
+     * si elle peut se défaire avant {@link #claim}.
+     */
+    int[] still(Pose<T> pose) {
+        Map<Long, Pose<T>> index = blocks.getOrDefault(pose.world, Map.of());
+        return IntStream.range(0, pose.positions.length).filter(i -> index.get(pose.positions[i]) == pose).toArray();
     }
 
     /**

@@ -62,6 +62,21 @@ public final class BlockStates {
         "powered", "power", "lit", "signal_fire", "triggered", "enabled", "extended", "locked", "open", "occupied",
         "delay", "mode", "inverted", "note", "instrument");
 
+    /** Propriétés dont le nombre est celui des objets posés : bougies, cornichons de mer, œufs, pétales, feuilles mortes. */
+    private static final Set<String> COUNTED = Set.of("candles", "pickles", "eggs", "flower_amount", "segment_amount");
+
+    /**
+     * Ce qu'un joueur choisit en posant un bloc, en plus du nombre : son sens, sa moitié, ses raccords. Un bloc demandé
+     * dans un état garde ces propriétés-là et elles seules ({@link #placed}). Une propriété absente d'ici, même nouvelle,
+     * revient à celle d'un bloc neuf : une verrue du Nether posée mûre, une ruche ou un composteur posés pleins
+     * rendraient plus que ce qu'ils ont coûté.
+     */
+    private static final Set<String> CHOSEN = Set.of("axis", "facing", "rotation", "half", "shape", "face", "attachment",
+        "orientation", "hanging", "vertical_direction", "open", "north", "south", "east", "west", "up", "down");
+
+    /** Les six faces d'un bloc qui s'accroche à ses voisins. */
+    private static final Set<String> FACES = Set.of("north", "south", "east", "west", "up", "down");
+
     /** Objet qui pose chaque bloc, par matériau de bloc. */
     private final Map<Material, Material> itemOfBlock = new EnumMap<>(Material.class);
 
@@ -127,6 +142,81 @@ public final class BlockStates {
         return itemOfBlock.get(block);
     }
 
+    /**
+     * État posé pour un bloc demandé dans l'état {@code wanted} : ce que le joueur choisit ({@link #CHOSEN} et le nombre)
+     * est gardé, le reste est celui d'un bloc neuf. Sans eau, et des feuilles qui ne tombent pas. Un bloc fait d'une
+     * plaque par face (lichen, veine de sculk, résine) n'en garde qu'une : à la main, chacune rend un objet.
+     *
+     * @return null si ce bloc ne tient pas dans cet état (lichen sans aucune face)
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static BlockState placed(BlockState wanted) {
+        BlockType type = wanted.getBlockType();
+        Map<String, ? extends Property<?>> properties = type.getPropertyMap();
+        boolean onePerFace = properties.containsKey("waterlogged") && properties.keySet().containsAll(FACES);
+        boolean attached = false;
+        BlockState placed = type.getDefaultState();
+        for (Map.Entry<String, ? extends Property<?>> entry : properties.entrySet()) {
+            String name = entry.getKey();
+            Property property = entry.getValue();
+            Object value;
+            if (name.equals("waterlogged")) {
+                value = false;
+            } else if (name.equals("persistent")) {
+                value = true;
+            } else if (onePerFace && FACES.contains(name)) {
+                value = !attached && Boolean.TRUE.equals(wanted.getState(property));
+                attached |= (boolean) value;
+            } else if (CHOSEN.contains(name) || isCount(type, name) || (name.equals("type") && isSlab(type))) {
+                value = wanted.getState(property);
+            } else {
+                continue;
+            }
+            placed = placed.with(property, value);
+        }
+        return onePerFace && !attached ? null : placed;
+    }
+
+    /**
+     * État posé à la place de {@code replaced} : {@code placed}, tourné comme le bloc qu'il remplace. Un toit d'escaliers garde
+     * ses quatre pentes, des bûches leur axe, des dalles leur moitié : les propriétés {@link #CHOSEN} que les deux blocs ont,
+     * et le type entre deux dalles, viennent de l'ancien quand le nouveau connaît leur valeur.
+     *
+     * <p>Le nombre d'objets, lui, ne change jamais : un état qui en demanderait un autre (dalle double à la place d'une simple)
+     * est laissé pour {@code placed}.
+     *
+     * @param placed état rendu par {@link #placed}
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public BlockState placedOver(BlockState placed, BlockState replaced) {
+        BlockType type = placed.getBlockType();
+        BlockType before = replaced.getBlockType();
+        boolean slabs = isSlab(type) && isSlab(before);
+        BlockState turned = placed;
+        for (Map.Entry<String, ? extends Property<?>> entry : type.getPropertyMap().entrySet()) {
+            String name = entry.getKey();
+            Property property = entry.getValue();
+            Property same = before.getPropertyMap().get(name);
+            if (same == null || !(CHOSEN.contains(name) || (slabs && name.equals("type")))) {
+                continue;
+            }
+            Object value = replaced.getState(same);
+            if (property.getValues().contains(value)) {
+                turned = turned.with(property, value);
+            }
+        }
+        turned = placed(turned);
+        return turned != null && cutItems[turned.getOrdinalChar()] == cutItems[placed.getOrdinalChar()] ? turned : placed;
+    }
+
+    /** Ces deux états sont-ils les deux moitiés d'une même porte, grande plante ou lit ? */
+    public boolean twins(char half, char other) {
+        return twoPart[half] && twoPart[other] && material[half] == material[other]
+            && partnerDx[other] == -partnerDx[half]
+            && partnerDy[other] == -partnerDy[half]
+            && partnerDz[other] == -partnerDz[half];
+    }
+
     private static Material toMaterial(BlockType type) {
         try {
             return BukkitAdapter.adapt(type);
@@ -158,12 +248,15 @@ public final class BlockStates {
         if ("upper".equals(value(type, state, "half"))) return 0;
         if ("head".equals(value(type, state, "part"))) return 0;
         if (isDoubleSlab(type, state)) return 2;
-        for (String counted : new String[]{"candles", "pickles", "eggs", "flower_amount", "segment_amount"}) {
-            Object v = value(type, state, counted);
-            if (v instanceof Integer amount) return amount;
+        for (String property : type.getPropertyMap().keySet()) {
+            if (isCount(type, property) && value(type, state, property) instanceof Integer amount) return amount;
         }
-        if (type == BlockTypes.SNOW && value(type, state, "layers") instanceof Integer layers) return layers;
         return 1;
+    }
+
+    /** Cette propriété compte-t-elle les objets posés dans le bloc ? */
+    private static boolean isCount(BlockType type, String property) {
+        return COUNTED.contains(property) || (type == BlockTypes.SNOW && property.equals("layers"));
     }
 
     /** Moitié haute ou basse (« half » upper/lower), pied ou tête de lit (« part » foot/head, selon « facing »). */
@@ -188,7 +281,11 @@ public final class BlockStates {
     }
 
     private static boolean isDoubleSlab(BlockType type, BlockState state) {
-        return type.id().endsWith("_slab") && "double".equals(value(type, state, "type"));
+        return isSlab(type) && "double".equals(value(type, state, "type"));
+    }
+
+    private static boolean isSlab(BlockType type) {
+        return type.id().endsWith("_slab");
     }
 
     private static Object value(BlockType type, BlockState state, String property) {

@@ -83,6 +83,14 @@ public interface ZoneEditor {
     @Nullable Component refusal(@NotNull Player player, @NotNull World world);
 
     /**
+     * Les bords de l'île du joueur dans ce monde, compris dedans : au-delà, rien ne change. De quoi arrêter là une zone qu'il
+     * dessine.
+     *
+     * @return {minX, minZ, maxX, maxZ}, null s'il n'a pas d'île ou si ce monde n'en a pas
+     */
+    int @Nullable [] area(@NotNull Player player, @NotNull World world);
+
+    /**
      * Cet objet peut-il être posé ? Mêmes règles que le clic de /place : un bloc ordinaire (ni nommé, ni enchanté, ni
      * rempli, ni marqué par un plugin), autorisé, d'une seule partie (ni porte, ni lit, ni grande fleur).
      */

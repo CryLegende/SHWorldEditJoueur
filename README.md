@@ -57,7 +57,7 @@ editor.undo(player);
 
 | Appel | Ce qu'il fait |
 |---|---|
-| `refusal`, `limit`, `placeable`, `removable`, `itemsPerBlock`, `owned` | Les règles : île et privilège, limite du groupe, blocs autorisés, objets qu'il faut et objets du joueur. |
+| `refusal`, `area`, `limit`, `placeable`, `removable`, `itemsPerBlock`, `owned` | Les règles : île et privilège, bords de l'île, limite du groupe, blocs autorisés, objets qu'il faut et objets du joueur. |
 | `cells` | Les cases d'une zone que l'action changerait, dans l'île seulement, sans charger de chunk. |
 | `apply` | Pose (`PLACE`), remplace (`REPLACE`) ou enlève (`REMOVE`) ces cases tout de suite, en un tick, au plus la limite du groupe, et dit pourquoi elle s'est arrêtée. |
 | `canUndo`, `undo` | Défait la dernière action du joueur faite par `apply`, une fois, dans le délai de `undo-time`. Le `[Défaire]` de `/place` reste à part. |

@@ -120,6 +120,16 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     @Override
+    public int[] area(Player player, World world) {
+        Island island = islands.getIsland(player);
+        if (island == null || !islands.isIslandsWorld(world)) {
+            return null;
+        }
+        Area area = Area.of(island);
+        return new int[] {area.minX, area.minZ, area.maxX, area.maxZ};
+    }
+
+    @Override
     public boolean placeable(ItemStack item) {
         return blocks.placeRefusal(item) == null;
     }

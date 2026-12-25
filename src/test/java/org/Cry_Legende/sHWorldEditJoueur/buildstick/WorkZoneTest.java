@@ -79,6 +79,24 @@ class WorkZoneTest {
     }
 
     @Test
+    void enLevantLesYeuxLeSolNeFilePasJusquALHorizon() {
+        WorkZone z = floor(0, 6, OPEN);
+        z.draw(EYE, to(EYE, 3.5, 65, 6.5), false);
+        is(z, 0, 64, 6, 3, 64, 6);
+        // un quart de seconde pour passer du sol au haut du mur
+        for (double y = 65; y <= 69.5; y += 0.9) {
+            z.draw(EYE, to(EYE, 3.5, y, 6), false);
+            assertTrue(z.max[2] <= 7, "au plus un bloc de profondeur en chemin : " + Arrays.toString(z.max));
+        }
+        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 3.5, 69.5, 6), false);
+        is(z, 0, 65, 6, 3, 69, 6);
+        // qui regarde lentement au loin agrandit bien son sol jusque là
+        WorkZone far = floor(0, 6, OPEN);
+        for (double d = 6.5; d <= 24.5; d += 1) far.draw(EYE, to(EYE, 0.5, 65, d), false);
+        is(far, 0, 64, 6, 0, 64, 24);
+    }
+
+    @Test
     void auPlafondLeMurDescend() {
         WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 75, 6}, 1, -1, false, OPEN);
         double[] down = to(EYE, 2.5, 64.5, 6);

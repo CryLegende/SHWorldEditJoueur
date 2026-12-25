@@ -24,6 +24,8 @@ final class WorkZone {
     /** Au-dessus de l'horizon de tant (sinus de 6°), pendant tant de ticks, un sol devient un mur ; il en redescend quand le regard passe sous sa première rangée. */
     private static final double RAISED = 0.105;
     private static final int TO_WALL = 3, TO_FLOOR = 2;
+    /** À moins de 12° sous l'horizon (sinus), un regard qui monte de plus de 1,7° par tick va dresser un mur : il ne montre pas le bout du monde. */
+    private static final double NEAR_HORIZON = -0.21, CLIMBS = 0.03;
 
     /**
      * Ce qui borne une zone.
@@ -47,6 +49,8 @@ final class WorkZone {
     /** Un mur dressé depuis un sol : l'axe qu'il coupe, et le côté du joueur. */
     private boolean wall;
     private int wallAxis, wallSign, turning;
+    /** Où il regardait au tick d'avant (hauteur), pour savoir s'il lève les yeux. */
+    private double seen = Double.NaN;
     /** La première case, et celle d'en face. */
     private final int[] start, end;
     final int[] min = new int[3], max = new int[3];
@@ -178,8 +182,12 @@ final class WorkZone {
     /** Le coin d'en face suit le regard. Rend vrai si la zone a changé. À appeler à chaque tick. */
     boolean draw(double[] eye, double[] look, boolean against) {
         int[] a = min.clone(), b = max.clone();
+        boolean climbs = (look[1] - seen) * sign > CLIMBS && look[1] * sign > NEAR_HORIZON, same = this.against == against;
+        seen = look[1];
         this.against = against;
         turn(eye, look);
+        // il lève les yeux vers un mur : le sol l'attend où il en était, sans filer jusqu'à l'horizon
+        if (axis == 1 && !wall && same && (climbs || raised(look))) return false;
         int normal = wall ? wallAxis : axis;
         System.arraycopy(clicked, 0, start, 0, 3);
         // un mur se dresse sur son sol

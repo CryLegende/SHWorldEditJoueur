@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
+import org.Cry_Legende.socle.Voile;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -42,6 +43,10 @@ final class StickMenu implements InventoryHolder {
         StickMenu menu = new StickMenu(manager, session);
         if (menu.draw()) {
             player.openInventory(menu.inventory);
+            // ce que le BuildStick ne pose pas se voile dans l'inventaire du joueur
+            if (player.getOpenInventory().getTopInventory().getHolder(false) == menu) {
+                manager.plugin().getVeil().montrer(player, manager.editor()::placeable);
+            }
         }
     }
 
@@ -86,7 +91,7 @@ final class StickMenu implements InventoryHolder {
             meta.lore(lore.lore());
             meta.addItemFlags(ItemFlag.values());
         });
-        return icon;
+        return Voile.net(icon);
     }
 
     private static ItemStack pane(Material material) {
@@ -95,7 +100,7 @@ final class StickMenu implements InventoryHolder {
             meta.displayName(Component.empty());
             meta.setHideTooltip(true);
         });
-        return pane;
+        return Voile.net(pane);
     }
 
     private static Component first(Message message) {

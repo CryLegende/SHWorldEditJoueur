@@ -8,6 +8,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ActionData;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Shape;
+import org.Cry_Legende.socle.Voile;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -87,6 +88,7 @@ public final class PlaceMenu implements InventoryHolder {
         inventory = plugin.getServer().createInventory(this, 27, title("menu-title"));
         drawShapes();
         player.openInventory(inventory);
+        veil(player);
     }
 
     /** Ouvre la page de remplacement. Un seul bloc possible est déjà choisi. */
@@ -96,6 +98,15 @@ public final class PlaceMenu implements InventoryHolder {
         inventory = plugin.getServer().createInventory(this, 54, title("menu-replace-title"));
         drawBlocks();
         player.openInventory(inventory);
+        veil(player);
+    }
+
+    /** Ce que le clic refuserait se voile dans l'inventaire du joueur, et suit ses choix jusqu'à la fermeture de la fenêtre. */
+    private void veil(Player player) {
+        if (isOpen(player, action)) {
+            plugin.getVeil().montrer(player, item -> plugin.getWorldEditManager().placeRefusal(item) == null
+                && !(action.isReplacing() && item.getType() == action.getReplaced()));
+        }
     }
 
     /** Clic du joueur sur une case de la fenêtre. */
@@ -188,7 +199,7 @@ public final class PlaceMenu implements InventoryHolder {
                 .with("returned", config.getText(block.lost() ? "menu-block-lost" : "menu-block-returned"))
                 .with("choice", config.getText(chosen ? "menu-block-chosen" : "menu-block-choose")), chosen);
             icon.editMeta(meta -> meta.displayName(first(Message.icon(config, "menu-block-name").block("block", block.item()))));
-            inventory.setItem(BLOCK_SLOTS[i], icon);
+            inventory.setItem(BLOCK_SLOTS[i], Voile.net(icon));
         }
         inventory.setItem(BACK, icon(config.getMenuIcon("back"), "menu-back-name", null, false));
     }
@@ -229,7 +240,7 @@ public final class PlaceMenu implements InventoryHolder {
             meta.displayName(Component.empty());
             meta.setHideTooltip(true);
         });
-        return pane;
+        return Voile.net(pane);
     }
 
     private ItemStack icon(Material material, String nameKey, Message lore, boolean chosen) {
@@ -246,7 +257,8 @@ public final class PlaceMenu implements InventoryHolder {
                 meta.setEnchantmentGlintOverride(true);
             }
         });
-        return icon;
+        // une icône reste nette même quand les objets de son type se voilent
+        return Voile.net(icon);
     }
 
     private Component title(String key) {

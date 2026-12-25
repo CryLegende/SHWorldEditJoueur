@@ -59,7 +59,7 @@ editor.undo(player);
 |---|---|
 | `refusal`, `area`, `limit`, `placeable`, `removable`, `itemsPerBlock`, `owned` | Les règles : île et privilège, bords de l'île, limite du groupe, blocs autorisés, objets qu'il faut et objets du joueur. |
 | `cells` | Les cases d'une zone que l'action changerait, dans l'île seulement, sans charger de chunk. |
-| `apply` | Pose (`PLACE`), remplace (`REPLACE`) ou enlève (`REMOVE`) ces cases tout de suite, en un tick, au plus la limite du groupe, et dit pourquoi elle s'est arrêtée. |
+| `apply` | Pose (`PLACE`), remplace (`REPLACE`), enlève (`REMOVE`) ou met un bloc partout, dans le vide comme à la place des autres (`SET`), tout de suite, en un tick, au plus la limite du groupe, et dit pourquoi elle s'est arrêtée. |
 | `canUndo`, `undo` | Défait la dernière action du joueur faite par `apply`, une fois, dans le délai de `undo-time`. Le `[Défaire]` de `/place` reste à part. |
 
 - Mêmes règles que `/place` et `/cut` : île et privilège, `max-blocks` du groupe, `banned-blocks`, `protected-metadata`, blocs qui gardent quelque chose, `replace-give`, autres pages d'inventaire, compte de l'île, annonces aux autres plugins, journal staff (« au bâton »). La permission `shworldeditjoueur.use` ne concerne que les commandes.

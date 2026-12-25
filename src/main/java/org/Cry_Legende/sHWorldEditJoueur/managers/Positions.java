@@ -70,6 +70,15 @@ final class Positions {
         return blocks;
     }
 
+    /** Seulement ces numéros, avec leur état. */
+    Positions only(int[] indexes) {
+        Positions kept = new Positions(indexes.length);
+        for (int i : indexes) {
+            kept.add(x[i], y[i], z[i], state[i]);
+        }
+        return kept;
+    }
+
     /** Les mêmes positions, chacune avec l'état que {@code other} donne pour le sien. */
     Positions withStates(UnaryOperator<Character> other) {
         Positions same = new Positions(size);

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Random;
+import java.util.function.IntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,6 +93,20 @@ class ZonePlanTest {
         assertEquals(new ZonePlan(0, Stop.ROOM), ZonePlan.of(50, SINGLE, NO_LIMIT, supply(1, 64), i -> ONE, room(0, 0)));
         // 64 sur soi, 640 dans les autres pages, tout le reste plein
         assertEquals(new ZonePlan(704, Stop.NONE), ZonePlan.of(704, SINGLE, NO_LIMIT, new Supply(1, 704, new int[]{64}, 64, -1), i -> ONE, room(0, 0)));
+    }
+
+    /** Un bloc mis partout : chaque case en prend un, seules celles qui avaient un bloc rendent quelque chose. */
+    @Test
+    void aBlockPutEverywhereOnlyNeedsRoomForTheOldBlocks() {
+        IntFunction<Drop[]> everyOther = i -> i % 2 == 0 ? NOTHING : ONE;
+        assertEquals(new ZonePlan(40, Stop.NONE), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(1, 0)));
+        // Une seule place : le premier vieux bloc y entre, le deuxième non, la case libre entre les deux est remplie
+        assertEquals(new ZonePlan(3, Stop.ROOM), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
+        // La pile de 64 finie laisse sa case aux 31 autres
+        assertEquals(new ZonePlan(64, Stop.NONE), ZonePlan.of(64, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
+        assertEquals(new ZonePlan(10, Stop.BLOCKS), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 10), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(5, Stop.BLOCKS), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(2, 11), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(7, Stop.LIMIT), ZonePlan.of(40, SINGLE, 7, supply(1, 64), everyOther, room(1, 0)));
     }
 
     @Test

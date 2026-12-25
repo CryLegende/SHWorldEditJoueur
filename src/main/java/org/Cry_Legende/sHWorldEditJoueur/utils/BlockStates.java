@@ -7,6 +7,7 @@ import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.block.BlockTypesCache;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -207,6 +208,20 @@ public final class BlockStates {
         }
         turned = placed(turned);
         return turned != null && cutItems[turned.getOrdinalChar()] == cutItems[placed.getOrdinalChar()] ? turned : placed;
+    }
+
+    /**
+     * Ces deux blocs sont-ils de la même famille : deux escaliers, deux bûches, deux vitres ? Avoir la même propriété ne suffit
+     * pas, le sol en ardoise des abîmes a un axe comme les bûches couchées qu'on pose à sa place.
+     */
+    public static boolean sameFamily(Material block, Material other) {
+        return family(block).equals(family(other));
+    }
+
+    /** Le dernier mot du nom, que les blocs d'une famille partagent. Bûches, bois et tiges, qui en ont plusieurs, n'en font qu'une. */
+    private static String family(Material block) {
+        String name = block.name();
+        return Tag.LOGS.isTagged(block) ? "LOG" : name.substring(name.lastIndexOf('_') + 1);
     }
 
     /** Ces deux états sont-ils les deux moitiés d'une même porte, grande plante ou lit ? */

@@ -39,7 +39,13 @@ public interface ZoneEditor {
         /** Met un bloc à la place d'un autre, comme « Remplacer un bloc » dans la fenêtre de /place. */
         REPLACE,
         /** Enlève les blocs et rend leurs objets, comme /cut. */
-        REMOVE
+        REMOVE,
+        /**
+         * Met un bloc partout : dans les cases libres comme {@link #PLACE}, et à la place des blocs que /cut prendrait, dont
+         * les objets sont rendus. Restent en place les blocs en deux parties (porte, lit, grande plante) et ceux qui sont déjà
+         * ce bloc.
+         */
+        SET
     }
 
     /** Pourquoi une action s'est arrêtée avant la dernière case. */
@@ -61,13 +67,16 @@ public interface ZoneEditor {
     /**
      * Ce qu'une action a fait.
      *
-     * @param action  l'action faite ou défaite
-     * @param changed blocs changés dans le monde : ce que l'outil perd, ou retrouve quand il défait
-     * @param cells   ces blocs, dans l'ordre où ils ont été donnés ({@link #pack})
-     * @param stop    pourquoi elle s'est arrêtée
-     * @param refusal ce qu'il faut dire au joueur, seulement avec {@link Stop#REFUSED} ; vide s'il est mort ou parti
+     * @param action   l'action faite ou défaite
+     * @param changed  blocs changés dans le monde : ce que l'outil perd, ou retrouve quand il défait
+     * @param replaced parmi eux, ceux où un bloc a pris la place d'un autre : aucun pour {@link Action#PLACE} et
+     *                 {@link Action#REMOVE}, tous pour {@link Action#REPLACE}
+     * @param cells    les blocs changés, dans l'ordre où ils ont été donnés ({@link #pack})
+     * @param stop     pourquoi elle s'est arrêtée
+     * @param refusal  ce qu'il faut dire au joueur, seulement avec {@link Stop#REFUSED} ; vide s'il est mort ou parti
      */
-    record Result(@NotNull Action action, int changed, long @NotNull [] cells, @NotNull Stop stop, @Nullable Component refusal) {
+    record Result(@NotNull Action action, int changed, int replaced, long @NotNull [] cells, @NotNull Stop stop,
+                  @Nullable Component refusal) {
     }
 
     /** Blocs que le groupe du joueur peut changer en une action ; {@link Integer#MAX_VALUE} s'il n'a pas de limite. */
@@ -115,20 +124,21 @@ public interface ZoneEditor {
 
     /**
      * Les cases de la zone que l'action changerait, dans l'île du joueur seulement : cases libres pour
-     * {@link Action#PLACE}, blocs {@code old} que /cut prendrait pour {@link Action#REPLACE}, tout ce que /cut prendrait
-     * pour {@link Action#REMOVE}. Ni la limite ni les objets du joueur ne sont regardés.
+     * {@link Action#PLACE}, blocs {@code material} que /cut prendrait pour {@link Action#REPLACE}, tout ce que /cut prendrait
+     * pour {@link Action#REMOVE}, et pour {@link Action#SET} les cases libres et ce que /cut prendrait, sauf ce qui est déjà
+     * {@code material}, quel que soit son sens. Ni la limite ni les objets du joueur ne sont regardés.
      *
      * <p>Lecture seule, faite pour être rappelée pendant que le joueur dessine sa zone. Les chunks qui ne sont pas
      * chargés sont passés. La case où se tient le joueur en fait partie si elle est libre.
      *
-     * @param x0  premier coin, compris dans la zone ; les deux coins se donnent dans n'importe quel ordre
-     * @param old pour {@link Action#REPLACE} seulement, le bloc à remplacer ou l'objet qui le pose : une torche murale est
-     *            une torche
-     * @param cap nombre de cases à rendre au plus
+     * @param x0       premier coin, compris dans la zone ; les deux coins se donnent dans n'importe quel ordre
+     * @param material le bloc à remplacer pour {@link Action#REPLACE}, le bloc à poser pour {@link Action#SET}, ou l'objet qui
+     *                 le pose : une torche murale est une torche. Null pour les deux autres
+     * @param cap      nombre de cases à rendre au plus
      * @return du premier coin vers le second, couche par couche
      */
     long @NotNull [] cells(@NotNull Player player, @NotNull Action action, @NotNull World world,
-                           int x0, int y0, int z0, int x1, int y1, int z1, @Nullable Material old, int cap);
+                           int x0, int y0, int z0, int x1, int y1, int z1, @Nullable Material material, int cap);
 
     /**
      * Fait l'action sur ces cases, tout de suite et en une fois, dans leur ordre, jusqu'à ce qu'il manque quelque chose.
@@ -144,11 +154,14 @@ public interface ZoneEditor {
      * le même nombre d'objets, celui de l'état demandé : une dalle double remplacée par des dalles simples en devient une
      * simple, dans l'état demandé.
      *
+     * <p>{@link Action#SET} pose l'état demandé partout, sauf à la place d'un bloc de la même famille (escalier pour escalier,
+     * bûche pour bûche, dalle pour dalle), qui donne son sens au nouveau comme pour {@link Action#REPLACE}.
+     *
      * <p>{@link Action#REMOVE} prend aussi l'autre moitié d'une porte, d'un lit ou d'une grande plante, donnée ou non :
      * elle compte parmi les blocs changés.
      *
      * @param block le bloc à poser, null pour {@link Action#REMOVE}
-     * @param old   le bloc à remplacer, comme pour {@link #cells}, null pour les autres actions
+     * @param old   le bloc à remplacer pour {@link Action#REPLACE}, comme pour {@link #cells} ; null pour les autres actions
      */
     @NotNull Result apply(@NotNull Player player, @NotNull Action action, @NotNull World world, long @NotNull [] cells,
                           @Nullable BlockData block, @Nullable Material old);
@@ -163,7 +176,8 @@ public interface ZoneEditor {
      *   <li>pose : les blocs encore en place, tels que posés, reviennent au joueur ; l'eau et la lave aussi reviennent ;</li>
      *   <li>blocs enlevés : reposés comme ils étaient sur les cases encore libres, en reprenant les objets rendus, autant
      *       que le joueur en a encore ;</li>
-     *   <li>remplacement : les deux à la fois.</li>
+     *   <li>remplacement : les deux à la fois ;</li>
+     *   <li>bloc mis partout : comme une pose pour les cases qui étaient libres, comme un remplacement pour les autres.</li>
      * </ul>
      * Une case changée entre-temps est laissée, comme un bloc dont un autre plugin avait remplacé les objets
      * ({@link PlayerCutBlocksEvent#setDrops}). L'action n'est pas perdue après un refus, ni s'il ne reste pas au joueur de

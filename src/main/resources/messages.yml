@@ -2,258 +2,41 @@
 #                 Messages de SHWorldEditJoueur                   #
 # ----------------------------------------------------------------#
 #
-# Le BuildStick a ses textes en bas de ce fichier, et reprend ceux d'ici pour ses refus : île, droits, blocs interdits.
-#
-# Couleurs : codes & classiques.
+# Couleurs : codes & classiques, et &#RRGGBB.
 # Les messages de chat portent leur préfixe typé :
 #   &7&l« &<couleur>&lSH &8&l» &7texte en gris et &<couleur>mots clés
 #   &a succès, &e information, &6avertissement, &c erreur.
 # Une liste donne un texte de plusieurs lignes, une ligne par élément.
 # Placeholders : indiqués avant chaque message, écrits %comme-ceci%. %type% est le nom du bloc, dans la langue du joueur.
-# Boutons cliquables du chat (%xxx_button%) : leur texte est xxx-button, le texte montré au survol xxx-button-hover
-# (vide : rien au survol).
 # Ce fichier est lu au démarrage du serveur et par /shworldeditjoueur reload. Une clé absente reprend le texte livré avec le plugin.
 
 # Texte ajouté devant chaque message (vide : les messages portent déjà leur préfixe).
 prefix: ""
 
-# Le joueur n'a pas la permission shworldeditjoueur.use (ou /shworldeditjoueur sans aucun droit d'administration).
+# /shworldeditjoueur sans aucun droit d'administration.
 no-perm: "&7&l« &c&lSH &8&l» &cVous n'avez pas la permission de faire ça."
 
-# La commande est lancée depuis la console.
-player-only: "&7&l« &c&lSH &8&l» &cCette commande ne peut être exécutée que par un joueur."
-
-# Le joueur n'a pas de sélection WorldEdit.
-make-selection: "&7&l« &c&lSH &8&l» &cVous devez d'abord faire une sélection avec la hache de WorldEdit."
-
 # Le joueur n'est pas sur son île.
-no-island: "&7&l« &c&lSH &8&l» &cVous devez être sur votre île pour utiliser cette commande."
-
-# La sélection sort des limites de l'île.
-outside-island: "&7&l« &c&lSH &8&l» &cVotre sélection sort des limites de votre île."
+no-island: "&7&l« &c&lSH &8&l» &cLe BuildStick ne marche que sur votre île."
 
 # Le rôle du joueur n'a pas le privilège d'île SHWORLDEDIT_USE.
 no-island-perm: "&7&l« &c&lSH &8&l» &cLe chef de votre île n'a pas autorisé votre rôle à utiliser cette fonction. (/is permissions)"
 
-# Réponse à /place. Placeholders : %amount% blocs plaçables, %price% prix d'un bloc, %time% secondes avant l'expiration.
-confirm-place:
-  - "&r"
-  - "&7&l« &e&lSH &8&l» &fCliquez dans votre inventaire sur le bloc que vous souhaitez placer."
-  - "&7&l« &e&lSH &8&l» &7Sélection: &e%amount% blocs &8| &7Coût: &e%price% SHCoins &7par bloc"
-  - "&7&l« &e&lSH &8&l» &7Tapez &6/place cancel &7pour annuler. (Expire dans &e%time%s&7)"
-  - "&r"
-
-# Réponse à /cut. Placeholders : %amount% blocs à couper, %price% prix d'un bloc, %total_price% prix total, %time% secondes
-# avant l'expiration, boutons %cut_button% et %cancel_button%.
-cut-question:
-  - "&r"
-  - "&7&l« &e&lSH &8&l» &7Couper &e%amount% blocs &7pour &e%total_price% SHCoins &7?"
-  - "&7&l« &e&lSH &8&l» %cut_button%  %cancel_button%  &8(expire dans %time% s)"
-  - "&7&oLes blocs coupés vont dans votre inventaire, sauf exception."
-  - "&r"
-cut-button: "&a&l[Couper]"
-cut-button-hover: "&a%amount% blocs &7à &a%price% SHCoins &7l'un, soit &a%total_price% SHCoins"
-cancel-button: "&c&l[Annuler]"
-cancel-button-hover: "&7Ne rien couper"
-
-# Fin de /cut. Placeholders : %amount% blocs coupés, %price% prix total.
-cut-success: "&7&l« &a&lSH &8&l» &a%amount% blocs &7récupérés pour &a%price% SHC&7."
-
-# Fin de /place. Placeholders : %amount% blocs posés, %type% type de bloc, %price% prix total.
-placed-success: "&7&l« &a&lSH &8&l» &a%amount% blocs de %type% &7placés pour &a%price% SHC&7."
-
-# Sous placed-success, quand des blocs venaient des autres pages d'inventaire. Placeholders : %amount% ces blocs.
-placed-from-pages: "&7&l« &a&lSH &8&l» &7Dont &a%amount% &7pris dans vos autres pages d'inventaire."
-
-# Fin d'une pose ou d'un remplacement arrêté avant la fin de la zone. Placeholders : %remaining% blocs qu'il reste à poser
-# ou à remplacer (at-least quand il y en a peut-être plus), %reason% un des textes stop-*, bouton %continue_button%.
-incomplete: "&7&l« &e&lSH &8&l» &7Il en reste &e%remaining%&7, %reason%&7. %continue_button%"
-at-least: "%amount% et plus"
-# Pourquoi elle s'est arrêtée (%max% : limite du groupe).
-stop-blocks: "&eplus de blocs"
-stop-money: "&eplus assez d'argent"
-stop-room: "&einventaire plein"
-stop-limit: "&elimite atteinte"
-continue-button: "&e&l[Continuer]"
-continue-button-hover:
-  - "&7Reprend là où ça s'est arrêté,"
-  - "&7avec les blocs que vous avez"
-# Bouton [Continuer] d'une pose déjà finie ou remplacée par une autre.
-continue-gone: "&7&l« &c&lSH &8&l» &7Cette pose ne peut &cplus être continuée&7."
-
-# Sous placed-success : le bouton qui défait ce /place. Placeholders : %time% durée (time-minutes ou time-seconds,
-# d'après undo-time de config.yml), bouton %undo_button%.
-undo-offer: "&7&l« &e&lSH &8&l» %undo_button% &7pendant &e%time%&7, perdu si vous quittez."
-time-minutes: "%amount% minutes"
-time-seconds: "%amount% secondes"
-undo-button: "&6&l[Défaire]"
-undo-button-hover:
-  - "&7Vous rend les blocs de cette pose encore"
-  - "&7en place, et leur part du prix"
-# /place défait. Placeholders : %amount% blocs rendus, %type% type de bloc, %price% argent rendu.
-undo-success: "&7&l« &a&lSH &8&l» &7Pose défaite, rendus : &a%amount% blocs &7et &a%price% SHC&7."
-# Suite : blocs de cette pose qui ne sont pas rendus. Placeholders : %amount% ces blocs.
-undo-missing: "&7&l« &e&lSH &8&l» &e%amount% &7non rendus : cassés, déplacés ou transformés."
-# Plus aucun bloc de la pose n'est en place.
-undo-nothing: "&7&l« &c&lSH &8&l» &7Plus aucun bloc de cette pose n'est &cen place&7."
-# Délai passé, pose déjà défaite, ou un autre /place a été fait depuis.
-undo-gone: "&7&l« &c&lSH &8&l» &7Ce /place ne peut &cplus être défait&7."
-# Action confirmée (bouton, clic sur un bloc, /cut confirm) depuis un autre monde que celui de la zone.
+# Il est dans un monde qui n'est pas celui des îles.
 other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
-# BuildStick : aucune action à défaire (délai passé, déjà défaite), puis blocs trop loin pour être changés.
+
+# Rien à défaire (délai passé, déjà défait), puis blocs trop loin pour être changés.
 undo-none: "&7&l« &c&lSH &8&l» &7Vous n'avez &crien à défaire&7."
 undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
 
-# Le joueur n'a pas assez d'argent. Placeholders : %missing% somme manquante.
-no-money: "&7&l« &c&lSH &8&l» &7Vous n'avez pas assez d'argent pour faire cela. Il vous manque &c%missing% SHCoins&7."
-
-# Le joueur n'a pas le bloc choisi dans son inventaire. Placeholders : %type% type de bloc.
-no-blocks: "&7&l« &c&lSH &8&l» &7Vous n'avez aucun bloc du type &c%type% &7dans votre inventaire."
-
-# L'objet cliqué pendant /place n'est pas un bloc, ou demande deux blocs (porte, lit, grande fleur).
+# Pas un bloc, ou un bloc en deux parties (porte, lit, grande fleur).
 invalid-block: "&7&l« &c&lSH &8&l» &cCet objet ne peut pas être placé."
 
-# L'objet cliqué pendant /place est nommé, enchanté, rempli (boîte de shulker) ou propre à un plugin (générateur...) :
-# /place le remplacerait par un bloc ordinaire.
-plain-blocks-only: "&7&l« &c&lSH &8&l» &7Seuls les &cblocs ordinaires &7peuvent être posés avec /place (pas d'objet nommé, enchanté ou rempli)."
+# Un objet nommé, enchanté, rempli (boîte de shulker) ou propre à un plugin (générateur...) : posé, il deviendrait un bloc ordinaire.
+plain-blocks-only: "&7&l« &c&lSH &8&l» &7Seuls les &cblocs ordinaires &7se posent avec un BuildStick (pas d'objet nommé, enchanté ou rempli)."
 
 # Le bloc est interdit à la pose. Placeholders : %type% type de bloc.
 banned-block-place: "&7&l« &c&lSH &8&l» &7Le bloc &c%type% &7ne peut pas être placé."
-
-# La sélection n'a aucun emplacement libre (air, eau...).
-no-placeable-blocks-in-selection: "&7&l« &c&lSH &8&l» &7Votre sélection ne contient aucun bloc où placer des blocs (air, eau, etc.)."
-
-# Fin de /cut ou d'un remplacement : des blocs qui gardent quelque chose (conteneur non vide, pupitre avec livre, disque, ruche habitée,
-# bannière à motifs, feu de camp garni) sont restés en place. Placeholders : %amount% blocs laissés.
-cut-kept-containers: "&7&l« &e&lSH &8&l» &e%amount% bloc(s) &7non vide(s) (coffre, four, ruche...) sont restés en place : videz-les d'abord."
-
-# /cut confirm ou remplacement : la sélection ne contient que des blocs non vides (voir cut-kept-containers).
-cut-kept-containers-only: "&7&l« &c&lSH &8&l» &7Votre sélection ne contient que des blocs &cnon vides &7(coffre, four, ruche...) : videz-les d'abord."
-
-# Remplacement fait depuis la fenêtre de /place. Placeholders : %amount% blocs remplacés, %old% bloc enlevé, %type% bloc
-# posé, %price% prix total.
-replaced-success: "&7&l« &a&lSH &8&l» &7Vous avez remplacé &a%amount% blocs &7pour &a%price% SHC&7."
-# Clic sur un bloc de l'inventaire avant d'avoir choisi celui à enlever.
-replace-choose-first: "&7&l« &c&lSH &8&l» &7Choisissez d'abord &cen haut &7le bloc à enlever."
-# Même bloc choisi des deux côtés. Placeholders : %type% type de bloc.
-replace-same-block: "&7&l« &c&lSH &8&l» &7C'est déjà le bloc à enlever, choisissez-en &cun autre&7."
-# Aucun bloc de la sélection ne peut être remplacé.
-replace-nothing: "&7&l« &c&lSH &8&l» &7Aucun bloc à &cremplacer &7dans votre sélection."
-# Les blocs enlevés ne tiendraient pas chez le joueur.
-replace-no-room: "&7&l« &c&lSH &8&l» &7Pas de &cplace &7chez vous pour les blocs enlevés."
-
-# La sélection n'a aucun bloc à couper.
-no-cuttable-blocks-in-selection: "&7&l« &c&lSH &8&l» &7Votre sélection ne contient aucun bloc à couper."
-
-# /cut : la sélection a plus de blocs que la limite du groupe. Placeholders : %max% cette limite.
-selection-too-large: "&7&l« &c&lSH &8&l» &7Sélection trop grande : &c%max% blocs &7au plus par /cut."
-
-# L'action en attente est annulée (commande d'annulation ou expiration).
-action-cancelled: "&7&l« &c&lSH &8&l» &7Action annulée."
-
-# Un /place du joueur ou de son île pose encore ses blocs (moins d'une seconde en général).
-action-in-progress: "&7&l« &6&lSH &8&l» &7Un &6/place &7est en cours sur votre île, réessayez dans un instant."
-
-# Annulation demandée sans action en attente.
-no-action: "&7&l« &c&lSH &8&l» &cVous n'avez aucune action en cours."
-
-# Erreur de WorldEdit pendant le comptage des blocs de /cut ou la lecture de la sélection de /place (rien n'est payé). Placeholders : %error% détail de l'erreur.
-count-error: "&7&l« &c&lSH &8&l» &7Erreur lors du comptage des blocs : &c%error%&7."
-
-# Erreur de WorldEdit pendant /place ou un remplacement : les objets et l'argent sont rendus. Placeholders : %error% détail de l'erreur.
-worldedit-error: "&7&l« &c&lSH &8&l» &7Une erreur WorldEdit est survenue, vos &eobjets &7et votre &eargent &7vous ont été rendus : &c%error%&7."
-
-# Erreur interne après un paiement, ou en défaisant une pose.
-internal-error: "&7&l« &c&lSH &8&l» &7Une erreur interne est survenue. Veuillez contacter un &cadministrateur&7."
-
-# Le retrait de l'argent a échoué pendant /place ou /cut.
-no-money-transaction-failed: "&7&l« &c&lSH &8&l» &7La &ctransaction &7a échoué, aucun argent n'a été retiré."
-
-# ----------------------------------------------------------------#
-#                 Fenêtre de /place (place-menu)                  #
-# ----------------------------------------------------------------#
-# En haut les choix, dessous l'inventaire du joueur où il clique le bloc à poser. Les icônes sont dans config.yml
-# (menu-icons).
-menu-title: "&8&lMenu &8| Placer des blocs"
-# Icône du haut. Placeholders : %price% prix d'un bloc posé, %max% limite du groupe.
-menu-info-name: "&6&lVotre sélection"
-menu-info-lore:
-  - ""
-  - "&8&l« &7Choisissez une &eforme&7, puis cliquez"
-  - "&7dessous, dans votre inventaire,"
-  - "&7le &ebloc à poser &8&l»"
-  - ""
-  - "&8&l ▪ &7Prix: &e%price% SHCoins &7par bloc"
-  - "&8&l ▪ &7Limite: &e%max% blocs &7par action"
-
-# Les quatre formes, puis leur description commune. Placeholders : %description% le texte de la forme, %amount%
-# emplacements libres (menu-amount-limit quand la limite du groupe est atteinte), %price% prix pour tous, %choice%
-# menu-shape-chosen ou menu-shape-choose.
-menu-full-name: "&ePlein"
-menu-full-description: "&7Toute la zone"
-menu-walls-name: "&eMurs"
-menu-walls-description: "&7Les côtés, sans sol ni plafond"
-menu-floor-name: "&eSol"
-menu-floor-description: "&7La couche du bas"
-menu-outline-name: "&eContour"
-menu-outline-description: "&7Murs, sol et plafond, l'intérieur reste vide"
-menu-shape-lore:
-  - ""
-  - "&8&l« %description% &8&l»"
-  - ""
-  - "&8&l ▪ &7Emplacements libres: &e%amount%"
-  - "&8&l ▪ &7Prix pour tous: &e%price% SHCoins"
-  - ""
-  - "%choice%"
-menu-amount-limit: "%amount% &7(votre limite)"
-menu-shape-chosen: "&a&lCHOISIE"
-menu-shape-choose: "&7&o(( &a&oCliquez pour choisir &7&o))"
-
-# Bouton de la page de remplacement. Placeholders : %price% prix d'un bloc remplacé.
-menu-replace-name: "&eRemplacer un bloc"
-menu-replace-lore:
-  - ""
-  - "&8&l« &7Change un bloc de la zone"
-  - "&7contre un autre, en une fois &8&l»"
-  - ""
-  - "&8&l ▪ &7Prix: &e%price% SHCoins &7par bloc"
-  - "&8    (/cut et /place réunis)"
-  - ""
-  - "&7&o(( &e&oCliquez pour ouvrir &7&o))"
-menu-cancel-name: "&cAnnuler &7(Clic)"
-menu-back-name: "&c⤾ Retour &7(Clic)"
-
-# Page de remplacement : une icône par bloc de la zone. Placeholders de l'icône du haut : %price% prix d'un bloc
-# remplacé, %max% limite du groupe, %more% la ligne menu-replace-more (%shown% blocs affichés) s'il y en a trop.
-menu-replace-title: "&8&lMenu &8| Remplacer un bloc"
-menu-replace-info-name: "&6&lRemplacer un bloc"
-menu-replace-info-lore:
-  - ""
-  - "&8&l« &7Choisissez ici le bloc à &eenlever&7, puis"
-  - "&7cliquez dessous, dans votre inventaire,"
-  - "&7celui à &emettre à la place &8&l»"
-  - ""
-  - "&8&l ▪ &7Prix: &e%price% SHCoins &7par bloc"
-  - "&8&l ▪ &7Limite: &e%max% blocs &7par action"
-  - "&8&l ▪ &7Un remplacement ne se défait pas"
-  - "%more%"
-menu-replace-more: "&8&l ▪ &7Seuls les &e%shown% &7blocs les plus nombreux sont là"
-# Un bloc de la zone. Placeholders : %block% son nom, %amount% combien il y en a, %price% prix pour tous (au plus la
-# limite du groupe), %returned% menu-block-returned ou menu-block-lost, %choice% menu-block-chosen ou menu-block-choose.
-menu-block-name: "&e%block%"
-menu-block-lore:
-  - ""
-  - "&8&l ▪ &7Dans la zone: &e%amount%"
-  - "&8&l ▪ &7Prix pour tous: &e%price% SHCoins"
-  - "%returned%"
-  - ""
-  - "%choice%"
-menu-block-returned: "&8&l ▪ &7Les blocs enlevés vous reviennent"
-menu-block-lost: "&8&l ▪ &cCe bloc est perdu, comme avec /cut"
-menu-block-chosen:
-  - "&a&lCHOISI"
-  - "&7&o(( &a&oCliquez le nouveau bloc dans votre inventaire &7&o))"
-menu-block-choose: "&7&o(( &a&oCliquez pour l'enlever &7&o))"
 
 # /shworldeditjoueur sans sous-commande ou avec une sous-commande inconnue.
 # Placeholders : %commands% sous-commandes que l'expéditeur peut utiliser.
@@ -272,15 +55,10 @@ reload-failed: "&7&l« &c&lSH &8&l» &7Rechargement &cimpossible &7: &c%file% &7
 # /shworldeditjoueur info <joueur> : joueur absent ou hors ligne. Placeholders : %player% nom demandé.
 player-not-found: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est &cpas en ligne&7."
 
-# /shworldeditjoueur info. Placeholders : %player% joueur, %group% palier appliqué, %max% blocs maximum par action,
-# %place_price% et %cut_price% prix d'un bloc, %pending% action en attente (info-pending-*).
+# /shworldeditjoueur info. Placeholders : %player% joueur, %group% palier appliqué, %max% blocs au plus par clic.
 info:
   - "&7&l« &e&lSH &8&l» &7Palier de &e%player% &7: &e%group%"
-  - "&7&l« &e&lSH &8&l» &7Limite : &e%max% blocs &7par action &8| &7/place : &e%place_price% &7par bloc &8| &7/cut : &e%cut_price% &7par bloc"
-  - "&7&l« &e&lSH &8&l» &7Action en attente : &e%pending%"
-info-pending-none: "aucune"
-info-pending-place: "/place"
-info-pending-cut: "/cut"
+  - "&7&l« &e&lSH &8&l» &7Limite : &e%max% blocs &7par clic"
 
 # /shworldeditjoueur sticks. Placeholders : %cost% BuildSticks en main et leur coût par tick, puis une ligne par sorte :
 # %stick% son id, %name% son nom, %blocks% ses blocs.
@@ -322,11 +100,14 @@ stick-pull-tap: "&fAccroupi + clic &7: tirer une face"
 stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-done-remove: "&#ffb066%amount% blocs enlevés &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-undone: "&7Défait : &a%amount% blocs &7sont comme avant"
+# Il n'a plus les objets des autres : ceux-là attendent encore.
+stick-bar-undone-part: "&#ffcf5cDéfait : %amount% blocs &8• &7il vous manque les objets des autres"
 stick-bar-chosen: "&7Vous posez maintenant &d%type%"
 # Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
 stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
 stick-bar-more: "&#ffcf5cEncore %amount% blocs &8• &7cliquez pour continuer"
 stick-bar-full: "&#ffcf5cVotre inventaire est plein"
+stick-bar-worn: "&#ffcf5cCe BuildStick n'a plus assez de blocs pour ça"
 # Il ne peut pas.
 stick-bar-no-block: "&7Vous n'avez aucun bloc du type &c%type%"
 stick-bar-no-block-zone: "&7Vous n'avez aucun bloc du type &c%type% &8• &7la zone vous attend"

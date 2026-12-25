@@ -11,11 +11,12 @@ import java.util.stream.IntStream;
  * Les poses qu'on peut encore défaire, et la pose à laquelle chaque bloc appartient.
  *
  * <p>Un bloc appartient à la dernière pose qui l'a mis, et à elle seule. Tout ce qui change cette position ensuite
- * (casse, bloc reposé à la main, piston, autre pose, /cut, remplacement) l'en retire pour de bon ({@link #touch}) : un
- * bloc identique remis au même endroit n'est plus « de cette pose » et ne sera jamais rendu.
+ * (casse, bloc reposé à la main, piston, autre pose) l'en retire pour de bon ({@link #touch}) : un bloc identique remis au
+ * même endroit n'est plus « de cette pose » et ne sera jamais rendu.
  *
- * <p>Une pose se défait une seule fois : {@link #claim} la retire en rendant ses blocs. Un joueur n'a qu'une pose à
- * défaire, la dernière. Rien n'est écrit sur disque : une déconnexion ou un redémarrage oublie tout.
+ * <p>Une pose grandit pendant qu'elle se fait ({@link #extend}), et se défait en partant de la fin, chaque bloc une seule
+ * fois : {@link #claim} les retire en les rendant. Un joueur n'a qu'une pose à défaire, la dernière. Rien n'est écrit sur
+ * disque : une déconnexion ou un redémarrage oublie tout.
  *
  * <p>Concurrent : les événements de blocs arrivent des threads des mondes.
  *
@@ -29,7 +30,7 @@ final class UndoLedger<T> {
         final UUID owner;
         final UUID world;
         final T data;
-        private final long[] positions;
+        private volatile long[] positions;
 
         private Pose(int id, UUID owner, UUID world, long[] positions, T data) {
             this.id = id;
@@ -62,6 +63,20 @@ final class UndoLedger<T> {
         return pose;
     }
 
+    /** Ces blocs suivent ceux de cette pose : ils en font partie. Sans effet si elle n'est plus défaisable. */
+    void extend(Pose<T> pose, long[] positions) {
+        if (lastOf.get(pose.owner) != pose) {
+            return;
+        }
+        long[] before = pose.positions, all = Arrays.copyOf(before, before.length + positions.length);
+        System.arraycopy(positions, 0, all, before.length, positions.length);
+        pose.positions = all;
+        Map<Long, Pose<T>> index = blocks.computeIfAbsent(pose.world, w -> new ConcurrentHashMap<>());
+        for (long position : positions) {
+            index.put(position, pose);
+        }
+    }
+
     /** Vrai quand aucune pose n'est défaisable : les événements de blocs n'ont rien à faire. */
     boolean isEmpty() {
         return lastOf.isEmpty();
@@ -82,33 +97,38 @@ final class UndoLedger<T> {
     }
 
     /**
-     * Numéro (dans l'ordre de {@link #record}) des blocs qui appartiennent encore à cette pose, sans la prendre : de quoi voir
-     * si elle peut se défaire avant {@link #claim}.
+     * Les blocs qui appartiennent encore à cette pose, du numéro {@code from} jusqu'au dernier, sans les prendre : de quoi voir s'ils
+     * peuvent se défaire avant {@link #claim}.
+     *
+     * @return leurs numéros, comptés depuis {@code from}
      */
-    int[] still(Pose<T> pose) {
+    int[] still(Pose<T> pose, int from) {
         Map<Long, Pose<T>> index = blocks.getOrDefault(pose.world, Map.of());
-        return IntStream.range(0, pose.positions.length).filter(i -> index.get(pose.positions[i]) == pose).toArray();
+        long[] positions = pose.positions;
+        return IntStream.range(0, positions.length - from).filter(i -> index.get(positions[from + i]) == pose).toArray();
+    }
+
+    /** Combien de blocs cette pose a encore à défaire. */
+    int size(Pose<T> pose) {
+        return pose.positions.length;
     }
 
     /**
-     * Prend la pose pour la défaire. Un seul appel réussit, même avec deux clics en même temps.
+     * Prend les blocs de cette pose à partir du numéro {@code from}, pour les défaire : elle s'arrête désormais juste avant. À 0, il n'en reste rien.
      *
-     * @return numéro (dans l'ordre de {@link #record}) des blocs qui appartiennent encore à cette pose, ou null si elle
-     * n'est plus défaisable (déjà défaite, remplacée, expirée, joueur parti)
+     * @return faux si elle n'est plus défaisable (remplacée, expirée, joueur parti)
      */
-    int[] claim(Pose<T> pose) {
-        if (!lastOf.remove(pose.owner, pose)) {
-            return null;
+    boolean claim(Pose<T> pose, int from) {
+        if (from == 0 ? !lastOf.remove(pose.owner, pose) : lastOf.get(pose.owner) != pose) {
+            return false;
         }
-        int[] still = new int[pose.positions.length];
-        int count = 0;
-        Map<Long, Pose<T>> index = blocks.get(pose.world);
-        for (int i = 0; index != null && i < pose.positions.length; i++) {
-            if (index.remove(pose.positions[i], pose)) {
-                still[count++] = i;
-            }
+        long[] positions = pose.positions;
+        Map<Long, Pose<T>> index = blocks.getOrDefault(pose.world, Map.of());
+        for (int i = from; i < positions.length; i++) {
+            index.remove(positions[i], pose);
         }
-        return Arrays.copyOf(still, count);
+        pose.positions = Arrays.copyOf(positions, from);
+        return true;
     }
 
     /**

@@ -12,16 +12,18 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.IntFunction;
 
 /**
  * Change des blocs un par un, comme le serveur le fait pour un joueur : lui et ses voisins ne reçoivent que ces blocs.
  *
  * <p>FAWE réécrit des chunks entiers, refait la lumière de chacun et des huit autour, puis les renvoie tous à chaque joueur
- * proche. Cela convient à un /place de temps en temps, pas à un outil qui sert à chaque clic : neuf blocs posés au croisement
- * de quatre chunks en renvoyaient seize, 325 Ko par joueur, contre moins de 1 Ko ainsi.
+ * proche : neuf blocs posés au croisement de quatre chunks en renverraient seize, 325 Ko par joueur, contre moins de 1 Ko ainsi.
  *
  * <p>Les journaux qui écoutent WorldEdit (Prism) voient la même chose qu'avec FAWE : une édition au nom du joueur, puis
  * chaque bloc changé. Rien n'entre dans l'historique de FAWE. Thread principal.
@@ -29,6 +31,8 @@ import java.util.function.IntFunction;
 final class DirectEdit extends AbstractDelegateExtent {
 
     private final org.bukkit.World world;
+    /** Le même état revient des centaines de fois : traduit une seule. */
+    private final Map<Object, BlockData> known = new HashMap<>();
 
     private DirectEdit(World world) {
         super(world);
@@ -65,7 +69,11 @@ final class DirectEdit extends AbstractDelegateExtent {
 
     @Override
     public <T extends BlockStateHolder<T>> boolean setBlock(int x, int y, int z, T block) throws WorldEditException {
-        world.getBlockAt(x, y, z).setBlockData(BukkitAdapter.adapt(block), false);
+        BlockData data = known.get(block);
+        if (data == null) {
+            known.put(block, data = BukkitAdapter.adapt(block));
+        }
+        world.getBlockAt(x, y, z).setBlockData(data, false);
         return true;
     }
 

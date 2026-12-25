@@ -21,10 +21,9 @@ public final class StickSettings {
      * @param id     sa clé dans le fichier, écrite sur les objets donnés
      * @param blocks blocs que change un BuildStick neuf
      * @param image  l'outil qu'on voit dans la barre
-     * @param model  son modèle dans SH3DItems, vide : aucun
      * @param look   l'empreinte de son apparence : quand elle change, ceux qui circulent sont refaits
      */
-    record Kind(String id, int blocks, String name, List<String> description, Material image, String model, int look) {
+    record Kind(String id, int blocks, String name, List<String> description, Material image, int look) {
     }
 
     /** Jusqu'où porte un BuildStick, en blocs : au-delà, le jeu lui-même n'accepte plus de clic. */
@@ -36,16 +35,17 @@ public final class StickSettings {
     final double visible;
     /** Combien de temps une zone attend un joueur parti (ms). */
     final long kept;
-    final boolean announce;
+    /** Le temps que les grandes zones de tous les joueurs prennent ensemble au serveur, par tick (ns). */
+    final long budget;
     private final Map<String, Material> icons;
 
-    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, boolean announce, Map<String, Material> icons) {
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, long budget, Map<String, Material> icons) {
         this.kinds = kinds;
         this.reach = reach;
         this.side = side;
         this.visible = visible;
         this.kept = kept;
-        this.announce = announce;
+        this.budget = budget;
         this.icons = icons;
     }
 
@@ -67,9 +67,9 @@ public final class StickSettings {
             if (image == null || !image.isItem() || image.isAir()) {
                 image = Material.GOLDEN_SHOVEL;
             }
-            String name = s.getString("name", id), model = s.getString("model", "");
+            String name = s.getString("name", id);
             List<String> description = List.copyOf(s.getStringList("description"));
-            kinds.put(id, new Kind(id, blocks, name, description, image, model, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
+            kinds.put(id, new Kind(id, blocks, name, description, image, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
         }
         Map<String, Material> icons = new HashMap<>();
         for (String key : List.of("set", "remove", "aimed", "undo")) {
@@ -77,7 +77,7 @@ public final class StickSettings {
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
         return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 256), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
-            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, yaml.getBoolean("announce-merges", true), icons);
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.2, 20) * 1_000_000), icons);
     }
 
     Material icon(String key) {

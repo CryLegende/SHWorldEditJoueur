@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Annonce des blocs posés par /place : les bonnes positions, en lecture seule, et rien tant que la config ne le demande pas. */
+/** Annonce des blocs posés : les bonnes positions, en lecture seule, et rien tant que la config ne le demande pas. */
 class PlacedBlocksTest {
 
     @Test
@@ -26,7 +26,7 @@ class PlacedBlocksTest {
         Positions placed = new Positions(2);
         placed.add(-1200, -64, 7, 'a');
         placed.add(1199, 319, -8, 'b');
-        PlayerPlaceBlocksEvent event = new PlayerPlaceBlocksEvent(null, null, placed.placed(Material.IRON_ORE));
+        PlayerPlaceBlocksEvent event = new PlayerPlaceBlocksEvent(null, null, placed.placed(i -> Material.IRON_ORE));
         assertEquals(List.of(new PlacedBlock(-1200, -64, 7, Material.IRON_ORE), new PlacedBlock(1199, 319, -8, Material.IRON_ORE)), event.getBlocks());
         assertThrows(UnsupportedOperationException.class, () -> event.getBlocks().clear());
     }

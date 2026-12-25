@@ -8,6 +8,7 @@ import com.github.retrooper.packetevents.util.Vector3f;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
@@ -28,18 +29,20 @@ import java.util.UUID;
 /** Les blocs montrés d'avance, un par case. Ils n'existent que chez le porteur du BuildStick. */
 final class GhostBlocks {
 
-    /** Un bloc qui viendra dans le vide se montre plus petit ; celui qui en remplacera un autre le recouvre tout juste. */
-    static final double NEW = 0.5, OVER = 1.014;
+    /** Un bloc qui viendra dans le vide se montre plus petit, et entier dès que le bouton s'enfonce ; celui qui en remplacera un autre le recouvre tout juste. */
+    static final double NEW = 0.5, WHOLE = 1, OVER = 1.014;
+    /** Celui qui suit le regard glisse d'une case à l'autre en tant de ticks, et saute au-delà de tant de blocs. */
+    private static final int GLIDE = 2, JUMP = 4;
 
     static final class Ghost {
         final int id = SpigotReflectionUtil.generateEntityId();
         final BlockData block;
-        /** Sa taille voulue ; il naît invisible et ne grandit qu'au tick d'après, quand le client l'a déjà dessiné une fois. */
         double size;
-        private boolean grown;
+        private int light;
 
-        private Ghost(BlockData block) {
+        private Ghost(BlockData block, int light) {
             this.block = block;
+            this.light = light;
         }
     }
 
@@ -49,11 +52,6 @@ final class GhostBlocks {
     /** {@code batch} : où il écrit ce qu'il faut dire au client. */
     GhostBlocks(List<PacketWrapper<?>> batch) {
         this.batch = batch;
-    }
-
-    /** Ceux nés au tick d'avant prennent leur taille. */
-    void tick() {
-        for (Ghost g : cells.values()) if (!g.grown) grow(g, g.size, 3);
     }
 
     /** Montre ces cases, chacune à sa taille, et retire les autres. */
@@ -68,13 +66,34 @@ final class GhostBlocks {
         wanted.forEach((c, size) -> {
             Ghost g = cells.get(c);
             if (g == null) {
-                cells.put(c, g = spawn(c, block, light(c, world, size > 1)));
-                g.size = size;
+                cells.put(c, spawn(c, block, light(c, world, size > 1), size));
             } else if (g.size != size) {
-                if (g.grown) grow(g, size, 3);
-                g.size = size;
+                grow(g, size, 2);
             }
         });
+    }
+
+    /** Un seul bloc, qui suit le regard : le même glisse jusqu'à sa nouvelle case, au lieu de s'éteindre ici pour renaître là. */
+    void follow(Cell c, double size, BlockData block, World world) {
+        Map.Entry<Cell, Ghost> now = cells.size() == 1 ? cells.entrySet().iterator().next() : null;
+        Cell from = now == null ? null : now.getKey();
+        if (now == null || from.equals(c) || !now.getValue().block.equals(block)
+            || Math.abs(from.x() - c.x()) + Math.abs(from.y() - c.y()) + Math.abs(from.z() - c.z()) > JUMP) {
+            show(Map.of(c, size), block, world);
+            return;
+        }
+        Ghost g = now.getValue();
+        cells.clear();
+        cells.put(c, g);
+        batch.add(new WrapperPlayServerEntityTeleport(g.id, new Vector3d(c.x(), c.y(), c.z()), 0, 0, false));
+        int light = light(c, world, size > 1);
+        if (light != g.light) {
+            g.light = light;
+            batch.add(new WrapperPlayServerEntityMetadata(g.id, List.of(new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, light))));
+        }
+        if (g.size != size) {
+            grow(g, size, GLIDE);
+        }
     }
 
     void clear() {
@@ -87,16 +106,18 @@ final class GhostBlocks {
         if (!ids.isEmpty()) batch.add(new WrapperPlayServerDestroyEntities(ids.stream().mapToInt(i -> i).toArray()));
     }
 
-    private Ghost spawn(Cell c, BlockData block, int light) {
-        Ghost g = new Ghost(block);
+    private Ghost spawn(Cell c, BlockData block, int light, double size) {
+        Ghost g = new Ghost(block, light);
+        g.size = size;
         batch.add(new WrapperPlayServerSpawnEntity(g.id, Optional.of(UUID.randomUUID()), EntityTypes.BLOCK_DISPLAY, new Vector3d(c.x(), c.y(), c.z()), 0f, 0f, 0f, 0, Optional.empty()));
         batch.add(new WrapperPlayServerEntityMetadata(g.id, List.of(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, state(block)), new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, light),
-            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, offset(block, 0.01)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(0.01f, 0.01f, 0.01f)))));
+            new EntityData<>(Numeros.DUREE_DEPLACEMENT, EntityDataTypes.INT, GLIDE), new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, offset(block, size)),
+            new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) size, (float) size, (float) size)))));
         return g;
     }
 
     void grow(Ghost g, double s, int ticks) {
-        g.grown = true;
+        g.size = s;
         batch.add(new WrapperPlayServerEntityMetadata(g.id, List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
             new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, offset(g.block, s)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) s, (float) s, (float) s)))));
     }

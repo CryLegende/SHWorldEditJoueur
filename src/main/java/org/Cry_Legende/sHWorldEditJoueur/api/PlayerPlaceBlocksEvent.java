@@ -10,12 +10,11 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Blocs que le plugin vient de poser pour un joueur, sur le thread principal, dans le même tick : /place, ou nouveaux blocs d'un
- * remplacement ({@link PlayerCutBlocksEvent} a déjà annoncé les anciens). Seulement ceux qui sont vraiment en place. Aucun
- * BlockPlaceEvent n'est envoyé pour eux.
+ * Blocs qu'un BuildStick vient de poser pour un joueur, sur le thread principal, dans le même tick ({@link PlayerCutBlocksEvent} a
+ * déjà annoncé ceux qu'ils remplacent). Seulement ceux qui sont vraiment en place. Aucun BlockPlaceEvent n'est envoyé pour eux.
  * <p>
  * Un plugin qui distingue les blocs posés par un joueur des blocs naturels (métiers, quêtes) les note ici, et les oublie quand
- * {@link PlayerCutBlocksEvent} les annonce retirés. Les blocs sont déjà posés et payés : l'événement ne s'annule pas.
+ * {@link PlayerCutBlocksEvent} les annonce retirés. Les blocs sont déjà posés : l'événement ne s'annule pas.
  * <p>
  * Envoyé seulement si {@code settings.annoncer-blocs-poses} vaut true dans config.yml.
  */

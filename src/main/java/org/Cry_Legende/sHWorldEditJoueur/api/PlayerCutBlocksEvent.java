@@ -14,11 +14,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Blocs que le plugin vient de retirer pour un joueur, sur le thread principal, juste avant qu'il reçoive les objets :
- * /cut, blocs enlevés par un remplacement (le nouveau bloc est déjà à leur place), ou /place défait.
+ * Blocs qu'un BuildStick vient de retirer pour un joueur, sur le thread principal, juste avant qu'il reçoive les objets :
+ * blocs enlevés, blocs remplacés (le nouveau est déjà à leur place), ou blocs posés qui se défont.
  * <p>
  * Un plugin qui garde des données sur un de ces blocs (ailleurs que dans le bloc lui-même) peut remplacer ce que le
- * joueur reçoit pour ce bloc, par exemple le même bloc avec ses données. Les blocs sont déjà retirés et payés :
+ * joueur reçoit pour ce bloc, par exemple le même bloc avec ses données. Les blocs sont déjà retirés :
  * l'événement ne s'annule pas.
  */
 public final class PlayerCutBlocksEvent extends PlayerEvent {

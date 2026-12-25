@@ -2,103 +2,40 @@
 #                Configuration de SHWorldEditJoueur               #
 # ----------------------------------------------------------------#
 #
-# Permet aux joueurs de placer ou de couper les blocs de leur sélection WorldEdit sur leur île,
-# contre de l'argent (Vault), avec une limite de blocs et un prix par groupe.
+# Les joueurs posent et enlèvent des blocs sur leur île avec un BuildStick : d'un clic, ou par zones dessinées du regard. Il
+# s'use d'un point par bloc et ne coûte rien d'autre. L'objet, sa portée et ses icônes se règlent dans buildsticks.yml ; ici, ce
+# qu'on a le droit d'en faire.
 #
-# Le BuildStick fait la même chose d'un geste et sans prix : il s'use d'un point par bloc (buildsticks.yml). Les réglages d'ici
-# valent aussi pour lui : max-blocks de chaque groupe, undo-time, annoncer-blocs-poses, replace-give, banned-blocks et
-# protected-metadata. Seuls les prix, les sons et la fenêtre de /place ne servent qu'aux commandes.
+# Un membre d'île s'en sert si le chef lui laisse le privilège SHWORLDEDIT_USE (/is permissions).
 #
 # Commandes :
-#   /place (alias /p)   Ouvre la fenêtre de pose : forme (plein, murs, sol, contour) ou remplacement d'un bloc par un
-#                       autre, puis clic sur le bloc à poser dans l'inventaire. Les blocs viennent de l'inventaire porté,
-#                       puis des autres pages d'inventaire (SHInventoryPages).
-#   /place cancel       Annule l'action en attente.
-#   /place continuer    Reprend la dernière pose arrêtée avant la fin de la zone (bouton [Continuer]).
-#   /place defaire      Rend les blocs encore en place du dernier /place et leur part du prix (bouton [Défaire]).
-#   /cut                Coupe les blocs de la sélection et rend les objets.
-#   /cut confirm        Confirme la coupe (bouton [Couper]).
-#   /cut cancel         Annule l'action en attente (bouton [Annuler]).
-#   /shworldeditjoueur reload   (alias /shwe, console comprise)   Recharge config.yml, messages.yml et buildsticks.yml : prix, limites,
-#                       groupes, blocs interdits, objets rendus, sons, textes. Un fichier YAML invalide laisse l'ancienne
-#                       configuration en place et affiche le fichier et la ligne. Les actions en attente ne changent pas.
-#   /shworldeditjoueur info [joueur]   Palier que le plugin applique à un joueur : groupe, limite de blocs, prix, action
-#                       en attente (console : le joueur est obligatoire, en ligne).
+#   /shworldeditjoueur reload   (alias /shwe, console comprise)   Recharge config.yml, messages.yml et buildsticks.yml. Un fichier
+#                       YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne.
+#   /shworldeditjoueur info [joueur]   Palier que le plugin applique à un joueur : son groupe et sa limite de blocs (console : le
+#                       joueur est obligatoire, en ligne).
 #   /shworldeditjoueur sticks   Les BuildSticks de buildsticks.yml, et ce qu'ils coûtent au serveur.
 #   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs.
 #
 # Permissions :
-#   shworldeditjoueur.use                Utiliser /place et /cut (tous les joueurs par défaut).
 #   shworldeditjoueur.buildstick         Se servir d'un BuildStick (tous les joueurs par défaut).
 #   shworldeditjoueur.group.<groupe>     Appartenir à un groupe de la section groups : default (tous), vip, vip+, vipelite
 #                                        (op par défaut). Le nœud est construit avec la clé du groupe : un groupe
 #                                        « youtube » ajouté à groups demande shworldeditjoueur.group.youtube, à accorder
 #                                        dans LuckPerms.
 #   shworldeditjoueur.admin              Toutes les sous-commandes de /shworldeditjoueur (op par défaut).
-#   shworldeditjoueur.admin.reload       /shworldeditjoueur reload (op par défaut).
-#   shworldeditjoueur.admin.info         /shworldeditjoueur info (op par défaut).
-#   shworldeditjoueur.admin.sticks       /shworldeditjoueur sticks (op par défaut).
-#   shworldeditjoueur.admin.give         /shworldeditjoueur give (op par défaut).
+#   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks ou give (op par défaut).
 #
-# Les textes sont dans messages.yml. Le journal des /place et /cut est écrit dans le fichier « actions » de SHLogs.
+# Les textes sont dans messages.yml. Chaque action s'écrit dans le fichier « actions » de SHLogs.
 settings:
-  # Son joué à la fin d'un /place (nom de son ou clé minecraft:..., vide ou none = pas de son).
-  build-sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
-  # Volume du son de fin de /place.
-  build-sound-volume: 0.35
-  # Hauteur du son de fin de /place.
-  build-sound-pitch: 1.2
-  # Son joué à la fin d'un /cut (nom de son ou clé minecraft:..., vide ou none = pas de son).
-  cut-sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
-  # Volume du son de fin de /cut.
-  cut-sound-volume: 0.35
-  # Hauteur du son de fin de /cut.
-  cut-sound-pitch: 1.2
-  # Son d'un choix dans la fenêtre de /place : forme ou bloc à remplacer (vide ou none = pas de son).
-  choice-sound: "UI_BUTTON_CLICK"
-  choice-sound-volume: 0.25
-  choice-sound-pitch: 1.0
-  # Son d'un passage d'une page à l'autre de la fenêtre de /place (vide ou none = pas de son).
-  page-sound: "ITEM_BOOK_PAGE_TURN"
-  page-sound-volume: 0.8
-  page-sound-pitch: 1.0
-  # Son d'un clic refusé : objet qui ne se pose pas, rien à remplacer (vide ou none = pas de son).
-  refusal-sound: "ENTITY_VILLAGER_NO"
-  refusal-sound-volume: 0.6
-  refusal-sound-pitch: 1.0
-  # Mot qui annule l'action en attente (/place <mot>, /cut <mot>).
-  cancel-word: "cancel"
-  # Mot qui confirme la coupe en attente (/cut <mot>).
-  confirm-word: "confirm"
-  # Secondes avant qu'une action en attente de confirmation expire. Le délai ne court pas tant que la fenêtre de /place
-  # est ouverte.
-  cancel-time: 20
-
-  # true : /place ouvre une fenêtre pour choisir la forme de la pose ou un bloc à remplacer ; le bloc à poser se clique
-  # dessous, dans l'inventaire. Fermée sans choix, la pose reste en attente d'un clic dans l'inventaire.
-  # false : pas de fenêtre, /place attend le clic dans l'inventaire et remplit toute la sélection.
-  place-menu: true
-  # Secondes pendant lesquelles le bouton [Défaire] marche après un /place, et pendant lesquelles la dernière action du
-  # BuildStick se défait. 0 : rien ne se défait, pas de bouton.
+  # Secondes pendant lesquelles un joueur peut défaire la dernière action de son BuildStick (0 : jamais).
   undo-time: 300
-  # true : les blocs posés par /place ou au BuildStick, remplacements compris, sont annoncés aux autres plugins. SHJobs et
-  # SHQuetes les comptent alors comme posés par un joueur : recassés, ils ne rapportent rien, ni pour un métier ni pour une
-  # quête.
+  # true : les blocs posés sont annoncés aux autres plugins. SHJobs et SHQuetes les comptent alors comme posés par un joueur :
+  # recassés, ils ne rapportent rien, ni pour un métier ni pour une quête.
   # false : ils passent pour des blocs naturels et rapportent comme eux.
   annoncer-blocs-poses: false
-  # Icônes de la fenêtre de /place.
-  menu-icons:
-    info: "GOLDEN_AXE"
-    full: "STONE_BRICKS"
-    walls: "STONE_BRICK_WALL"
-    floor: "STONE_BRICK_SLAB"
-    outline: "GLASS"
-    replace: "BRUSH"
-    cancel: "BARRIER"
-    back: "PAPER"
 
-  # Objet rendu par /cut à la place du bloc coupé, comme sans Toucher de soie.
-  # Format "BLOC_COUPE:OBJET_RENDU" ou "BLOC_COUPE:OBJET_RENDU;quantité". AIR ne rend rien.
+  # Objet rendu à la place du bloc enlevé, comme sans Toucher de soie.
+  # Format "BLOC_ENLEVÉ:OBJET_RENDU" ou "BLOC_ENLEVÉ:OBJET_RENDU;quantité". AIR ne rend rien.
   # Les autres blocs (pierre, minerais...) rendent leur objet habituel sans être listés.
   replace-give:
     - "GLASS:AIR"
@@ -110,7 +47,7 @@ settings:
   # ajoutés par une mise à jour du jeu. Familles utiles : #minecraft:all_signs (panneaux), #minecraft:beds (lits),
   # #minecraft:copper_chests, #minecraft:shulker_boxes, #minecraft:doors, #minecraft:banners, #minecraft:candles.
   banned-blocks:
-    # Blocs que /cut ne coupe jamais.
+    # Blocs qu'un BuildStick n'enlève ni ne remplace jamais.
     cut:
       - "CHEST"
       - "TRAPPED_CHEST"
@@ -130,7 +67,7 @@ settings:
       - "CREAKING_HEART"
       - "RESPAWN_ANCHOR"
       - "BEE_NEST"
-    # Blocs que /place ne pose jamais.
+    # Blocs qu'un BuildStick ne pose jamais.
     place:
       - "CHEST"
       - "TRAPPED_CHEST"
@@ -147,37 +84,26 @@ settings:
       - "BUDDING_AMETHYST"
       - "RESPAWN_ANCHOR"
 
-  # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : /cut ne coupe pas
-  # ces blocs et /place ne les remplit pas. « elitegenerator » = bloc d'un générateur EliteGenerator, « shcoffres » = coffre
-  # amélioré de SHCoffres.
+  # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : un BuildStick n'y touche pas.
+  # « elitegenerator » = bloc d'un générateur EliteGenerator, « shcoffres » = coffre amélioré de SHCoffres.
   protected-metadata:
     - "elitegenerator"
     - "shcoffres"
 
-# Limites et prix de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
+# Limite de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
 # shworldeditjoueur.group.<nom>.
 #   priority      Priorité du groupe (la plus haute est vérifiée en premier).
-#   max-blocks    Nombre maximum de blocs par action, au BuildStick aussi (0 = pas de limite).
-#   place-price   Prix d'un bloc posé avec /place.
-#   cut-price     Prix d'un bloc coupé avec /cut. Un bloc remplacé par un autre coûte les deux prix.
+#   max-blocks    Nombre de blocs changés au plus en un clic (0 = pas de limite).
 groups:
   vipelite:
     priority: 4
     max-blocks: 5000
-    place-price: 25
-    cut-price: 25
   vip+:
     priority: 3
     max-blocks: 3000
-    place-price: 30
-    cut-price: 30
   vip:
     priority: 2
     max-blocks: 1000
-    place-price: 32
-    cut-price: 32
   default:
     priority: 1
     max-blocks: 500
-    place-price: 34
-    cut-price: 34

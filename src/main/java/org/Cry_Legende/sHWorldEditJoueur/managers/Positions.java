@@ -1,7 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent.PlacedBlock;
-import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
@@ -54,11 +53,6 @@ final class Positions {
             keys[i] = key(i);
         }
         return keys;
-    }
-
-    /** Ces positions, où le même bloc vient d'être posé. */
-    List<PlacedBlock> placed(Material type) {
-        return placed(i -> type);
     }
 
     /** Ces positions, où un bloc vient d'être posé. {@code type} donne celui de chaque numéro. */

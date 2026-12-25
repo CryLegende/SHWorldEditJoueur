@@ -1,6 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
-import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor.Stop;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Stop;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZonePlan.Drop;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZonePlan.Room;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZonePlan.Supply;
@@ -46,7 +46,7 @@ class ZonePlanTest {
         assertEquals(new ZonePlan(128, Stop.BLOCKS), place(200, NO_LIMIT, supply(1, 64, 64)));
         assertEquals(new ZonePlan(0, Stop.BLOCKS), place(200, NO_LIMIT, supply(1)));
         assertEquals(new ZonePlan(50, Stop.LIMIT), place(200, 50, supply(1, 64)));
-        // Les deux au même bloc : la limite, comme /place le dit au joueur
+        // Les deux au même bloc : la limite
         assertEquals(new ZonePlan(64, Stop.LIMIT), place(200, 64, supply(1, 64)));
         assertEquals(new ZonePlan(64, Stop.NONE), place(64, 64, supply(1, 64)));
     }

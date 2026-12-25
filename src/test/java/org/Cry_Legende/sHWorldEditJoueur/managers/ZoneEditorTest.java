@@ -1,4 +1,4 @@
-package org.Cry_Legende.sHWorldEditJoueur.api;
+package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import org.junit.jupiter.api.Test;
 

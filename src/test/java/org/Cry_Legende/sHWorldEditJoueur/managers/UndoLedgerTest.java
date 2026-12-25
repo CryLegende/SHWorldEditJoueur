@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Une façon de dupliquer des blocs ou de l'argent avec [Défaire] par test. */
+/** Une façon de dupliquer des blocs en défaisant, par test. */
 class UndoLedgerTest {
 
     private static final UUID WORLD = UUID.randomUUID();
@@ -33,10 +33,54 @@ class UndoLedgerTest {
         return ledger.record(owner, WORLD, positions, "pierre");
     }
 
+    /** Défait toute la pose : les blocs encore à elle, null si elle n'est plus défaisable. */
+    private int[] take(UndoLedger.Pose<String> pose) {
+        int[] still = ledger.still(pose, 0);
+        return ledger.claim(pose, 0) ? still : null;
+    }
+
+    private static long[] places(int... xs) {
+        return java.util.Arrays.stream(xs).mapToLong(UndoLedgerTest::at).toArray();
+    }
+
+    /** Une grande zone se pose en plusieurs tranches, et se défait d'un coup. */
+    @Test
+    void aPoseMadeInSlicesIsOnePose() {
+        UndoLedger.Pose<String> pose = place(ALICE, 0, 1);
+        ledger.extend(pose, places(2, 3));
+        ledger.touch(WORLD, at(2));
+        assertSame(pose, ledger.find(ALICE, 0));
+        assertEquals(4, ledger.size(pose));
+        assertArrayEquals(new int[]{0, 1, 3}, take(pose));
+        assertEquals(0, ledger.trackedBlocks());
+    }
+
+    /** Elle se défait en partant de la fin : ce qui est pris ne l'est qu'une fois, le début attend. */
+    @Test
+    void undoneInSlicesFromTheEnd() {
+        UndoLedger.Pose<String> pose = place(ALICE, 0, 1, 2, 3, 4);
+        assertArrayEquals(new int[]{0, 1}, ledger.still(pose, 3));
+        assertTrue(ledger.claim(pose, 3));
+        assertArrayEquals(new int[0], ledger.still(pose, 3), "les deux derniers sont déjà rendus");
+        assertEquals(3, ledger.trackedBlocks());
+        assertArrayEquals(new int[]{0, 1, 2}, take(pose));
+        assertNull(take(pose));
+    }
+
+    /** Une tranche qui arrive trop tard : le joueur a déjà fait autre chose, elle ne rejoint pas une pose oubliée. */
+    @Test
+    void aSliceForAForgottenPoseIsNotKept() {
+        UndoLedger.Pose<String> old = place(ALICE, 0);
+        place(ALICE, 5);
+        ledger.extend(old, places(1));
+        assertEquals(1, ledger.trackedBlocks());
+        assertNull(take(old));
+    }
+
     @Test
     void untouchedPoseComesBackWhole() {
         UndoLedger.Pose<String> pose = place(ALICE, 0, 1, 2);
-        assertArrayEquals(new int[]{0, 1, 2}, ledger.claim(pose));
+        assertArrayEquals(new int[]{0, 1, 2}, take(pose));
         assertEquals(0, ledger.trackedBlocks());
         assertTrue(ledger.isEmpty());
     }
@@ -44,8 +88,8 @@ class UndoLedgerTest {
     @Test
     void secondClickGetsNothing() {
         UndoLedger.Pose<String> pose = place(ALICE, 0, 1);
-        assertNotNull(ledger.claim(pose));
-        assertNull(ledger.claim(pose), "deux clics rendraient deux fois les blocs et l'argent");
+        assertNotNull(take(pose));
+        assertNull(take(pose), "deux clics rendraient deux fois les blocs");
         assertNull(ledger.find(ALICE, pose.id));
     }
 
@@ -63,7 +107,7 @@ class UndoLedgerTest {
                     } catch (InterruptedException e) {
                         return;
                     }
-                    int[] still = ledger.claim(pose);
+                    int[] still = take(pose);
                     if (still != null) given.addAndGet(still.length);
                 });
                 clicks[i].start();
@@ -79,7 +123,7 @@ class UndoLedgerTest {
         UndoLedger.Pose<String> pose = place(ALICE, 0, 1, 2);
         ledger.touch(WORLD, at(1));   // casse : le joueur a déjà l'objet
         ledger.touch(WORLD, at(1));   // même bloc reposé à la main au même endroit
-        assertArrayEquals(new int[]{0, 2}, ledger.claim(pose));
+        assertArrayEquals(new int[]{0, 2}, take(pose));
     }
 
     @Test
@@ -90,24 +134,24 @@ class UndoLedgerTest {
             ledger.touch(WORLD, at(x));
             ledger.touch(WORLD, at(x + 1));
         }
-        assertArrayEquals(new int[0], ledger.claim(pose));
+        assertArrayEquals(new int[0], take(pose));
     }
 
     @Test
     void samePlaceFilledByAnotherPlayer() {
         UndoLedger.Pose<String> alice = place(ALICE, 0, 1);
-        // Le bloc 1 a disparu sans événement (explosion), Bob l'a rempli avec son propre /place
+        // Le bloc 1 a disparu sans événement (explosion), Bob l'a rempli à son tour
         UndoLedger.Pose<String> bob = place(BOB, 1, 2);
-        assertArrayEquals(new int[]{0}, ledger.claim(alice));
-        assertArrayEquals(new int[]{0, 1}, ledger.claim(bob), "les blocs de Bob ne sont rendus qu'à Bob");
+        assertArrayEquals(new int[]{0}, take(alice));
+        assertArrayEquals(new int[]{0, 1}, take(bob), "les blocs de Bob ne sont rendus qu'à Bob");
     }
 
     @Test
     void onlyTheLastPlaceOfAPlayer() {
         UndoLedger.Pose<String> first = place(ALICE, 0, 1);
         UndoLedger.Pose<String> second = place(ALICE, 5);
-        assertNull(ledger.claim(first));
-        assertNull(ledger.find(ALICE, first.id), "l'ancien bouton du chat ne défait pas la nouvelle pose");
+        assertNull(take(first));
+        assertNull(ledger.find(ALICE, first.id), "une pose remplacée ne se défait plus");
         assertSame(second, ledger.find(ALICE, second.id));
         assertSame(second, ledger.find(ALICE, 0));
         assertEquals(1, ledger.trackedBlocks());
@@ -118,18 +162,18 @@ class UndoLedgerTest {
         // Pose, blocs retirés sans événement, nouvelle pose au même endroit : une seule pose les rend
         UndoLedger.Pose<String> first = place(ALICE, 0, 1);
         UndoLedger.Pose<String> second = place(ALICE, 0, 1);
-        assertNull(ledger.claim(first));
-        assertArrayEquals(new int[]{0, 1}, ledger.claim(second));
+        assertNull(take(first));
+        assertArrayEquals(new int[]{0, 1}, take(second));
     }
 
     @Test
     void expiredOrGone() {
         UndoLedger.Pose<String> pose = place(ALICE, 0, 1);
         ledger.forget(ALICE, pose.id);
-        assertNull(ledger.claim(pose));
+        assertNull(take(pose));
         UndoLedger.Pose<String> other = place(ALICE, 0, 1);
         ledger.forget(ALICE, 0);
-        assertNull(ledger.claim(other));
+        assertNull(take(other));
         assertEquals(0, ledger.trackedBlocks());
     }
 
@@ -138,7 +182,7 @@ class UndoLedgerTest {
         UndoLedger.Pose<String> first = place(ALICE, 0);
         UndoLedger.Pose<String> second = place(ALICE, 1);
         ledger.forget(ALICE, first.id);
-        assertArrayEquals(new int[]{0}, ledger.claim(second));
+        assertArrayEquals(new int[]{0}, take(second));
     }
 
     @Test
@@ -152,17 +196,17 @@ class UndoLedgerTest {
     void lookingAtAPoseDoesNotTakeIt() {
         UndoLedger.Pose<String> pose = place(ALICE, 0, 1, 2);
         ledger.touch(WORLD, at(1));
-        assertArrayEquals(new int[]{0, 2}, ledger.still(pose));
-        assertArrayEquals(new int[]{0, 2}, ledger.still(pose));
-        assertArrayEquals(new int[]{0, 2}, ledger.claim(pose), "regarder ne prend rien");
-        assertArrayEquals(new int[0], ledger.still(pose));
+        assertArrayEquals(new int[]{0, 2}, ledger.still(pose, 0));
+        assertArrayEquals(new int[]{0, 2}, ledger.still(pose, 0));
+        assertArrayEquals(new int[]{0, 2}, take(pose), "regarder ne prend rien");
+        assertArrayEquals(new int[0], ledger.still(pose, 0));
     }
 
     @Test
     void sameCoordinatesInAnotherWorld() {
         UndoLedger.Pose<String> pose = place(ALICE, 0);
         ledger.touch(NETHER, at(0));
-        assertArrayEquals(new int[]{0}, ledger.claim(pose));
+        assertArrayEquals(new int[]{0}, take(pose));
     }
 
     @Test

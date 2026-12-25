@@ -11,8 +11,7 @@ import java.util.Map;
  *
  * <p>FAWE donne chaque section sous forme d'un tableau de 4096 numéros d'état : lire une position revient à lire une
  * case de tableau, au lieu de traverser toute la chaîne d'extents d'une EditSession à chaque bloc. Hors du thread
- * principal, un chunk non chargé est chargé par FAWE sans bloquer le serveur. Les numéros se lisent dans
- * {@link BlockStates}.
+ * principal aussi, sans rien bloquer. Les numéros se lisent dans {@link BlockStates}.
  *
  * <p>Un objet par parcours, utilisé par un seul thread.
  */
@@ -25,8 +24,8 @@ public final class SectionReader {
     private static final int MAX_CACHED_CHUNKS = 64;
 
     private final World world;
-    /** Monde dont seuls les chunks déjà chargés sont lus, null pour lire (et charger) tous les chunks. */
-    private final org.bukkit.World loadedOnly;
+    /** Le même monde : seuls ses chunks déjà chargés sont lus. */
+    private final org.bukkit.World loaded;
     private final int minY;
     private final int maxY;
     private final int minSection;
@@ -40,21 +39,14 @@ public final class SectionReader {
     private long lastKey = Long.MIN_VALUE;
     private ChunkData last;
 
-    public SectionReader(World world) {
-        this(world, null);
-    }
-
-    /**
-     * Lecture qui ne charge rien : un bloc d'un chunk absent est lu {@link #OUTSIDE}. Pour le thread principal, où un
-     * chargement figerait le serveur.
-     */
+    /** Lecture qui ne charge rien : un bloc d'un chunk absent est lu {@link #OUTSIDE}. */
     public static SectionReader ofLoaded(World world, org.bukkit.World bukkitWorld) {
         return new SectionReader(world, bukkitWorld);
     }
 
-    private SectionReader(World world, org.bukkit.World loadedOnly) {
+    private SectionReader(World world, org.bukkit.World loaded) {
         this.world = world;
-        this.loadedOnly = loadedOnly;
+        this.loaded = loaded;
         this.minY = world.getMinY();
         this.maxY = world.getMaxY();
         this.minSection = minY >> 4;
@@ -75,7 +67,7 @@ public final class SectionReader {
         if (key != lastKey) {
             chunk = chunks.get(key);
             if (chunk == null) {
-                boolean readable = loadedOnly == null || loadedOnly.isChunkLoaded(chunkX, chunkZ);
+                boolean readable = loaded.isChunkLoaded(chunkX, chunkZ);
                 chunk = new ChunkData(readable ? world.get(chunkX, chunkZ) : null, sectionCount);
                 chunks.put(key, chunk);
             }

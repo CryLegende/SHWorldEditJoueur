@@ -1,26 +1,17 @@
 package org.Cry_Legende.sHWorldEditJoueur;
 
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
-import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor;
+import com.sk89q.worldedit.bukkit.WorldEditPlugin;
+import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickManager;
 import org.Cry_Legende.sHWorldEditJoueur.commands.AdminCommand;
-import org.Cry_Legende.sHWorldEditJoueur.commands.CutCommand;
-import org.Cry_Legende.sHWorldEditJoueur.commands.PlaceCommand;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
-import org.Cry_Legende.sHWorldEditJoueur.hooks.FAWEHook;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.SuperiorSkyblockHook;
-import org.Cry_Legende.sHWorldEditJoueur.hooks.VaultHook;
-import org.Cry_Legende.sHWorldEditJoueur.listeners.InventoryListener;
 import org.Cry_Legende.sHWorldEditJoueur.listeners.PlacedBlocksListener;
-import org.Cry_Legende.sHWorldEditJoueur.listeners.PlayerListener;
-import org.Cry_Legende.sHWorldEditJoueur.managers.ActionManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.LogManager;
-import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager;
-import org.Cry_Legende.sHWorldEditJoueur.menu.PlaceMenu;
 import org.Cry_Legende.socle.Socle;
 import org.Cry_Legende.socle.VoileObjets;
-import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -28,13 +19,9 @@ import java.util.logging.Level;
 
 public final class SHWorldEditJoueur extends JavaPlugin {
 
-    /** /place et /cut (tous les joueurs par défaut). */
-    public static final String PERMISSION_USE = "shworldeditjoueur.use";
-
     // Core Components
     private ConfigManager configManager;
-    private ActionManager actionManager;
-    private WorldEditManager worldEditManager;
+    private ZoneManager zoneManager;
     private LogManager logManager;
     // Grise dans l'inventaire ce que la fenêtre ouverte ne prend pas
     private VoileObjets veil;
@@ -42,8 +29,6 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     private StickManager stickManager;
 
     // Hooks
-    private VaultHook vaultHook;
-    private FAWEHook faweHook;
     private SuperiorSkyblockHook ssbHook;
     public final String worldEditPrivilegeName = "SHWORLDEDIT_USE";
 
@@ -73,30 +58,24 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         }
 
         // 3. Initialisation des managers internes
-        this.actionManager = new ActionManager(this);
-        this.worldEditManager = new WorldEditManager(this);
         this.logManager = new LogManager(this);
         this.veil = new VoileObjets(this);
+        this.zoneManager = new ZoneManager(this);
+        getServer().getPluginManager().registerEvents(new PlacedBlocksListener(zoneManager), this);
 
-        // 4. Commandes
-        setupCommands();
-
-        // 5. Listeners
-        getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
-        getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
-        getServer().getPluginManager().registerEvents(new PlacedBlocksListener(worldEditManager), this);
-
-        // 6. API sans prix, pour un outil qui s'use
-        ZoneManager zoneManager = new ZoneManager(this, worldEditManager);
-        getServer().getServicesManager().register(ZoneEditor.class, zoneManager, this, ServicePriority.Normal);
-
-        // 7. BuildSticks : ce qu'ils montrent d'avance passe par PacketEvents
+        // 4. BuildSticks : ce qu'ils montrent d'avance passe par PacketEvents
         if (getServer().getPluginManager().isPluginEnabled("packetevents")) {
             this.stickManager = new StickManager(this, zoneManager);
             stickManager.start();
+            getServer().getServicesManager().register(BuildSticks.class, stickManager, this, ServicePriority.Normal);
         } else {
-            getLogger().warning("PacketEvents est absent : les BuildSticks ne marchent pas. /place et /cut n'en ont pas besoin.");
+            getLogger().severe("PacketEvents est absent : les BuildSticks ne marchent pas.");
         }
+
+        // 5. Commandes
+        AdminCommand adminCommand = new AdminCommand(this);
+        getCommand("shworldeditjoueur").setExecutor(adminCommand);
+        getCommand("shworldeditjoueur").setTabCompleter(adminCommand);
     }
 
     @Override
@@ -105,46 +84,21 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         if (stickManager != null) {
             stickManager.stop();
         }
-        // Une fenêtre de /place restée ouverte sans le plugin laisserait prendre ses icônes
-        for (Player player : getServer().getOnlinePlayers()) {
-            if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof PlaceMenu) {
-                actionManager.cancelAction(player, false);
-                player.closeInventory();
-            }
-        }
         if (veil != null) {
             veil.arreter();
         }
-        if (worldEditManager != null) {
-            worldEditManager.shutdown();
+        if (zoneManager != null) {
+            zoneManager.shutdown();
         }
     }
 
-    private void setupCommands() {
-        PlaceCommand placeCommand = new PlaceCommand(this);
-        getCommand("place").setExecutor(placeCommand);
-        getCommand("place").setTabCompleter(placeCommand);
-
-        CutCommand cutCommand = new CutCommand(this);
-        getCommand("cut").setExecutor(cutCommand);
-        getCommand("cut").setTabCompleter(cutCommand);
-
-        AdminCommand adminCommand = new AdminCommand(this);
-        getCommand("shworldeditjoueur").setExecutor(adminCommand);
-        getCommand("shworldeditjoueur").setTabCompleter(adminCommand);
-    }
-
     private boolean setupHooks() {
-        this.faweHook = new FAWEHook(getLogger());
-        if (!faweHook.setup()) return false;
-
+        if (!(getServer().getPluginManager().getPlugin("FastAsyncWorldEdit") instanceof WorldEditPlugin)) {
+            getLogger().severe("FastAsyncWorldEdit n'a pas été trouvé.");
+            return false;
+        }
         this.ssbHook = new SuperiorSkyblockHook(this);
-        if (!ssbHook.setup()) return false;
-
-        this.vaultHook = new VaultHook();
-        if (!vaultHook.setupEconomy()) return false;
-
-        return true;
+        return ssbHook.setup();
     }
 
     /**
@@ -186,24 +140,12 @@ public final class SHWorldEditJoueur extends JavaPlugin {
         return configManager;
     }
 
-    public VaultHook getVaultHook() {
-        return vaultHook;
-    }
-
-    public FAWEHook getFaweHook() {
-        return faweHook;
-    }
-
     public SuperiorSkyblockHook getSsbHook() {
         return ssbHook;
     }
 
-    public ActionManager getActionManager() {
-        return actionManager;
-    }
-
-    public WorldEditManager getWorldEditManager() {
-        return worldEditManager;
+    public ZoneManager getZoneManager() {
+        return zoneManager;
     }
 
     public LogManager getLogManager() {

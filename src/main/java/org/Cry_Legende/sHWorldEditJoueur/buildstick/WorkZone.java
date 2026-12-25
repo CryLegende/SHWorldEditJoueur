@@ -130,12 +130,6 @@ final class WorkZone {
         return c;
     }
 
-    /** Le rang d'une case dans la vague : à combien de pas du premier coin. */
-    int rank(Cell c) {
-        int[] f = first();
-        return Math.abs(c.x() - f[0]) + Math.abs(c.y() - f[1]) + Math.abs(c.z() - f[2]);
-    }
-
     /** Le milieu de la case où regarde celui qui dessine, ou le point qu'il a tiré, ramenés dans la zone. */
     double[] corner() {
         double[] c = new double[3];

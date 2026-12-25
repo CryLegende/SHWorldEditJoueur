@@ -195,8 +195,6 @@ class WorkZoneTest {
         z.draw(EYE, to(EYE, -3.5, 65, 9.5), false);
         assertArrayEquals(new int[] {0, 64, 5}, z.first());
         assertArrayEquals(new int[] {-4, 64, 9}, new int[] {z.last()[0], z.last()[1], z.last()[2]});
-        assertEquals(0, z.rank(new Cell(0, 64, 5)));
-        assertEquals(8, z.rank(new Cell(-4, 64, 9)));
     }
 
     /** Quoi qu'il regarde, la zone reste dans ses bornes, et la première case dedans tant qu'il dessine. */

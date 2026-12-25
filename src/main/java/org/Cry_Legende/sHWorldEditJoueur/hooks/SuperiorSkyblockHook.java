@@ -4,11 +4,8 @@ import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
 import com.bgsoftware.superiorskyblock.api.wrappers.SuperiorPlayer;
-import com.sk89q.worldedit.math.BlockVector3;
-import com.sk89q.worldedit.regions.Region;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -33,33 +30,9 @@ public class SuperiorSkyblockHook {
         return superiorPlayer != null ? superiorPlayer.getIsland() : null;
     }
 
-    public Island getIslandAt(Location location) {
-        return SuperiorSkyblockAPI.getIslandAt(location);
-    }
-
     /** Ce monde est-il un de ceux des îles ? */
     public boolean isIslandsWorld(World world) {
         return SuperiorSkyblockAPI.getGrid().isIslandsWorld(world);
-    }
-
-    public boolean isSelectionOnIsland(Region selection, Island island) {
-        if (island == null || selection == null || selection.getWorld() == null) {
-            return false;
-        }
-
-        org.bukkit.World bukkitWorld = Bukkit.getWorld(selection.getWorld().getName());
-
-        if (bukkitWorld == null || !isIslandsWorld(bukkitWorld)) {
-            return false;
-        }
-
-        BlockVector3 minVec = selection.getMinimumPoint();
-        BlockVector3 maxVec = selection.getMaximumPoint();
-
-        Location minLoc = new Location(bukkitWorld, minVec.x(), minVec.y(), minVec.z());
-        Location maxLoc = new Location(bukkitWorld, maxVec.x(), maxVec.y(), maxVec.z());
-
-        return island.isInsideRange(minLoc) && island.isInsideRange(maxLoc);
     }
 
     /**

@@ -25,21 +25,21 @@ public final class BlockStates {
     /** Taille des tables : tout numéro d'état tient dans un char, aucune lecture ne peut sortir du tableau. */
     private static final int SIZE = 1 << 16;
 
-    /** Air, eau ou lave (tous niveaux) : /place peut y poser. */
+    /** Air, eau ou lave (tous niveaux) : on peut y poser. */
     public final boolean[] replaceable = new boolean[SIZE];
     /** Matériau Bukkit de l'état (null : état inconnu). */
     public final Material[] material = new Material[SIZE];
     /**
      * Objet qui pose ce bloc (torche murale : torche, carottes : carotte, varech : varech...), null s'il n'y en a pas.
-     * Sert aux objets rendus par /cut et aux interdictions de banned-blocks.cut, écrites avec des noms d'objets.
+     * Sert aux objets rendus et aux interdictions de banned-blocks.cut, écrites avec des noms d'objets.
      */
     public final Material[] item = new Material[SIZE];
     /** Air, ou bloc qu'un joueur ne peut pas casser en survie (bedrock, barrière, cadre de portail de l'End...). */
     public final boolean[] neverCut = new boolean[SIZE];
-    /** Le bloc porte une entité de bloc : contenu éventuel à vérifier avant /cut. */
+    /** Le bloc porte une entité de bloc : contenu éventuel à vérifier avant de l'enlever. */
     public final boolean[] tile = new boolean[SIZE];
     /**
-     * Objets rendus par /cut pour ce bloc : 0 pour la moitié haute d'une porte ou d'une grande plante et la tête
+     * Objets rendus quand on enlève ce bloc : 0 pour la moitié haute d'une porte ou d'une grande plante et la tête
      * d'un lit (l'autre moitié rend l'objet), 2 pour une dalle double, le nombre de bougies, cornichons de mer, œufs,
      * pétales ou couches de neige, 1 sinon.
      */
@@ -116,7 +116,7 @@ public final class BlockStates {
             partner(i, type, state);
         }
         if (unknown > 0) {
-            logger.warning(unknown + " états de bloc FAWE sans matériau Bukkit : /cut ne les coupera pas.");
+            logger.warning(unknown + " états de bloc FAWE sans matériau Bukkit : ils ne s'enlèveront pas.");
         }
     }
 

@@ -1,6 +1,0 @@
-# Textes d'une version d'avant : une clé du serveur qui a encore l'un d'eux prend celui de messages.yml, ou disparaît s'il n'y
-# est plus.
-selection-too-large: "&7&l« &c&lSH &8&l» &7Vous avez sélectionné une zone trop large."
-banned-block-cut: "&7&l« &c&lSH &8&l» &7Le bloc &c%type% &cne peut pas être coupé."
-placed-partial: "&7&l« &e&lSH &8&l» &eVous n'aviez que &6%placed_amount% %type%&e, l'opération s'est arrêtée."
-limit-exceeded: "&7&l« &e&lSH &8&l» &eVotre sélection dépasse votre limite, l'opération a été limitée à &6%max% blocs&e."

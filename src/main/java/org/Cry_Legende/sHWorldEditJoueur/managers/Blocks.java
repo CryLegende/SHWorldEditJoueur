@@ -1,0 +1,229 @@
+package org.Cry_Legende.sHWorldEditJoueur.managers;
+
+import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
+import com.bgsoftware.superiorskyblock.api.island.Island;
+import com.bgsoftware.superiorskyblock.api.key.Key;
+import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
+import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
+import org.Cry_Legende.sHWorldEditJoueur.utils.BlockStates;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Banner;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.BrewingStand;
+import org.bukkit.block.Campfire;
+import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.DecoratedPot;
+import org.bukkit.block.EntityBlockStorage;
+import org.bukkit.block.Furnace;
+import org.bukkit.block.Skull;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Stairs;
+import org.bukkit.block.data.type.TrapDoor;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.stream.Collectors;
+
+/** Ce qu'on a le droit de faire de chaque bloc, ce qu'il garde, ce qu'il rend, et le compte de l'île. */
+final class Blocks {
+
+    private final SHWorldEditJoueur plugin;
+    final BlockStates states;
+
+    Blocks(SHWorldEditJoueur plugin) {
+        this.plugin = plugin;
+        this.states = new BlockStates(plugin.getLogger());
+    }
+
+    // ------------------------------------------------------------------ permis ou non
+
+    /** Pourquoi cet objet ne peut pas être posé (clé de message), ou null s'il peut l'être. */
+    String placeRefusal(ItemStack item) {
+        Material type = item.getType();
+        if (!type.isBlock() || type.isAir()) {
+            return "invalid-block";
+        }
+        if (plugin.getConfigManager().getBannedPlace().contains(type)) {
+            return "banned-block-place";
+        }
+        // Porte, lit, grande fleur : une moitié seule ne tiendrait pas
+        BlockData data = type.createBlockData();
+        if (data instanceof Bed || (data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor))) {
+            return "invalid-block";
+        }
+        // Seuls les blocs ordinaires : un objet nommé, enchanté, rempli (boîte de shulker) ou marqué par un plugin (générateur...) serait retiré de
+        // l'inventaire et remplacé par un bloc ordinaire
+        return item.isSimilar(new ItemStack(type)) ? null : "plain-blocks-only";
+    }
+
+    /** Bloc qu'on a le droit d'enlever : ni air, ni incassable en survie, ni interdit par banned-blocks.cut. Tout fil. */
+    boolean removable(char state, Set<Material> banned) {
+        // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
+        return !states.neverCut[state] && !banned.contains(states.material[state]) && (states.item[state] == null || !banned.contains(states.item[state]));
+    }
+
+    /**
+     * Le bloc garde quelque chose que l'enlever ferait disparaître (contenu d'un conteneur, livre d'un pupitre, disque, abeilles, motifs d'une bannière,
+     * tessons d'un pot décoré, profil d'une tête, nourriture d'un feu de camp, créature d'un spawner). Il reste en place. Fil principal.
+     */
+    static boolean holdsSomething(World world, int x, int y, int z) {
+        BlockState state = world.getBlockAt(x, y, z).getState(false);
+        if (state instanceof InventoryHolder holder && !holder.getInventory().isEmpty()) {
+            return true;
+        }
+        if (state instanceof EntityBlockStorage<?> storage && storage.getEntityCount() > 0) {
+            return true;
+        }
+        // La créature, et le nombre de spawners empilés par un autre plugin, ne sont pas dans l'objet rendu
+        if (state instanceof CreatureSpawner) {
+            return true;
+        }
+        if (state instanceof Banner banner && banner.numberOfPatterns() > 0) {
+            return true;
+        }
+        if (state instanceof DecoratedPot pot && pot.getSherds().values().stream().anyMatch(m -> m != Material.BRICK)) {
+            return true;
+        }
+        if (state instanceof Skull skull && skull.getProfile() != null) {
+            return true;
+        }
+        if (state instanceof Campfire campfire) {
+            for (int i = 0; i < campfire.getSize(); i++) {
+                ItemStack item = campfire.getItem(i);
+                if (item != null && !item.getType().isAir()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Four ou alambic qui a servi, même vidé (combustible allumé, expérience des cuissons en attente). Fil principal. */
+    static boolean wasUsed(World world, int x, int y, int z) {
+        BlockState state = world.getBlockAt(x, y, z).getState(false);
+        if (state instanceof Furnace furnace) {
+            return furnace.getBurnTime() > 0 || furnace.getCookTime() > 0 || !furnace.getRecipesUsed().isEmpty();
+        }
+        return state instanceof BrewingStand stand && (stand.getFuelLevel() > 0 || stand.getBrewingTime() > 0);
+    }
+
+    // ------------------------------------------------------------------ ce qu'il rend
+
+    /** Objets rendus pour un bloc enlevé : replace-give de la config, sinon l'objet qui pose le bloc. Un pot de fleur garni rend le pot et la plante. */
+    List<ItemStack> dropsOf(Material material) {
+        ItemStack custom = plugin.getConfigManager().getCustomDrop(material);
+        if (custom != null) {
+            return custom.getType().isAir() ? List.of() : List.of(custom.clone());
+        }
+        String name = material.name();
+        if (name.startsWith("POTTED_")) {
+            List<ItemStack> drops = new ArrayList<>(2);
+            drops.add(new ItemStack(Material.FLOWER_POT));
+            String plant = name.substring("POTTED_".length()).replace("FLOWERING_AZALEA_BUSH", "FLOWERING_AZALEA").replace("AZALEA_BUSH", "AZALEA");
+            Material plantMaterial = Material.matchMaterial(plant);
+            if (plantMaterial != null && plantMaterial.isItem()) {
+                drops.add(new ItemStack(plantMaterial));
+            }
+            return drops;
+        }
+        // Le bloc lui-même, sinon l'objet qui le pose (torche murale : torche, carottes : carotte...). Eau, lave : rien
+        Material item = states.itemOf(material);
+        return item == null ? List.of() : List.of(new ItemStack(item));
+    }
+
+    /** Ajoute des piles à un compte d'objets. */
+    static void addItems(Map<ItemStack, Integer> items, List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            items.merge(stack.asOne(), stack.getAmount(), Integer::sum);
+        }
+    }
+
+    /** Des objets, pour le journal : « 320 COBBLESTONE, 2 DIRT ». */
+    static String describe(Map<ItemStack, Integer> items) {
+        Map<Material, Integer> logged = new EnumMap<>(Material.class);
+        items.forEach((item, amount) -> logged.merge(item.getType(), amount, Integer::sum));
+        return logged.entrySet().stream().map(entry -> entry.getValue() + " " + entry.getKey()).collect(Collectors.joining(", "));
+    }
+
+    /** Annonce les blocs retirés : un plugin qui garde des données sur l'un d'eux peut remplacer ses objets. Null : personne n'écoute. */
+    PlayerCutBlocksEvent announceCut(Player player, World world, Positions cut) {
+        if (!PlayerCutBlocksEvent.hasListeners()) {
+            return null;
+        }
+        List<PlayerCutBlocksEvent.CutBlock> blocks = new ArrayList<>(cut.size);
+        for (int i = 0; i < cut.size; i++) {
+            blocks.add(new PlayerCutBlocksEvent.CutBlock(cut.x[i], cut.y[i], cut.z[i], states.material[cut.state[i]]));
+        }
+        PlayerCutBlocksEvent event = new PlayerCutBlocksEvent(player, world, blocks);
+        Bukkit.getPluginManager().callEvent(event);
+        return event;
+    }
+
+    // ------------------------------------------------------------------ le compte de l'île
+
+    /** Ces blocs viennent d'apparaître sur l'île ({@code sign} 1), ou de la quitter (-1) : son niveau et sa valeur suivent. */
+    void count(Island island, Positions blocks, int sign) {
+        Map<Material, Integer> amounts = new EnumMap<>(Material.class);
+        for (int i = 0; i < blocks.size; i++) {
+            amounts.merge(states.material[blocks.state[i]], (int) states.islandAmount[blocks.state[i]], Integer::sum);
+        }
+        amounts.forEach((material, amount) -> count(island, material, sign * amount));
+    }
+
+    void count(Island island, Material material, int amount) {
+        Key key = SuperiorSkyblockAPI.getKeys().getKey(material, (short) 0);
+        if (key == null || amount == 0) {
+            return;
+        }
+        try {
+            if (amount > 0) {
+                island.handleBlockPlace(key, amount);
+            } else {
+                island.handleBlockBreak(key, -amount);
+            }
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amount + " " + material, e);
+        }
+    }
+
+    /**
+     * Le calcul du niveau (/is level) ne lit que les chunks que SuperiorSkyblock2 sait occupés : des blocs posés dans un chunk encore vide doivent l'y
+     * ajouter, sinon le prochain calcul les ignore.
+     */
+    static void markChunksDirty(Island island, World world, Positions placed) {
+        Set<Long> chunks = new LinkedHashSet<>();
+        for (int i = 0; i < placed.size; i++) {
+            chunks.add(((long) (placed.x[i] >> 4) << 32) | ((placed.z[i] >> 4) & 0xFFFFFFFFL));
+        }
+        List<long[]> toMark = new ArrayList<>();
+        for (long chunk : chunks) {
+            int chunkX = (int) (chunk >> 32);
+            int chunkZ = (int) chunk;
+            if (!island.isChunkDirty(world, chunkX, chunkZ)) {
+                toMark.add(new long[]{chunkX, chunkZ});
+            }
+        }
+        for (int i = 0; i < toMark.size(); i++) {
+            long[] chunk = toMark.get(i);
+            island.markChunkDirty(world, (int) chunk[0], (int) chunk[1], i == toMark.size() - 1);
+        }
+    }
+
+    /** Un compte d'objets vide, qui garde l'ordre où ils arrivent. */
+    static Map<ItemStack, Integer> items() {
+        return new LinkedHashMap<>();
+    }
+}

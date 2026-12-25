@@ -1,6 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.listeners;
 
-import org.Cry_Legende.sHWorldEditJoueur.managers.WorldEditManager;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.event.EventHandler;
@@ -11,6 +11,7 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.List;
 
@@ -23,9 +24,9 @@ import java.util.List;
  */
 public class PlacedBlocksListener implements Listener {
 
-    private final WorldEditManager manager;
+    private final ZoneManager manager;
 
-    public PlacedBlocksListener(WorldEditManager manager) {
+    public PlacedBlocksListener(ZoneManager manager) {
         this.manager = manager;
     }
 
@@ -63,6 +64,12 @@ public class PlacedBlocksListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
         moved(event.getBlocks(), event.getDirection());
+    }
+
+    /** Sa dernière action ne pourra plus être défaite : rien n'en reste en mémoire. */
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        manager.forgetUndo(event.getPlayer());
     }
 
     /** Blocs poussés ou tirés : leur départ et leur arrivée, dans un sens ou dans l'autre. */

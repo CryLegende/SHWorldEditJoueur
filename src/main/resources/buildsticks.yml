@@ -21,12 +21,10 @@
 # Une zone n'est jamais perdue : elle attend le joueur s'il change d'objet, de monde ou se déconnecte, et il la revoit dès qu'il
 # revient près d'elle avec un BuildStick en main. Elle est oubliée au redémarrage du serveur.
 #
-# Mêmes règles que /place et /cut (config.yml) : île et privilège SHWORLDEDIT_USE, max-blocks de chaque groupe par clic, blocs
-# interdits, objets rendus, undo-time. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
+# Ce qu'on a le droit d'en faire est dans config.yml : privilège d'île, blocs par clic de chaque groupe, blocs interdits, objets
+# rendus, délai pour défaire. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
 #
 # Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
-#
-# Avec le plugin SH3DItems, il se voit en 3D dans la main (« model »). Sans lui, il garde l'image de son outil.
 #
 # Commandes :
 #   /shworldeditjoueur sticks                                     Les BuildSticks de ce fichier.
@@ -39,13 +37,11 @@
 # La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
 #   blocks       Blocs que change un BuildStick neuf.
 #   image        L'outil que l'on voit dans la barre.
-#   model        Son modèle dans SH3DItems (vide : aucun).
 #   name, description   %left% : les blocs qui lui restent, %most% : au plus haut, %block% : le bloc choisi.
 sticks:
   buildstick:
     blocks: 50000
     image: GOLDEN_SHOVEL
-    model: enderman
     name: "&dBuildStick"
     description:
       - "&7"
@@ -57,6 +53,7 @@ sticks:
       - "&7• &fMaintenir &7: dessiner une zone"
       - "&7• &fClic gauche &7: poser ou enlever"
       - "&7• &fAccroupi + clic gauche &7: choisir, défaire"
+      - "&7• &fPosé sur un autre &7: leurs blocs s'additionnent"
       - "&8&m------------------------------"
 
 zone:
@@ -65,6 +62,9 @@ zone:
   reach: 30
   # Son plus long côté, en blocs. Une zone a 16 384 cases au plus.
   max-side: 128
+  # Temps, en millisecondes par tick, que les grandes zones de tous les joueurs prennent ensemble au serveur. Plus haut, elles se
+  # remplissent plus vite ; un tick en dure 50 en tout.
+  work-ms: 2.5
   # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs.
   visible-distance: 48
   # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).

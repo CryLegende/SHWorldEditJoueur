@@ -5,6 +5,7 @@ import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.socle.Voile;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -116,7 +117,7 @@ final class StickMenu implements InventoryHolder {
             }
             if (!manager.editor().placeable(item)) {
                 Message.chat(config, "stick-menu-refused").send(player);
-                config.playRefusalSound(player);
+                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.6f, 1);
                 return;
             }
             Material material = item.getType();
@@ -143,7 +144,7 @@ final class StickMenu implements InventoryHolder {
 
     /** La fenêtre se ferme, et on voit tout de suite ce qu'on a demandé. */
     private void finish(Player player, Runnable request) {
-        session.ask(request);
+        session.ask(player.getInventory().getHeldItemSlot(), request);
         manager.later(1, () -> {
             if (player.getOpenInventory().getTopInventory() == inventory) {
                 player.closeInventory();

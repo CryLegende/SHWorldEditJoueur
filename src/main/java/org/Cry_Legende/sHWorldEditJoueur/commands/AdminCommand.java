@@ -5,7 +5,6 @@ import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickManager;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.config.Group;
 import org.Cry_Legende.sHWorldEditJoueur.config.ReloadException;
-import org.Cry_Legende.sHWorldEditJoueur.managers.ActionData;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -106,7 +105,7 @@ public class AdminCommand implements TabExecutor {
 
     /**
      * Relit config.yml, messages.yml et buildsticks.yml. Un fichier illisible laisse tout en l'état : l'erreur (fichier, ligne,
-     * problème) est donnée à l'expéditeur et à la console. Les actions en attente ne sont pas touchées.
+     * problème) est donnée à l'expéditeur et à la console.
      */
     private void reload(CommandSender sender) {
         try {
@@ -120,13 +119,14 @@ public class AdminCommand implements TabExecutor {
             return;
         }
         plugin.getConfigManager().loadConfig();
+        plugin.getZoneManager().reload();
         if (plugin.getStickManager() != null) {
             plugin.getStickManager().reload();
         }
         Common.sendMessage(sender, plugin.getConfigManager().getMessage("reload"));
     }
 
-    /** Palier que le plugin applique à un joueur : groupe, limite de blocs, prix, action en attente. */
+    /** Palier que le plugin applique à un joueur : son groupe et sa limite de blocs. */
     private void info(CommandSender sender, String name) {
         ConfigManager config = plugin.getConfigManager();
         Player target;
@@ -143,16 +143,8 @@ public class AdminCommand implements TabExecutor {
             return;
         }
         Group group = config.getPlayerGroup(target);
-        ActionData action = plugin.getActionManager().getPendingAction(target);
-        String pending = config.getMessage(action == null ? "info-pending-none"
-            : action.getType() == ActionData.ActionType.PLACE ? "info-pending-place" : "info-pending-cut");
-        Common.sendMessage(sender, config.getMessage("info")
-            .replace("%player%", target.getName())
-            .replace("%group%", group.getName())
-            .replace("%max%", group.limitText())
-            .replace("%place_price%", plugin.getVaultHook().format(group.getPlacePrice()))
-            .replace("%cut_price%", plugin.getVaultHook().format(group.getCutPrice()))
-            .replace("%pending%", pending));
+        Common.sendMessage(sender, config.getMessage("info").replace("%player%", target.getName())
+            .replace("%group%", group.name()).replace("%max%", group.limitText()));
     }
 
     /** Sous-commandes que l'expéditeur a le droit d'utiliser. */

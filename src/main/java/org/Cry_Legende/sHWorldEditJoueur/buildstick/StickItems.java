@@ -180,19 +180,16 @@ public final class StickItems implements Listener {
     }
 
     /**
-     * Le BuildStick en main perd ces blocs, ou les retrouve : s'il est neuf, son maximum monte avec eux, rien n'est perdu. À zéro l'objet s'en va.
-     *
-     * @return ce qu'il lui reste ; -1 s'il n'y a plus de BuildStick en main
+     * Le BuildStick de cette case perd ces blocs, ou les retrouve : s'il est neuf, son maximum monte avec eux, rien n'est perdu. À zéro l'objet s'en va.
      */
-    int use(Player player, int amount) {
+    void use(Player player, int slot, int amount) {
         PlayerInventory inventory = player.getInventory();
-        Stick s = read(inventory.getItemInMainHand());
+        Stick s = read(inventory.getItem(slot));
         if (s == null) {
-            return -1;
+            return;
         }
         int left = (int) Math.clamp((long) s.left - amount, 0, MOST);
-        inventory.setItemInMainHand(left == 0 ? null : create(s.kind, left, Math.max(left, s.most), s.block));
-        return left;
+        inventory.setItem(slot, left == 0 ? null : create(s.kind, left, Math.max(left, s.most), s.block));
     }
 
     /** Donne des BuildSticks, sur le fil du joueur. */

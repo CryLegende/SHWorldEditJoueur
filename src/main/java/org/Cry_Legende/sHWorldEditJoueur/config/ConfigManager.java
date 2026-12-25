@@ -8,7 +8,6 @@ import org.Cry_Legende.socle.Couleurs;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Sound;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -38,21 +37,10 @@ public class ConfigManager {
     // collections jamais modifiées sur place (elles sont lues pendant les actions, qui peuvent durer plusieurs ticks).
 
     // Settings
-    private volatile Tone buildSound;
-    private volatile Tone cutSound;
-    private volatile Tone choiceSound;
-    private volatile Tone pageSound;
-    private volatile Tone refusalSound;
-    private volatile String cancelWord = "cancel";
-    private volatile String confirmWord = "confirm";
-    private volatile long cancelTime = 20;
     private volatile int undoTime = 300;
-    private volatile boolean placeMenu = true;
     private volatile boolean announcePlaced;
-    // Icônes de la fenêtre de /place, par nom (settings.menu-icons)
-    private volatile Map<String, Material> menuIcons = Map.of();
     private volatile Map<Material, ItemStack> replaceGiveMap = new HashMap<>();
-    // Ensembles : isBlockBanned() est appelé pour chaque bloc d'une sélection
+    // Des ensembles : ils sont lus pour chaque bloc d'une zone
     private volatile Set<Material> bannedPlace = EnumSet.noneOf(Material.class);
     private volatile Set<Material> bannedCut = EnumSet.noneOf(Material.class);
     // Métadonnées Bukkit qui protègent un bloc posé par un autre plugin (générateurs...)
@@ -115,19 +103,8 @@ public class ConfigManager {
             settings = config.createSection("settings");
         }
 
-        buildSound = tone(settings, "build-sound");
-        cutSound = tone(settings, "cut-sound");
-        choiceSound = tone(settings, "choice-sound");
-        pageSound = tone(settings, "page-sound");
-        refusalSound = tone(settings, "refusal-sound");
-
-        cancelWord = settings.getString("cancel-word", "cancel");
-        confirmWord = settings.getString("confirm-word", "confirm");
-        cancelTime = Math.max(1, settings.getInt("cancel-time", 20));
         undoTime = Math.max(0, settings.getInt("undo-time", 300));
-        placeMenu = settings.getBoolean("place-menu", true);
         announcePlaced = settings.getBoolean("annoncer-blocs-poses", false);
-        menuIcons = icons(settings);
 
         bannedPlace = materials(settings.getStringList("banned-blocks.place"), "banned-blocks.place");
         bannedCut = materials(settings.getStringList("banned-blocks.cut"), "banned-blocks.cut");
@@ -197,57 +174,6 @@ public class ConfigManager {
     }
 
     /**
-     * Icônes de la fenêtre de /place : celles du jar, remplacées par celles du serveur. Une icône illisible (nom inconnu,
-     * bloc sans objet) garde celle du jar et le dit dans la console.
-     */
-    private Map<String, Material> icons(ConfigurationSection settings) {
-        Map<String, Material> icons = new HashMap<>();
-        for (String key : List.of("info", "full", "walls", "floor", "outline", "replace", "cancel", "back")) {
-            String path = "menu-icons." + key;
-            Material icon = NomsJeu.materiau(settings.getString(path), plugin.getLogger(), "config.yml, settings." + path);
-            if (icon == null || icon.isAir() || !icon.isItem()) {
-                ConfigurationSection jar = settings.getDefaultSection();
-                icon = NomsJeu.materiau(jar == null ? null : jar.getString(path), null, null);
-            }
-            icons.put(key, icon == null ? Material.PAPER : icon);
-        }
-        return icons;
-    }
-
-    /**
-     * Son, volume et hauteur d'une clé de la section settings (« clé », « clé-volume », « clé-pitch »).
-     * Vide ou none : pas de son. Son inconnu : signalé, le son de validation du serveur est joué à la place.
-     */
-    private Tone tone(ConfigurationSection settings, String key) {
-        String raw = settings.getString(key, "ENTITY_EXPERIENCE_ORB_PICKUP");
-        if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) {
-            return new Tone(null, 0f, 1f);
-        }
-        Sound sound = sound(raw);
-        if (sound == null) {
-            plugin.getLogger().warning("Son invalide dans config.yml (settings." + key + ") : " + raw + ". Son de validation utilisé.");
-            return new Tone(Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.35f, 1.2f);
-        }
-        return new Tone(sound, (float) settings.getDouble(key + "-volume", 1.0), (float) settings.getDouble(key + "-pitch", 1.0));
-    }
-
-    /** Un son de config.yml : le son (null = silence), son volume et sa hauteur. */
-    private record Tone(Sound sound, float volume, float pitch) {
-        void play(Player player) {
-            if (sound != null) {
-                player.playSound(player.getLocation(), sound, volume, pitch);
-            }
-        }
-    }
-
-    /**
-     * Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup).
-     */
-    private static Sound sound(String raw) {
-        return NomsJeu.son(raw, null, null);
-    }
-
-    /**
      * Charge messages.yml. Une clé absente reprend le texte livré avec le plugin.
      */
     private void loadMessages() {
@@ -287,9 +213,7 @@ public class ConfigManager {
                 Group group = new Group(
                     groupName,
                     (int) number(current, "priority", 1),
-                    (int) number(current, "max-blocks", 500),
-                    number(current, "place-price", 30.0),
-                    number(current, "cut-price", 30.0)
+                    (int) number(current, "max-blocks", 500)
                 );
                 newGroups.put(groupName, group);
             }
@@ -341,9 +265,9 @@ public class ConfigManager {
      */
     public Group getPlayerGroup(Player player) {
         return groups.values().stream()
-            .filter(group -> player.hasPermission(GROUP_PERMISSION_PREFIX + group.getName()))
-            .max(Comparator.comparingInt(Group::getPriority))
-            .orElse(groups.getOrDefault("default", new Group("default", 1, 500, 30, 30)));
+            .filter(group -> player.hasPermission(GROUP_PERMISSION_PREFIX + group.name()))
+            .max(Comparator.comparingInt(Group::priority))
+            .orElse(groups.getOrDefault("default", new Group("default", 1, 500)));
     }
 
     /**
@@ -361,29 +285,20 @@ public class ConfigManager {
         return text != null ? text : Couleurs.codes("&cMessage manquant dans messages.yml: '" + key + "'");
     }
 
-    /**
-     * Vérifie si un matériau est banni pour une action spécifique.
-     */
-    public boolean isBlockBanned(String type, Material material) {
-        if ("place".equalsIgnoreCase(type)) {
-            return bannedPlace.contains(material);
-        } else if ("cut".equalsIgnoreCase(type)) {
-            return bannedCut.contains(material);
-        }
-        return false;
+    /** Blocs qui ne se posent jamais. Comme le suivant, remplacé d'un bloc au rechargement : lisible de tout fil. */
+    public Set<Material> getBannedPlace() {
+        return bannedPlace;
     }
 
-    /**
-     * Blocs que /cut ne coupe jamais (ensemble remplacé d'un bloc au rechargement : lisible hors du thread principal).
-     */
+    /** Blocs qui ne s'enlèvent jamais. */
     public Set<Material> getBannedCut() {
         return bannedCut;
     }
 
     /**
      * Vrai si le bloc porte une des métadonnées de {@code settings.protected-metadata} :
-     * ni /cut ni /place n'y touchent. Appelable hors du thread principal : le magasin de métadonnées des blocs est
-     * une ConcurrentHashMap et getBlockAt ne charge rien.
+     * il ne change pas. Tout fil : le magasin de métadonnées des blocs est une ConcurrentHashMap et getBlockAt ne charge
+     * rien.
      */
     public boolean isProtected(World world, int x, int y, int z) {
         if (protectedMetadata.isEmpty()) return false;
@@ -408,61 +323,13 @@ public class ConfigManager {
         return sticks;
     }
 
-    /** Joue au joueur le son de fin de /place. */
-    public void playBuildSound(Player player) {
-        buildSound.play(player);
-    }
-
-    /** Joue au joueur le son de fin de /cut (et de [Défaire]). */
-    public void playCutSound(Player player) {
-        cutSound.play(player);
-    }
-
-    /** Joue au joueur le son d'un choix dans la fenêtre de /place. */
-    public void playChoiceSound(Player player) {
-        choiceSound.play(player);
-    }
-
-    /** Joue au joueur le son d'un passage d'une page à l'autre de la fenêtre de /place. */
-    public void playPageSound(Player player) {
-        pageSound.play(player);
-    }
-
-    /** Joue au joueur le son d'un clic refusé dans la fenêtre de /place. */
-    public void playRefusalSound(Player player) {
-        refusalSound.play(player);
-    }
-
-    public String getCancelWord() {
-        return cancelWord;
-    }
-
-    public String getConfirmWord() {
-        return confirmWord;
-    }
-
-    public long getCancelTime() {
-        return cancelTime;
-    }
-
-    /** Secondes pendant lesquelles le dernier /place peut être défait, 0 pour jamais. */
+    /** Secondes pendant lesquelles la dernière action peut être défaite, 0 pour jamais. */
     public int getUndoTime() {
         return undoTime;
     }
 
-    /** Vrai si /place ouvre sa fenêtre (forme de la pose, remplacement). */
-    public boolean isPlaceMenu() {
-        return placeMenu;
-    }
-
-    /** Vrai si les blocs posés par /place sont annoncés aux autres plugins. */
+    /** Vrai si les blocs posés sont annoncés aux autres plugins. */
     public boolean isAnnouncePlaced() {
         return announcePlaced;
     }
-
-    /** Icône de la fenêtre de /place : info, full, walls, floor, outline, replace, cancel ou back. */
-    public Material getMenuIcon(String key) {
-        return menuIcons.getOrDefault(key, Material.PAPER);
-    }
-
 }

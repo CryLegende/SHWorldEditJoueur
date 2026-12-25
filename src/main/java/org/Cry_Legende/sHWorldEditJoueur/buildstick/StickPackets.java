@@ -9,6 +9,7 @@ import com.github.retrooper.packetevents.protocol.player.InteractionHand;
 import com.github.retrooper.packetevents.util.Vector3f;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientHeldItemChange;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
@@ -46,7 +47,7 @@ final class StickPackets extends PacketListenerAbstract {
             return;
         }
         switch (type) {
-            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY -> {
+            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, HELD_ITEM_CHANGE -> {
             }
             default -> {
                 return;
@@ -54,12 +55,15 @@ final class StickPackets extends PacketListenerAbstract {
         }
         UUID id = event.getUser().getUUID();
         StickSession session = id == null ? null : manager.session(id);
-        if (session == null || session.stick() == null) {
+        if (session == null) {
             return;
         }
         PacketWrapper<?> read = event.getLastUsedWrapper();
         try {
-            int sequence = take(event, type, session);
+            if (type == PacketType.Play.Client.HELD_ITEM_CHANGE) {
+                session.hand(new WrapperPlayClientHeldItemChange(event).getSlot());
+            }
+            int sequence = session.holds() ? take(event, type, session) : -1;
             if (sequence >= 0) {
                 event.setCancelled(true);
                 // son jeu attend cette réponse pour oublier ce qu'il a cru changer
@@ -94,7 +98,7 @@ final class StickPackets extends PacketListenerAbstract {
                 }
                 if (main) {
                     session.farAt = now;
-                    session.press(session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point);
+                    session.press(session.hand(), session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point);
                 }
                 return click.getSequence();
             }
@@ -122,7 +126,7 @@ final class StickPackets extends PacketListenerAbstract {
                         Vector eyes = session.player().getEyeLocation().toVector();
                         double off = middle.distance(eyes);
                         if (off > 1 && session.far(middle.subtract(middle.clone().subtract(eyes).multiply(0.87 / off)))) {
-                            manager.leftClick(session);
+                            manager.leftClick(session, session.hand());
                             return dig.getSequence();
                         }
                     }

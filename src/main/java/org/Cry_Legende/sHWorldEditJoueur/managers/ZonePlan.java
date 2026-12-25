@@ -1,15 +1,15 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
-import org.Cry_Legende.sHWorldEditJoueur.api.ZoneEditor.Stop;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Stop;
 
 import java.util.BitSet;
 import java.util.function.IntFunction;
 
 /**
- * Jusqu'où une action de l'API va dans sa liste de blocs, et ce qui l'arrête. Calcul seul : rien n'est pris ni donné ici.
+ * Jusqu'où une tranche va dans sa liste de blocs, et ce qui l'arrête. Calcul seul : rien n'est pris ni donné ici.
  *
- * <p>Comme pour {@link ReplacePlan}, tout se fait en une fois : les objets posés sortent tous de l'inventaire, puis ceux des
- * blocs enlevés y entrent. Seul compte donc l'inventaire à la fin.
+ * <p>Tout se fait en une fois : les objets posés sortent tous de l'inventaire, puis ceux des blocs enlevés y entrent. Seul
+ * compte donc l'inventaire à la fin.
  *
  * @param count blocs à changer, les premiers de la liste
  * @param stop  ce qui empêche d'en changer plus, {@link Stop#NONE} si toute la liste passe

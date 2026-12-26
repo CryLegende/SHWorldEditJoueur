@@ -26,8 +26,6 @@ import org.bukkit.Material;
 import org.bukkit.SoundCategory;
 import org.bukkit.SoundGroup;
 import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
@@ -396,7 +394,10 @@ final class StickSession {
     /** Un autre plugin garde ce bloc : hors de son île, ou protégé. */
     void denied(int slot) {
         request(slot, () -> {
-            if (!held) {
+            if (!held && ready() && waiting()) {
+                // sa zone attend : ce clic était pour elle, pas pour ce bloc
+                launchZone();
+            } else if (!held) {
                 refuse("stick-bar-denied", null);
             } else if (!canHold) {
                 // ce clic-là finissait sa zone
@@ -721,11 +722,6 @@ final class StickSession {
     }
 
     // ------------------------------------------------------------------ au repos : ce qu'un clic ferait
-
-    private Aim aim(Location eyes) {
-        AttributeInstance reach = player.getAttribute(Attribute.BLOCK_INTERACTION_RANGE);
-        return StickSight.aim(player.getWorld(), eyes, reach == null ? StickItems.HAND : reach.getValue());
-    }
 
     /** Sa zone est là, sous ses yeux ou non : elle attend son clic. */
     private boolean waiting() {

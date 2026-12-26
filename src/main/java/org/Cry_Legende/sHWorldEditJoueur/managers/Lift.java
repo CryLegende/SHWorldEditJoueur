@@ -86,6 +86,7 @@ final class Lift {
         }
         to.setY(feet);
         player.setFallDistance(0);
-        player.teleport(to, TeleportCause.PLUGIN, Relative.VELOCITY_X, Relative.VELOCITY_Y, Relative.VELOCITY_Z, Relative.VELOCITY_ROTATION);
+        // une correction, pas un voyage : rien ne fête son départ ni son arrivée
+        player.teleport(to, TeleportCause.UNKNOWN, Relative.VELOCITY_X, Relative.VELOCITY_Y, Relative.VELOCITY_Z, Relative.VELOCITY_ROTATION);
     }
 }

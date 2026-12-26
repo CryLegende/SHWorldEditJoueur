@@ -23,17 +23,33 @@ Utilisé sur : **Opale**.
 | Geste | Effet |
 |---|---|
 | Clic droit | Poser : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Remplacer : à la place du bloc visé. Enlever : reprend le bloc visé |
-| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. Depuis un sol, en levant les yeux, un mur se dresse. Depuis un côté, en regardant le sol, la zone sort de ce côté ; accroupi, elle en sort où qu'il regarde |
-| Clic droit sur la zone | La remplit, dans le vide comme à la place des autres blocs, qui reviennent au joueur |
-| Maintenu sur la zone | Tire la face qu'il regarde : hauteur, longueur, épaisseur |
-| Clic gauche | Passe de « poser » à « remplacer », puis « enlever » ; sur la zone, l'efface |
-| Accroupi + clic gauche | La fenêtre : poser, remplacer ou enlever, choisir le bloc, défaire la dernière fois |
-| Clic molette | C'est le bloc visé qu'il posera |
+| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde |
+| Clic droit sur la zone | La remplit. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur |
+| Maintenu sur la zone | L'étire : près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur |
+| Clic gauche | Passe de « poser » à « remplacer », puis « enlever » ; tant qu'une zone attend, il l'efface, où que le joueur regarde |
+| Accroupi + clic gauche | La fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois |
 
-- Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.
+**Où va une zone.** Son coin est toujours sous le viseur, et un bloc plein arrête la zone comme il arrête le regard : elle ne sort pas d'une pièce.
+
+- Il regarde le sol : elle est à plat. S'il manque des blocs au niveau du bloc cliqué (le vide après un bord, un trou, l'intérieur d'un cadre), c'est là qu'ils vont, d'où qu'elle parte. Sinon, c'est une couche par-dessus.
+- Il regarde plus haut : un mur se dresse, face à lui, ou sur la ligne qu'il vient de tracer au sol.
+- Elle part d'un mur : elle le suit, pour ses rangs manquants ou une épaisseur devant lui. Au pied du mur, elle se couche devant.
+- L'herbe, les fleurs et les torches n'arrêtent pas le regard. Viser le vide juste après un bord compte comme viser ce bord.
+- Quand le bord de l'île ou la portée l'arrête, son étiquette le dit.
+
+**Le bloc posé.**
+
+- Il se choisit dans la fenêtre et reste écrit sur l'objet. Sans bloc choisi, un clic droit ouvre cette fenêtre.
+- Il se pose dans l'état que le jeu lui donnerait à la main. Un escalier ou une bûche continue le sens de celui qu'on vise ; une rangée d'escaliers ou de fours se tourne en travers de sa longueur.
+- Une dalle complète la même dalle et prolonge un sol de dalles à la même hauteur ; un mur de dalles se remplit de dalles entières.
+- Un tapis ou une torche ne se posent que là où ils tiennent.
+
+**Le reste.**
+
 - Ce qu'un clic ferait est montré d'avance : le bloc, ou la zone avec ses mesures, le nombre de blocs, ceux qui prennent la place d'un autre et ceux qui manquent.
 - Une zone se dessine sans avoir les blocs. Le clic pose ce que le joueur a, et la zone attend la suite. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
-- Marches, dalles et bûches se posent dans le bon sens ; clôtures, murets, vitres et angles d'escalier se relient.
+- Clôtures, murets, vitres et angles d'escalier se relient.
+- Vide, un BuildStick reste au joueur, à recharger ou à réunir avec un autre (`break-when-empty`).
 - L'île et son privilège, le nombre de blocs par clic de chaque groupe, les blocs interdits, les objets rendus et le délai pour défaire se règlent dans `config.yml`. Les blocs viennent aussi des autres pages d'inventaire.
 - Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
 - Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
@@ -47,13 +63,13 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Rien ne fait attendre le joueur. Ce qu'il va changer est montré tout de suite et suit son regard ; un clic agit dans le tick où il arrive, même s'il change d'objet juste après.
 - Rien de long ne se passe sur le fil principal. Une zone se lit, se vérifie et se prépare sur un autre fil, sur une copie du monde : les blocs, leurs raccords, les hauteurs, les paquets, les objets à prendre et à rendre, le compte de l'île. Le fil principal vérifie que rien n'a bougé depuis, prend les objets, échange les morceaux de monde et rend les autres. Une action lui coûte 0,05 à 0,3 ms, une seule fois, pour dix blocs comme pour cinq mille. Si un bloc ou un objet a bougé entre-temps, rien n'est fait et tout se prépare de nouveau.
 - Cet échange passe par `BlockBatch`, une API de [notre fork de DivineMC](https://github.com/CryLegende/DivineMC). Sur un Paper ordinaire, les blocs changent un par un, par tranches, dans le temps que leur donne `zone.work-ms`. C'est aussi ce qui arrive partout aux blocs qui gardent quelque chose : coffres, panneaux, têtes, et ceux de `blocs-avec-donnees`.
-- Ce que voit le porteur (bloc visé, zone, étiquette, textes) se calcule et s'envoie hors du fil principal. Un BuildStick en main lui coûte environ 0,01 ms par tick, 0,03 pendant qu'une zone se dessine.
+- Ce que voit le porteur (bloc visé, zone, étiquette, textes) se calcule et s'envoie hors du fil principal. Un BuildStick en main lui coûte environ 0,01 ms par tick, et jusqu'à 0,1 ms tant que le joueur promène le coin d'une zone.
 - Les journaux (Prism, SHLogs), les évènements et l'enregistrement du compte de l'île suivent sur leurs propres fils.
 - Aucun outil de construction n'est nécessaire. Les joueurs autour ne reçoivent que les blocs changés, environ deux octets chacun : ni chunk renvoyé, ni lumière refaite partout.
 - Rien ne se perd ni ne se crée. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et attend la suite.
-- Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
-- Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur). Les feuilles posées ne tombent pas. Un joueur qui se tient dans la zone n'est pas emmuré.
+- Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Une zone remplie en plusieurs clics se défait en entier. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
+- Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur). Les feuilles posées ne tombent pas. Celui qui pose là où il se tient monte sur ses blocs (trois au plus, s'il a la place) ; un autre joueur n'est jamais emmuré, sa case reste vide.
 - Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux qui gardent quelque chose : conteneur non vide, pupitre avec livre, ruche habitée, bannière à motifs, feu de camp garni, spawner.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
@@ -63,8 +79,8 @@ Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : ri
 
 | Où | Quoi |
 |---|---|
-| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickSight` (ce qu'il voit et lit), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
-| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire) |
+| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
+| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
 | `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk), `Batches` (le lien avec `BlockBatch`) |
 
 ## API

@@ -95,8 +95,7 @@ final class StickSight {
         this.player = player;
         this.user = user;
         this.thread = manager.sights();
-        Location l = player.getLocation();
-        view = new View(l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
+        here();
     }
 
     // ------------------------------------------------------------------ de n'importe quel fil
@@ -106,6 +105,24 @@ final class StickSight {
         View v = view;
         view = new View(Double.isNaN(x) ? v.x : x, Double.isNaN(x) ? v.y : y, Double.isNaN(x) ? v.z : z, Float.isNaN(yaw) ? v.yaw : yaw, Float.isNaN(yaw) ? v.pitch : pitch);
         refresh();
+    }
+
+    /**
+     * Ses yeux, tels que son jeu vient de les dire. Le serveur les sait au tick suivant, et ignore son premier mouvement après une téléportation : un clic lu avec
+     * ce qu'il en croit partirait dans l'ancienne direction.
+     */
+    Location eyes() {
+        View v = view;
+        World world = player.getWorld();
+        // en bateau ou à cheval, son jeu ne dit plus où il est
+        Location feet = player.isInsideVehicle() ? player.getLocation() : new Location(world, v.x, v.y, v.z);
+        return new Location(world, feet.getX(), feet.getY() + player.getEyeHeight(), feet.getZ(), v.yaw, v.pitch);
+    }
+
+    /** Il prend un BuildStick en main : jusque là, ses mouvements ne se suivaient peut-être pas. */
+    void here() {
+        Location l = player.getLocation();
+        view = new View(l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
     }
 
     /** À regarder de nouveau : le monde a pu changer devant lui. */
@@ -307,9 +324,10 @@ final class StickSight {
         if (s == null || !player.isConnected()) {
             return;
         }
-        // en bateau ou à cheval, son jeu ne dit plus où il est
-        Location feet = player.isInsideVehicle() ? player.getLocation() : new Location(s.world, v.x, v.y, v.z);
-        Location eyes = new Location(s.world, feet.getX(), feet.getY() + player.getEyeHeight(), feet.getZ(), v.yaw, v.pitch);
+        Location eyes = eyes();
+        if (eyes.getWorld() != s.world) {
+            return;
+        }
         Aim a = aim(s.world, eyes, s.reach);
         if (s.zone != null) {
             display.light(grip(s.zone, eyes, a, s.reach), batch);

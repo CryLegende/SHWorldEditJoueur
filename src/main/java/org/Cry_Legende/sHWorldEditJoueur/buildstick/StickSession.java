@@ -367,7 +367,7 @@ final class StickSession {
     /** Le clic droit dans le vide, en regardant par là. */
     void pressAir(float yaw, float pitch) {
         request(hand, () -> {
-            Location now = player.getEyeLocation();
+            Location now = sight.eyes();
             now.setYaw(yaw);
             now.setPitch(pitch);
             press(null, now);
@@ -592,6 +592,7 @@ final class StickSession {
     /** Il vient de le prendre en main. */
     private void takeOut(int tick) {
         out = true;
+        sight.here();
         tell(Moment.READY);
         hint(tick);
     }
@@ -820,7 +821,7 @@ final class StickSession {
         }
         BlockShapes shapes = manager.shapes();
         BlockData block = mode == Mode.REPLACE ? shapes.instead(m, from, side) : zone.continues() || alone == null ? shapes.beside(player, m, from, alone, side, zone) : alone.block();
-        block = BlockShapes.across(block, from, side, zone, player.getEyeLocation());
+        block = BlockShapes.across(block, from, side, zone, sight.eyes());
         return zone.side(1) > 1 ? BlockShapes.whole(block) : block;
     }
 
@@ -851,8 +852,8 @@ final class StickSession {
             return;
         }
         if (now == null) {
-            now = player.getEyeLocation();
-            // vers ce qu'il a cliqué, au plus juste : le serveur a parfois un tick de retard sur son regard
+            now = sight.eyes();
+            // vers ce qu'il a cliqué, au plus juste
             Vector to = a.point.clone().subtract(now.toVector());
             if (to.lengthSquared() > 1e-4) {
                 now.setDirection(to);
@@ -983,7 +984,7 @@ final class StickSession {
         if (tick - pressedAt < CLICK) {
             return;
         }
-        Location now = player.getEyeLocation();
+        Location now = sight.eyes();
         double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
         boolean steady = tick - pressedAt <= SLOW_CLICK && kept(look) > STEADY;
         if (!onZone) {
@@ -1050,7 +1051,7 @@ final class StickSession {
      * quelques ticks (se dresser, se retourner) se décide là, tout de suite.
      */
     private void catchUp() {
-        Location now = player.getEyeLocation();
+        Location now = sight.eyes();
         double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
         if (onZone) {
             if (pulling) {
@@ -1232,7 +1233,7 @@ final class StickSession {
     /** L'étiquette, là où il regarde : les mesures, ce qui va changer, et quoi faire. */
     private void label(boolean waits) {
         WorkZone z = plan.zone;
-        Location now = player.getEyeLocation();
+        Location now = sight.eyes();
         double[] q = z.corner();
         double far = Math.sqrt(Math.pow(q[0] - now.getX(), 2) + Math.pow(q[1] - now.getY(), 2) + Math.pow(q[2] - now.getZ(), 2));
         // au-dessus de la zone ; en dessous quand il l'a tirée vers le bas et la regarde d'en bas

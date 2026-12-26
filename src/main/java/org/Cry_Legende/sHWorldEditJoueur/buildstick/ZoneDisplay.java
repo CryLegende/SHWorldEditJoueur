@@ -13,6 +13,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
 import net.kyori.adventure.text.Component;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
 import org.Cry_Legende.socle.Numeros;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -25,8 +26,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Une zone telle que la voit celui qui la dessine : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Dix-neuf affichages,
- * quelle que soit sa taille, envoyés à lui seul ; rien n'existe sur le serveur.
+ * Une zone telle que la voit celui qui la dessine : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Ce qu'il en tirerait en
+ * maintenant le bouton s'allume : l'arête du bord, les deux d'un coin, ou le voile de la face. Dix-neuf affichages, quelle que soit sa taille, envoyés à lui
+ * seul ; rien n'existe sur le serveur.
  */
 final class ZoneDisplay {
 
@@ -41,7 +43,13 @@ final class ZoneDisplay {
     private int color;
     /** Le voile éclairé, celui de la face que regarde le joueur ; -1 : aucun. */
     private int lit = -1;
+    /** Les arêtes allumées, un bit chacune, et de combien elles sont plus épaisses. */
+    private int litEdges;
+    private static final double THICK = 2.4;
+    private static final Material PLAIN = Material.WHITE_CONCRETE, LIT = Material.YELLOW_CONCRETE;
     private double x, y, z;
+    /** La boîte montrée, vue depuis {@code x, y, z}, et l'épaisseur de ses arêtes. */
+    private double x0, y0, z0, lx, ly, lz, edge;
     /** Ce que chaque pièce a reçu : où elle est, sa taille, et le temps de son glissement. Rien ne repart pour ce qui n'a pas changé. */
     private final float[][] sent = new float[LABEL][];
     private final int[] slid = new int[LABEL];
@@ -64,14 +72,35 @@ final class ZoneDisplay {
     /** Le voile de chaque face, dans l'ordre de {@link WorkZone#face}. */
     private static final int[] VEIL_OF = {2, 3, 4, 5, 0, 1};
 
-    /** Éclaire cette face (-1 : aucune) : un clic agit sur la zone, et c'est elle qu'on tirerait. */
-    void light(int face, List<PacketWrapper<?>> batch) {
-        int veil = face < 0 ? -1 : VEIL_OF[face], before = lit;
-        if (veil == before) return;
+    /** Allume ce qu'il tirerait de la zone, et que son clic changerait ; null : il ne la regarde pas. */
+    void light(Grip grip, List<PacketWrapper<?>> batch) {
+        int veil = grip == null || !grip.middle() ? -1 : VEIL_OF[grip.face()], before = lit;
+        int edges = grip == null ? 0 : bar(grip, grip.first(), grip.a()) | bar(grip, grip.second(), grip.b()), changed = edges ^ litEdges;
         lit = veil;
+        litEdges = edges;
         if (!shown) return;
-        if (before >= 0) tint(before, batch);
-        if (veil >= 0) tint(veil, batch);
+        if (before >= 0 && veil != before) tint(before, batch);
+        if (veil >= 0 && veil != before) tint(veil, batch);
+        if (changed == 0) return;
+        for (int i = 0; i < EDGES; i++) {
+            if ((changed >> i & 1) != 0) {
+                batch.add(new WrapperPlayServerEntityMetadata(ids[VEILS + i], List.of(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, look(i)))));
+            }
+        }
+        edges(2, batch);
+    }
+
+    private int look(int edge) {
+        return GhostBlocks.state(((litEdges >> edge & 1) != 0 ? LIT : PLAIN).createBlockData());
+    }
+
+    /** L'arête de cette face du côté {@code side} de l'axe {@code k}. Leur ordre est celui de {@link #edges}. */
+    private static int bar(Grip grip, int k, int side) {
+        if (side == 0) return 0;
+        int i = grip.face() / 2, along = 3 - i - k, high = grip.face() % 2 == 0 ? 1 : 0, far = side > 0 ? 1 : 0;
+        // les deux axes qu'elle ne suit pas, dans l'ordre
+        int u = i < k ? high : far, v = i < k ? far : high;
+        return 1 << (u | v << 1) * 3 + along;
     }
 
     private void tint(int veil, List<PacketWrapper<?>> batch) {
@@ -97,7 +126,12 @@ final class ZoneDisplay {
             color = argb;
             for (int i = 0; i < VEILS; i++) tint(i, batch);
         }
-        double x0 = min[0] - x - GAP, y0 = min[1] - y - GAP, z0 = min[2] - z - GAP, lx = max[0] - min[0] + 1 + 2 * GAP, ly = max[1] - min[1] + 1 + 2 * GAP, lz = max[2] - min[2] + 1 + 2 * GAP;
+        x0 = min[0] - x - GAP;
+        y0 = min[1] - y - GAP;
+        z0 = min[2] - z - GAP;
+        lx = max[0] - min[0] + 1 + 2 * GAP;
+        ly = max[1] - min[1] + 1 + 2 * GAP;
+        lz = max[2] - min[2] + 1 + 2 * GAP;
         double x1 = x0 + lx, y1 = y0 + ly, z1 = z0 + lz;
         veil(0, x0, y0, z1, lx, ly, ticks, batch);
         veil(1, x1, y0, z0, lx, ly, ticks, batch);
@@ -106,13 +140,19 @@ final class ZoneDisplay {
         veil(4, x0, y1, z1, lx, lz, ticks, batch);
         veil(5, x0, y0, z0, lx, lz, ticks, batch);
         // des arêtes qui restent visibles de loin, au centième près : un pas de côté ne les renvoie pas toutes
-        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2), e = Math.round(Math.clamp(0.030 + far * 0.0028, 0.05, 0.20) * 100) / 100.0, m = e / 2;
-        int n = VEILS;
-        for (int a = 0; a < 4; a++) {
-            double u = a & 1, v = a >> 1;
-            move(n++, x0 - m, y0 + ly * u - m, z0 + lz * v - m, lx + e, e, e, ticks, batch);
-            move(n++, x0 + lx * u - m, y0 - m, z0 + lz * v - m, e, ly + e, e, ticks, batch);
-            move(n++, x0 + lx * u - m, y0 + ly * v - m, z0 - m, e, e, lz + e, ticks, batch);
+        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2);
+        edge = Math.round(Math.clamp(0.030 + far * 0.0028, 0.05, 0.20) * 100) / 100.0;
+        edges(ticks, batch);
+    }
+
+    private void edges(int ticks, List<PacketWrapper<?>> batch) {
+        for (int i = 0; i < EDGES; i++) {
+            double u = i / 3 & 1, v = i / 6, e = (litEdges >> i & 1) != 0 ? edge * THICK : edge, m = e / 2;
+            switch (i % 3) {
+                case 0 -> move(VEILS + i, x0 - m, y0 + ly * u - m, z0 + lz * v - m, lx + e, e, e, ticks, batch);
+                case 1 -> move(VEILS + i, x0 + lx * u - m, y0 - m, z0 + lz * v - m, e, ly + e, e, ticks, batch);
+                default -> move(VEILS + i, x0 + lx * u - m, y0 + ly * v - m, z0 - m, e, e, lz + e, ticks, batch);
+            }
         }
     }
 
@@ -149,7 +189,7 @@ final class ZoneDisplay {
             d.add(new EntityData<>(Numeros.FACE_AU_JOUEUR, EntityDataTypes.BYTE, (byte) 3));
             d.add(new EntityData<>(Numeros.DUREE_DEPLACEMENT, EntityDataTypes.INT, 2));
         } else {
-            d.add(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, GhostBlocks.state(Material.WHITE_CONCRETE.createBlockData())));
+            d.add(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, look(i - VEILS)));
         }
         batch.add(new WrapperPlayServerEntityMetadata(ids[i], d));
     }
@@ -205,6 +245,7 @@ final class ZoneDisplay {
         if (!shown) return;
         shown = false;
         lit = -1;
+        litEdges = 0;
         batch.add(new WrapperPlayServerDestroyEntities(ids.clone()));
     }
 }

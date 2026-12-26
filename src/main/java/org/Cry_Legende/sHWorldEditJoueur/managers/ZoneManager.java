@@ -288,7 +288,8 @@ public final class ZoneManager implements ZoneEditor {
      * @param placed le bloc à poser, null pour enlever
      */
     static boolean matches(Action action, Kind kind, Kind placed, Set<Material> banned) {
-        return kind != null && switch (action) {
+        // sans bloc à poser, il n'y a rien à changer : il ne tient dans aucun état
+        return kind != null && (placed != null || action == Action.REMOVE) && switch (action) {
             case REMOVE -> Blocks.removable(kind, banned);
             // comme à la main : dans le vide, à la place de l'herbe ou de la neige, ou avec le même bloc s'il s'y ajoute
             case SET -> kind.replaceable || placed.addsTo(kind) || kind.open && kind.item != placed.item && !kind.twoPart && Blocks.removable(kind, banned);
@@ -337,21 +338,46 @@ public final class ZoneManager implements ZoneEditor {
 
     /** Les joueurs qui se tiennent entre ces deux coins : on ne les emmure pas. Fil principal. */
     private static List<BoundingBox> bodies(World world, int[] a, int[] b) {
-        BoundingBox zone = new BoundingBox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1,
-            Math.max(a[2], b[2]) + 1);
+        BoundingBox zone = box(a, b);
         return world.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR).map(Player::getBoundingBox).filter(zone::overlaps).toList();
     }
 
-    /** Pareil pour toute son île. */
-    List<BoundingBox> bodies(World world, Island island) {
+    private static BoundingBox box(int[] a, int[] b) {
+        return new BoundingBox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1, Math.max(a[2], b[2]) + 1);
+    }
+
+    /** Pareil pour toute son île, sans lui-même : voir {@link #body}. */
+    List<BoundingBox> bodies(World world, Island island, Player self) {
         Area area = Area.of(island);
         List<BoundingBox> bodies = new ArrayList<>();
         for (Player p : world.getPlayers()) {
-            if (p.getGameMode() != GameMode.SPECTATOR && area.contains((int) Math.floor(p.getX()), (int) Math.floor(p.getZ()))) {
+            if (p != self && p.getGameMode() != GameMode.SPECTATOR && area.contains((int) Math.floor(p.getX()), (int) Math.floor(p.getZ()))) {
                 bodies.add(p.getBoundingBox());
             }
         }
         return bodies;
+    }
+
+    /** Celui qui pose, s'il peut se trouver sur le chemin de ses propres blocs ; null sinon. */
+    static BoundingBox body(Player self) {
+        return self.getGameMode() == GameMode.SPECTATOR ? null : self.getBoundingBox();
+    }
+
+    /**
+     * La hauteur où seraient ses pieds si ce bloc apparaissait dans ces cases : voir {@link Lift#feet}. NaN aussi s'il ne peut pas être déplacé. Fil principal.
+     */
+    static double feet(Player self, World world, Kind placed, Lift.Cells filled) {
+        BoundingBox body = body(self);
+        return body == null ? self.getY() : !Lift.free(self) ? Double.NaN
+            : Lift.feet(body, placed.tall(), filled, (x, y, z) -> y < world.getMaxHeight() && y >= world.getMinHeight() && !world.getBlockAt(x, y, z).isPassable());
+    }
+
+    /** Ses blocs viennent d'apparaître là où il se tient : il monte dessus. */
+    static void lift(Player self, World world, Kind placed, Lift.Cells filled) {
+        double feet = feet(self, world, placed, filled);
+        if (feet > self.getY() + 1e-3) {
+            Lift.raise(self, feet);
+        }
     }
 
     static boolean occupied(List<BoundingBox> bodies, int x, int y, int z) {
@@ -388,7 +414,7 @@ public final class ZoneManager implements ZoneEditor {
         Kind kind = Kind.of(block), placed = placed(wanted);
         int[] here = {x, y, z};
         return matches(action, kind, placed, config.getBannedCut()) && !config.isProtected(world, x, y, z) && isEmpty(world, kind, x, y, z) && holds(world, x, y, z, placed)
-            && (takesDown(action, kind, after(placed, kind)) || !occupied(bodies(world, here, here), x, y, z));
+            && (takesDown(action, kind, after(placed, kind)) || placed.tall() == 0 || !occupied(bodies(world, here, here), x, y, z));
     }
 
     @Override
@@ -400,7 +426,7 @@ public final class ZoneManager implements ZoneEditor {
         }
         Kind kind = Kind.of(block), placed = placed(wanted);
         if (!matches(action, kind, placed, config.getBannedCut()) || config.isProtected(world, x, y, z) || !holds(world, x, y, z, placed)
-            || !takesDown(action, kind, after(placed, kind)) && occupied(List.of(player.getBoundingBox()), x, y, z)) {
+            || !takesDown(action, kind, after(placed, kind)) && placed.tall() > 0 && occupied(List.of(player.getBoundingBox()), x, y, z)) {
             return Guess.NO;
         }
         return kind.tile ? Guess.UNSURE : Guess.YES;
@@ -416,7 +442,14 @@ public final class ZoneManager implements ZoneEditor {
         Area area = Area.of(island);
         Set<Material> banned = config.getBannedCut();
         Fate fate = new Fate(action, placed(wanted));
-        List<BoundingBox> bodies = action == Action.REMOVE ? List.of() : bodies(world, island);
+        boolean blocks = fate.placed != null && fate.placed.tall() > 0;
+        List<BoundingBox> bodies = blocks ? bodies(world, island, player) : List.of();
+        BoundingBox own = blocks ? body(player) : null, zone = box(first, last);
+        // sa case à lui en fait partie s'il peut monter sur le bloc qui y viendra
+        if (own != null && zone.overlaps(own)
+            && Double.isNaN(feet(player, world, fate.placed, (x, y, z) -> zone.contains(x + 0.5, y + 0.5, z + 0.5) && matches(action, Kind.of(world.getBlockAt(x, y, z)), fate.placed, banned)))) {
+            bodies.add(own);
+        }
         aside(() -> {
             try {
                 Found found = find(fate, world, first, last, area, banned, bodies, cap, then);
@@ -547,7 +580,7 @@ public final class ZoneManager implements ZoneEditor {
     // ------------------------------------------------------------------------------------------------------------
 
     @Override
-    public Edit edit(Player player, Action action, World world, long[] cells, BlockData block, int most) {
+    public Edit edit(Player player, Action action, World world, long[] cells, BlockData block, int most, boolean more) {
         Material type = action == Action.REMOVE ? null : block.getMaterial();
         String key = type == null ? null : placeRefusal(type);
         Kind placed = type == null || key != null ? null : placed(block);
@@ -556,13 +589,13 @@ public final class ZoneManager implements ZoneEditor {
         }
         Component invalid = key == null ? null : Message.chat(config, key).block("type", type).text();
         int limit = Math.min(most, limit(player));
-        return Batches.PRESENT && cells.length >= SWAP && (placed == null || isPlain(placed)) ? new SwapEdit(this, player, action, world, cells, type, placed, invalid, limit)
-            : new Change(player, action, world, cells, type, placed, invalid, limit);
+        return Batches.PRESENT && cells.length >= SWAP && (placed == null || isPlain(placed)) ? new SwapEdit(this, player, action, world, cells, type, placed, invalid, limit, more)
+            : new Change(player, action, world, cells, type, placed, invalid, limit, more);
     }
 
     /** Ces cases, une par une : ce qu'un {@link SwapEdit} ne peut pas faire d'un coup. */
-    Change slices(Player player, Action action, World world, long[] cells, Material type, Kind placed, int most) {
-        return new Change(player, action, world, cells, type, placed, null, most);
+    Change slices(Player player, Action action, World world, long[] cells, Material type, Kind placed, int most, boolean more) {
+        return new Change(player, action, world, cells, type, placed, null, most, more);
     }
 
     /**
@@ -720,6 +753,7 @@ public final class ZoneManager implements ZoneEditor {
         private final Material type;
         private final Fate fate;
         private final Component invalid;
+        private final boolean more;
         private final List<Trace> traces = new ArrayList<>();
         /** Ce que les tranches ont fait, pour pouvoir les défaire ensemble. */
         private UndoLedger.Pose<Done> pose;
@@ -727,7 +761,7 @@ public final class ZoneManager implements ZoneEditor {
         private int next, left, changed, replaced;
         private boolean done;
 
-        private Change(Player player, Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most) {
+        private Change(Player player, Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most, boolean more) {
             this.player = player;
             this.action = action;
             this.world = world;
@@ -735,6 +769,7 @@ public final class ZoneManager implements ZoneEditor {
             this.type = type;
             this.fate = new Fate(action, placed);
             this.invalid = invalid;
+            this.more = more;
             left = most;
         }
 
@@ -876,8 +911,11 @@ public final class ZoneManager implements ZoneEditor {
             tellFollowers(job.player, job.world, done, now);
         }
         long[] keys = done.keys();
-        work.pose = remember(job.player, job.world, work.pose, new Done(action, job.island, done, template, fate.all(), returned, lost, plain), keys);
+        work.pose = remember(job.player, job.world, work.pose, new Done(action, job.island, done, template, fate.all(), returned, lost, plain), keys, work.more);
         joints.connect(job.world, now, placed != null && placed.joins);
+        if (placed != null && placed.tall() > 0) {
+            lift(job.player, job.world, placed, among(keys));
+        }
         return new Result(action, done.size, placed == null ? 0 : old.length, keys, stop, null);
     }
 
@@ -935,7 +973,7 @@ public final class ZoneManager implements ZoneEditor {
         Set<Material> banned = config.getBannedCut();
         int most = Math.min(to - from, limit) + 1;
         LongSet seen = new LongSet(2 * (to - from));
-        List<BoundingBox> bodies = fate.action == Action.REMOVE ? List.of() : bodies(job.world, corner(cells, from, to, false), corner(cells, from, to, true));
+        List<BoundingBox> bodies = fate.placed == null || fate.placed.tall() == 0 ? List.of() : obstacles(job, fate, cells, from, to);
         Positions targets = new Positions(most);
         for (int c = from; c < to; c++) {
             if (targets.size > limit) {
@@ -961,6 +999,27 @@ public final class ZoneManager implements ZoneEditor {
             }
         }
         return targets;
+    }
+
+    /** Les joueurs que ces cases emmureraient. Lui n'en est pas s'il peut monter sur ses blocs. */
+    private List<BoundingBox> obstacles(Job job, Fate fate, long[] cells, int from, int to) {
+        List<BoundingBox> bodies = bodies(job.world, corner(cells, from, to, false), corner(cells, from, to, true));
+        BoundingBox own = bodies.isEmpty() ? null : body(job.player);
+        if (own == null || !bodies.contains(own)) {
+            return bodies;
+        }
+        Lift.Cells asked = among(Arrays.copyOfRange(cells, from, to));
+        Set<Material> banned = config.getBannedCut();
+        double feet = feet(job.player, job.world, fate.placed, (x, y, z) -> asked.at(x, y, z) && matches(fate.action, Kind.of(job.world.getBlockAt(x, y, z)), fate.placed, banned));
+        return Double.isNaN(feet) ? bodies : bodies.stream().filter(b -> !b.equals(own)).toList();
+    }
+
+    private static Lift.Cells among(long[] cells) {
+        LongSet all = new LongSet(cells.length);
+        for (long cell : cells) {
+            all.add(cell);
+        }
+        return (x, y, z) -> all.contains(ZoneEditor.pack(x, y, z));
     }
 
     /** Le plus petit coin de ces cases, ou le plus grand. */
@@ -1087,9 +1146,9 @@ public final class ZoneManager implements ZoneEditor {
 
     /**
      * Retient ce qui vient d'être fait avec ce que la même action a déjà fait ({@code pose}, null au début) : elle se défait en entier, à la place de la
-     * précédente du joueur, le temps réglé dans la config.
+     * précédente du joueur, le temps réglé dans la config. {@code more} : elle continue cette précédente, et toutes deux se défont ensemble.
      */
-    UndoLedger.Pose<Done> remember(Player player, World world, UndoLedger.Pose<Done> pose, Done done, long[] keys) {
+    UndoLedger.Pose<Done> remember(Player player, World world, UndoLedger.Pose<Done> pose, Done done, long[] keys, boolean more) {
         int seconds = config.getUndoTime();
         if (seconds <= 0) {
             return null;
@@ -1100,7 +1159,7 @@ public final class ZoneManager implements ZoneEditor {
             undoable.extend(pose, keys);
             return pose;
         }
-        UndoLedger.Pose<Done> made = undoable.record(playerId, world.getUID(), keys, done);
+        UndoLedger.Pose<Done> made = undoable.record(playerId, world.getUID(), keys, done, more);
         // Seulement le numéro : la tâche ne garde pas en mémoire une action déjà défaite ou remplacée
         int id = made.id;
         Bukkit.getScheduler().runTaskLater(plugin, () -> undoable.forget(playerId, id), seconds * 20L);
@@ -1130,9 +1189,57 @@ public final class ZoneManager implements ZoneEditor {
 
     @Override
     public Edit undo(Player player) {
-        UndoLedger.Pose<Done> pose = undoable.find(player.getUniqueId(), 0);
+        return new UndoAll(player);
+    }
+
+    private Edit undo(Player player, UndoLedger.Pose<Done> pose) {
         World world = pose == null ? null : Bukkit.getWorld(pose.world);
         return Batches.PRESENT && world != null && pose.data.plain && undoable.size(pose) >= SWAP ? new SwapUndo(this, player, pose, world) : new Undo(player, pose);
+    }
+
+    /** Une zone remplie en plusieurs fois se défait en entier, de la dernière fois à la première. */
+    private final class UndoAll implements Edit {
+        private final Player player;
+        private UndoLedger.Pose<Done> pose;
+        private Edit now;
+
+        private UndoAll(Player player) {
+            this.player = player;
+            pose = undoable.find(player.getUniqueId(), 0);
+            now = undo(player, pose);
+        }
+
+        @Override
+        public boolean waits() {
+            return now.waits();
+        }
+
+        @Override
+        public Result step(int count) {
+            Result r = now.step(count);
+            UndoLedger.Pose<Done> before = pose == null ? null : pose.before;
+            if (now.done() && r.stop() == Stop.NONE && before != null && undoable.find(player.getUniqueId(), before.id) == before) {
+                now.end();
+                pose = before;
+                now = undo(player, pose);
+            }
+            return r;
+        }
+
+        @Override
+        public boolean done() {
+            return now.done();
+        }
+
+        @Override
+        public void settle() {
+            now.settle();
+        }
+
+        @Override
+        public void end() {
+            now.end();
+        }
     }
 
     Undo undoSlices(Player player, UndoLedger.Pose<Done> pose) {

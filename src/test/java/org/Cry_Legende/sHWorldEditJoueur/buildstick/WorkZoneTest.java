@@ -1,374 +1,584 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Hit;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Limits;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Place;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Une zone dessinée du regard : le joueur est debout sur un sol dont le dessus est à 65, l'œil à 66,62. */
+/**
+ * Une zone dessinée du regard, dans un petit monde de blocs pleins. Les scènes sont celles d'un joueur : où il se tient, ce qu'il vise en appuyant, où il regarde
+ * ensuite, et le rectangle qu'il attend. Le dessus d'un sol est à la hauteur 1, les yeux 1,62 au-dessus des pieds.
+ */
 class WorkZoneTest {
 
-    private static final double[] EYE = {0.5, 66.62, 0.5};
-    private static final WorkZone.Limits OPEN = new WorkZone.Limits(128, 30, -64, 319, null);
+    private static final Limits OPEN = new Limits(128, 30, -64, 319, null);
 
-    private static double[] to(double[] eye, double x, double y, double z) {
-        double[] d = {x - eye[0], y - eye[1], z - eye[2]};
+    /** Des pavés pleins, et des trous. */
+    private static final class World implements WorkZone.View {
+        private final Set<List<Integer>> blocks = new HashSet<>();
+
+        World with(int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) blocks.add(List.of(x, y, z));
+            return this;
+        }
+
+        World without(int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) blocks.remove(List.of(x, y, z));
+            return this;
+        }
+
+        @Override
+        public boolean free(int x, int y, int z) {
+            return !blocks.contains(List.of(x, y, z));
+        }
+
+        @Override
+        public Hit hit(double[] eye, double[] look, double reach) {
+            return Surroundings.walk(eye, look, reach, (x, y, z, far, axis, sign) -> free(x, y, z) || axis < 0 ? null : new Hit(far, axis, sign));
+        }
+    }
+
+    /** Un sol, large et profond. */
+    private static World floor() {
+        return new World().with(-14, 0, -10, 14, 0, 34);
+    }
+
+    /** Une plateforme de 9 sur 9. */
+    private static World platform() {
+        return new World().with(-4, 0, -4, 4, 0, 4);
+    }
+
+    private static double[] to(double[] eye, double... p) {
+        double[] d = {p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]};
         double n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         return new double[] {d[0] / n, d[1] / n, d[2] / n};
     }
 
-    private static WorkZone floor(int x, int z, WorkZone.Limits limits) {
-        return new WorkZone(new UUID(0, 1), new int[] {x, 64, z}, 1, 1, false, limits);
+    /** Un joueur qui dessine : il se tient là, et son regard va d'un point à l'autre comme une vraie souris. */
+    private static final class Player {
+        final World world;
+        final double[] eye;
+        Place place = Place.FILL;
+        Limits limits = OPEN;
+        WorkZone zone;
+        double[] at;
+
+        Player(World world, double x, double y, double z) {
+            this.world = world;
+            eye = new double[] {x, y + 1.62, z};
+        }
+
+        Player mode(Place place) {
+            this.place = place;
+            return this;
+        }
+
+        Player limits(Limits limits) {
+            this.limits = limits;
+            return this;
+        }
+
+        /** Il appuie en visant ce point : la zone part du bloc plein qu'il y trouve. */
+        Player press(double... p) {
+            double[] look = to(eye, p);
+            at = look;
+            int[] cell = new int[3];
+            Hit h = Surroundings.walk(eye, look, limits.reach(), (x, y, z, far, axis, sign) -> {
+                if (world.free(x, y, z) || axis < 0) return null;
+                cell[0] = x;
+                cell[1] = y;
+                cell[2] = z;
+                return new Hit(far, axis, sign);
+            });
+            assertNotNull(h, "il ne vise aucun bloc");
+            int[] front = cell.clone(), under = cell.clone();
+            front[h.axis()] += h.sign();
+            front[1]--;
+            under[1]--;
+            boolean lies = h.axis() != 1 && (!world.free(front[0], front[1], front[2]) || world.free(under[0], under[1], under[2]));
+            zone = new WorkZone(new UUID(0, 1), cell, h.axis(), h.sign(), eye[h.axis()] + look[h.axis()] * h.far(), false, lies, place, limits);
+            for (int i = 0; i < 5; i++) zone.draw(eye, look, world);
+            return this;
+        }
+
+        /** Son regard va jusque là en tant de ticks, d'un angle régulier, puis il y reste un quart de seconde. */
+        Player look(int ticks, double... p) {
+            double yaw = Math.atan2(-at[0], at[2]), pitch = Math.asin(-at[1]);
+            double[] end = to(eye, p);
+            double yaw2 = Math.atan2(-end[0], end[2]), pitch2 = Math.asin(-end[1]);
+            for (int i = 1; i <= ticks + 5; i++) {
+                double k = Math.min(1, (double) i / ticks), a = yaw + (yaw2 - yaw) * k, b = pitch + (pitch2 - pitch) * k;
+                zone.draw(eye, new double[] {-Math.sin(a) * Math.cos(b), -Math.sin(b), Math.cos(a) * Math.cos(b)}, world);
+            }
+            at = end;
+            return this;
+        }
+
+        Player look(double... p) {
+            return look(7, p);
+        }
+
+        void is(int x0, int y0, int z0, int x1, int y1, int z1) {
+            WorkZoneTest.is(zone, x0, y0, z0, x1, y1, z1);
+        }
+
+        /** Relâché, il maintient de nouveau en visant ce point, puis regarde celui-là. */
+        Grip pull(double[] a, double[] b) {
+            zone.drop();
+            double[] look = to(eye, a);
+            Hit h = world.hit(eye, look, limits.reach());
+            Grip g = zone.grip(eye, look, h == null ? Double.POSITIVE_INFINITY : h.far() + 0.2);
+            assertNotNull(g, "il ne la prend pas");
+            zone.take(g, eye, look);
+            for (int i = 1; i <= 7; i++) {
+                double[] p = new double[3];
+                for (int k = 0; k < 3; k++) p[k] = a[k] + (b[k] - a[k]) * i / 7;
+                zone.pull(eye, to(eye, p), world);
+            }
+            zone.drop();
+            return g;
+        }
     }
 
     private static void is(WorkZone z, int x0, int y0, int z0, int x1, int y1, int z1) {
         assertArrayEquals(new int[] {x0, y0, z0, x1, y1, z1}, new int[] {z.min[0], z.min[1], z.min[2], z.max[0], z.max[1], z.max[2]}, Arrays.toString(z.min) + Arrays.toString(z.max));
     }
 
+    // ------------------------------------------------------------------ des sols
+
     @Test
-    void unSolSuitLeRegard() {
-        WorkZone z = floor(0, 5, OPEN);
-        is(z, 0, 64, 5, 0, 64, 5);
-        assertTrue(z.draw(EYE, to(EYE, 6.5, 65, 12.5), false, false));
-        is(z, 0, 64, 5, 6, 64, 12);
-        assertEquals("7 × 8", z.sizes());
+    void uneCoucheSurUnSolPlein() {
+        new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 9.5).is(-5, 1, 3, 5, 1, 9);
         // il revient de l'autre côté du bloc cliqué
-        assertTrue(z.draw(EYE, to(EYE, -3.5, 65, 3.5), false, false));
-        is(z, -4, 64, 3, 0, 64, 5);
+        new Player(floor(), .5, 1, .5).press(.5, 1, 5.5).look(6.5, 1, 12.5).look(-3.5, 1, 3.5).is(-4, 1, 3, 0, 1, 5);
     }
 
     @Test
-    void accroupiElleEstContreLaFace() {
-        WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 65, 8.5), true, false);
-        is(z, 0, 65, 5, 3, 65, 8);
-        z.draw(EYE, to(EYE, 3.5, 65, 8.5), false, false);
-        is(z, 0, 64, 5, 3, 64, 8);
+    void uneRangeeEnTraversEtUneVersLAvant() {
+        new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 1, 5.5).is(-4, 1, 5, 4, 1, 5);
+        new Player(floor(), .5, 1, .5).press(.5, 1, 4.5).look(.5, 1, 14.5).is(0, 1, 4, 0, 1, 14);
     }
 
     @Test
-    void unMurSeDessineSurLeMur() {
-        // un mur devant lui, face vers lui (-z)
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 66, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 70.5, 10), false, false);
-        is(z, 0, 66, 10, 4, 70, 10);
-        z.draw(EYE, to(EYE, 4.5, 70.5, 10), true, false);
-        is(z, 0, 66, 9, 4, 70, 9);
+    void enlevesOuRemplacesLesBlocsVisesSontDansLaZone() {
+        new Player(floor(), .5, 1, .5).mode(Place.IN).press(-4.5, 1, 3.5).look(5.5, 1, 9.5).is(-5, 0, 3, 5, 0, 9);
+        // au bord, la zone peut passer sur le vide : il n'y a rien à y enlever
+        new Player(platform(), .5, 1, 2.5).mode(Place.IN).press(4.5, 1, 4.4).look(-3.5, 1, 6.5).is(-4, 0, 4, 4, 0, 6);
     }
 
     @Test
-    void leverLesYeuxDresseUnMurSurLeSol() {
-        WorkZone z = floor(0, 6, OPEN);
-        double[] up = to(EYE, 3.5, 69.5, 6);
-        for (int i = 0; i < 2; i++) z.draw(EYE, up, false, false);
-        assertEquals(64, z.max[1], "pas avant trois ticks");
-        z.draw(EYE, up, false, false);
-        is(z, 0, 65, 6, 3, 69, 6);
-        // il baisse les yeux sans passer sous la première rangée : le mur rapetisse
-        for (int i = 0; i < 5; i++) z.draw(EYE, to(EYE, 3.5, 66.5, 6), false, false);
-        is(z, 0, 65, 6, 3, 66, 6);
-        // plus bas, c'est de nouveau un sol
-        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 2.5, 65, 3.5), false, false);
-        is(z, 0, 64, 3, 2, 64, 6);
+    void unePlateformeSAgranditDepuisSonBord() {
+        Player p = new Player(platform(), .5, 1, 2.5).press(4.5, 1, 4.5).look(-3.5, 1, 9.5);
+        p.is(-4, 0, 5, 4, 0, 9);
+        assertTrue(p.zone.continues());
+        assertEquals("9 × 5", p.zone.sizes(), "ses mesures sont celles de ce qui s'ajoute");
+        new Player(platform(), .5, 1, 2.5).press(4.5, 1, 4.5).look(-3.5, 1, 29.5).is(-4, 0, 5, 4, 0, 29);
+    }
+
+    @Test
+    void elleSAgranditDOuQuOnParte() {
+        // du milieu, et du coin d'en face
+        new Player(platform(), .5, 1, -2.5).press(.5, 1, 1.5).look(.5, 1, 10.5).is(0, 0, 5, 0, 0, 10);
+        new Player(platform(), -3.5, 1, -3).press(-3.5, 1, -3.5).look(10.5, 1, 10.5).is(-4, 0, -4, 10, 0, 10);
+        // une seule rangée de plus sur neuf : le coin visé est au-dessus du vide
+        new Player(platform(), .5, 1, -3.4).press(-3.5, 1, -2.5).look(4.5, 1, 5.5).is(-4, 0, 5, 4, 0, 5);
+        // le long du bord, ou vers l'intérieur : une couche par-dessus
+        new Player(platform(), .5, 1, -2.5).press(-3.5, 1, 4.5).look(3.5, 1, 4.5).is(-4, 1, 4, 3, 1, 4);
+    }
+
+    @Test
+    void unTrouSeBouche() {
+        World w = floor().without(-1, 0, 5, 1, 0, 7);
+        new Player(w, .5, 1, .5).press(1.5, 1, 4.5).look(-.5, 1, 8.5).is(-1, 0, 5, 1, 0, 8);
+        // un cadre, d'un coin au coin opposé
+        World frame = new World().with(0, 0, -4, 4, 0, 0).with(0, 0, 0, 0, 0, 18).with(-19, 0, 18, 0, 0, 18).with(-19, 0, 0, -19, 0, 18).with(-19, 0, 0, -1, 0, 0);
+        new Player(frame, 1.5, 1, -.5).press(.5, 1, .5).look(-18.5, 1, 18.5).is(-19, 0, 1, -1, 0, 18);
+        // un seul bloc manque sur trente, et il ne le regarde pas : une couche par-dessus
+        World hole = floor().without(0, 0, 6, 0, 0, 6);
+        new Player(hole, .5, 1, .5).press(-2.5, 1, 4.5).look(2.5, 1, 8.5).is(-3, 1, 4, 2, 1, 8);
+    }
+
+    @Test
+    void unTapisNeDescendJamaisDansLeVide() {
+        new Player(platform(), .5, 1, 2.5).mode(Place.ON).press(3.5, 1, 4.5).look(-3.5, 1, 9.5).is(-4, 1, 4, 3, 1, 9);
+    }
+
+    @Test
+    void unBlocSeulDevientUneRangeeDansChaqueSens() {
+        World w = floor().with(0, 1, 5, 0, 1, 5);
+        for (int[] to : new int[][] {{6, 5, 1, 6, 5, 5}, {-6, 5, -6, -1, 5, 5}, {0, 11, 0, 0, 6, 11}}) {
+            Player p = new Player(w, .5, 1, .5).press(.5, 2, 5.5).look(to[0] + .5, 2, to[1] + .5);
+            assertTrue(p.zone.continues());
+            p.is(to[2], 1, to[4], to[3], 1, to[5]);
+        }
+        // en biais, il est le coin du rectangle
+        new Player(w, .5, 1, .5).press(.5, 2, 5.5).look(4.5, 2, 9.5).is(0, 1, 5, 4, 1, 9);
+        // vu par le côté qui lui fait face, il s'allonge ou monte
+        new Player(w, .5, 1, .5).press(.5, 1.5, 5).look(4.5, 1.5, 5).is(1, 1, 5, 4, 1, 5);
+        new Player(w, .5, 1, .5).press(.5, 1.5, 5).look(.5, 4.5, 5).is(0, 2, 5, 0, 4, 5);
+    }
+
+    @Test
+    void leRegardPasseAuBordSansRienTrembler() {
+        // debout à 10 et 15 blocs du bord, un degré trop près : la rangée du bord est à trois blocs de là
+        for (double[] s : new double[][] {{-5, 3.5}, {-10, 1.5}}) {
+            new Player(new World().with(-12, 0, -12, 12, 0, 4), .5, 1, s[0]).press(.5, 1, s[1]).look(.5, 1, 12.5).is(0, 0, 5, 0, 0, 12);
+        }
+        // le vide n'a pas d'horizon : un peu au-dessus, il va encore au plus loin
+        Player p = new Player(platform(), .5, 1, 2.5).press(.5, 1, 4.5).look(.5, 3.2, 14);
+        assertEquals(32, p.zone.max[2]);
+        assertEquals(WorkZone.Cut.FAR, p.zone.cut());
+    }
+
+    @Test
+    void lePiedDUnMurArreteLeSol() {
+        World room = floor().with(-5, 1, -5, 5, 5, -5).with(-5, 1, 5, 5, 5, 5).with(-5, 1, -5, -5, 5, 5).with(5, 1, -5, 5, 5, 5);
+        new Player(room, -3, 1, -3).press(-1.5, 1, -1.5).look(4.9, 1.8, 5).is(-2, 1, -2, 4, 1, 4);
+        new Player(room, -3, 1, -3).mode(Place.IN).press(-1.5, 1, -1.5).look(4.9, 1.8, 5).is(-2, 0, -2, 4, 0, 4);
+        // plus haut sur ce mur : une cloison, au plus près de là où il regarde, jamais dehors
+        Player p = new Player(room, -3, 1, -3).press(-1.5, 1, 1.5).look(4.9, 4.5, 3);
+        assertTrue(p.zone.stands());
+        assertTrue(p.zone.max[0] <= 4 && p.zone.max[2] <= 4 && p.zone.max[1] <= 4, Arrays.toString(p.zone.max));
+    }
+
+    @Test
+    void unSolQuiMonteResteUnSol() {
+        // une marche d'un bloc, puis une butte de deux : il en regarde le dessus
+        World hill = floor().with(-14, 1, 8, 14, 1, 34).with(-14, 2, 12, 14, 2, 34);
+        Player p = new Player(hill, .5, 3, .5).press(.5, 1, 4.5).look(3.5, 2, 9.5);
+        assertFalse(p.zone.stands());
+        assertEquals(1, p.zone.max[1]);
+        p.look(3.5, 3, 14.5);
+        assertFalse(p.zone.stands());
+    }
+
+    // ------------------------------------------------------------------ des murs dressés depuis un sol
+
+    @Test
+    void unMurVuDeFace() {
+        new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 4.5, 5.5).is(-4, 1, 5, 4, 4, 5);
+        // long, le joueur au milieu, très près
+        new Player(floor(), .5, 1, 8.5).press(9.5, 1, 14.5).look(-7.5, 4.5, 14.5).is(-8, 1, 14, 9, 4, 14);
+        new Player(floor(), .5, 1, .5).press(5.5, 1, 3.5).look(-4.5, 4.5, 3.5).is(-5, 1, 3, 5, 4, 3);
+    }
+
+    @Test
+    void unMurBasOuLointain() {
+        for (int far : new int[] {4, 6, 10, 15, 20}) {
+            for (int high = 2; high <= 6; high++) {
+                Player p = new Player(floor(), .5, 1, .5).press(4.5, 1, far + .5).look(-3.5, high + .5, far + .5);
+                p.is(-4, 1, far, 4, high, far);
+            }
+        }
+    }
+
+    @Test
+    void lesYeuxVontDAbordEnHautPuisSurLeCote() {
+        for (int slow : new int[] {4, 12, 30}) {
+            Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 6.5).look(slow, -3.5, 4.5, 6.5);
+            assertTrue(p.zone.stands());
+            p.look(slow, 4.5, 4.5, 6.5).is(-4, 1, 6, 4, 4, 6);
+        }
+    }
+
+    @Test
+    void ilBaisseLesYeuxLeMurRapetissePuisSeRecouche() {
+        Player p = new Player(floor(), .5, 1, .5).press(.5, 1, 6.5).look(3.5, 4.5, 6.5);
+        p.is(0, 1, 6, 3, 4, 6);
+        p.look(3.5, 2.6, 6.5).is(0, 1, 6, 3, 2, 6);
+        p.look(2.5, 1, 3.5).is(0, 1, 3, 2, 1, 6);
     }
 
     @Test
     void enLevantLesYeuxLeSolNeFilePasJusquALHorizon() {
-        WorkZone z = floor(0, 6, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 65, 6.5), false, false);
-        is(z, 0, 64, 6, 3, 64, 6);
-        // un quart de seconde pour passer du sol au haut du mur
-        for (double y = 65; y <= 69.5; y += 0.9) {
-            z.draw(EYE, to(EYE, 3.5, y, 6), false, false);
-            assertTrue(z.max[2] <= 7, "au plus un bloc de profondeur en chemin : " + Arrays.toString(z.max));
+        Player p = new Player(floor(), .5, 1, .5).press(.5, 1, 6.5).look(3.5, 1, 6.5);
+        p.is(0, 1, 6, 3, 1, 6);
+        double[] eye = p.eye;
+        for (double y = 1; y <= 5.5; y += 0.9) {
+            p.zone.draw(eye, to(eye, 3.5, y, 6.5), p.world);
+            assertTrue(p.zone.max[2] <= 7, "au plus un bloc de profondeur en chemin : " + Arrays.toString(p.zone.max));
         }
-        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 3.5, 69.5, 6), false, false);
-        is(z, 0, 65, 6, 3, 69, 6);
-        // qui regarde lentement au loin agrandit bien son sol jusque là
-        WorkZone far = floor(0, 6, OPEN);
-        for (double d = 6.5; d <= 24.5; d += 1) far.draw(EYE, to(EYE, 0.5, 65, d), false, false);
-        is(far, 0, 64, 6, 0, 64, 24);
+        for (int i = 0; i < 3; i++) p.zone.draw(eye, to(eye, 3.5, 5.5, 6.5), p.world);
+        p.is(0, 1, 6, 3, 5, 6);
+    }
+
+    /** La base d'abord, en s'éloignant de lui ; puis il lève les yeux au bout : le mur est sur cette ligne, même vu presque par la tranche. */
+    @Test
+    void leMurSeDresseSurLaLigneTracee() {
+        new Player(floor(), .5, 1, .5).press(-3.5, 1, 2.5).look(-3.5, 1, 12.5).look(12, -3.5, 4.5, 12.5).is(-4, 1, 2, -4, 4, 12);
+        new Player(floor(), .5, 1, .5).press(.5, 1, 4.5).look(.5, 1, 12.5).look(12, .5, 3.5, 12.5).is(0, 1, 4, 0, 3, 12);
+        // d'un seul mouvement, il fait face au joueur
+        new Player(floor(), .5, 1, .5).press(.5, 1, 4.5).look(30, 2.5, 3.5, 4.5).is(0, 1, 4, 2, 3, 4);
+    }
+
+    @Test
+    void uneCloisonDevantUnMurPlusLoin() {
+        // il regarde le mur du fond, mais bâtit à quatre blocs : son coin est toujours sous le viseur
+        World w = floor().with(-14, 1, 12, 14, 8, 12);
+        new Player(w, .5, 1, .5).press(-2.5, 1, 4.5).look(3.5, 3.5, 4.5).is(-3, 1, 4, 3, 3, 4);
+        // au pied du mur : un parement contre lui
+        new Player(w, .5, 1, .5).press(-2.5, 1, 11.5).look(3.5, 5.5, 12).is(-3, 1, 11, 3, 5, 11);
+    }
+
+    @Test
+    void unMurACoteDUnBlocPartDuMemeSol() {
+        World w = floor().with(0, 1, 8, 0, 1, 8);
+        new Player(w, .5, 1, .5).press(.5, 2, 8.5).look(4.5, 5.5, 8.5).is(0, 1, 8, 4, 5, 8);
+        // au milieu d'un sol, il se dresse dessus
+        new Player(floor(), .5, 1, .5).press(.5, 1, 8.5).look(4.5, 5.5, 8.5).is(0, 1, 8, 4, 5, 8);
+        // pour enlever, il va du sol cliqué vers le haut
+        new Player(floor(), .5, 1, .5).mode(Place.IN).press(.5, 1, 8.5).look(4.5, 5.5, 8.5).is(0, 1, 8, 4, 5, 8);
     }
 
     @Test
     void auPlafondLeMurDescend() {
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 75, 6}, 1, -1, false, OPEN);
-        double[] down = to(EYE, 2.5, 64.5, 6);
-        for (int i = 0; i < 3; i++) z.draw(EYE, down, false, false);
-        is(z, 0, 64, 6, 2, 74, 6);
+        World w = new World().with(-10, 5, -10, 10, 5, 20);
+        Player p = new Player(w, .5, 1, .5).press(.5, 5, 6.5);
+        assertEquals(4, p.zone.max[1], "contre le plafond");
+        p.look(2.5, -1.5, 6.5).is(0, -2, 6, 2, 4, 6);
+        // au bord du plafond, il se prolonge
+        new Player(new World().with(-2, 5, -2, 2, 5, 3), .5, 1, .5).press(.5, 5, 3.5).look(.5, 5, 7.5).is(0, 5, 4, 0, 5, 7);
     }
+
+    // ------------------------------------------------------------------ depuis un mur
+
+    @Test
+    void uneEpaisseurContreUnMur() {
+        World w = floor().with(-6, 1, 7, 6, 8, 7);
+        new Player(w, .5, 1, .5).press(-2.5, 2.5, 7).look(3.5, 5.5, 7).is(-3, 2, 6, 3, 5, 6);
+        new Player(w, .5, 1, .5).mode(Place.IN).press(-2.5, 1.5, 7).look(3.5, 3.5, 7).is(-3, 1, 7, 3, 3, 7);
+        // le mur continue dessous : le regard le suit jusqu'au sol, et s'y arrête
+        new Player(w, .5, 1, .5).press(.5, 3.5, 7).look(.5, 1, 5.5).is(0, 1, 6, 0, 3, 6);
+    }
+
+    @Test
+    void unMurMonteDeNImporteLequelDeSesRangs() {
+        World w = floor().with(-4, 1, 7, 4, 4, 7);
+        new Player(w, .5, 1, .5).press(4.5, 4.5, 7).look(-3.5, 7.5, 7).is(-4, 5, 7, 4, 7, 7);
+        new Player(w, .5, 1, .5).press(4.5, 1.5, 7).look(-3.5, 7.5, 7).is(-4, 5, 7, 4, 7, 7);
+        // ou s'allonge
+        new Player(w, .5, 1, .5).press(-3.5, 2.5, 7).look(7.5, 2.5, 7).is(5, 2, 7, 7, 2, 7);
+        // une torche, elle, reste devant
+        new Player(w, .5, 1, .5).mode(Place.ON).press(4.5, 4.5, 7).look(-3.5, 7.5, 7).is(-4, 4, 6, 4, 7, 6);
+    }
+
+    @Test
+    void dUnCoteLaRangeeSortDeLaFace() {
+        World w = floor().with(0, 1, 8, 0, 1, 8);
+        Player p = new Player(w, .5, 1, .5).press(.5, 1.5, 8);
+        // chaque longueur s'atteint, sans saut
+        for (int d = 7; d >= 2; d--) {
+            p.look(2, .5, 1, d + .5);
+            p.is(0, 1, d, 0, 1, 7);
+        }
+        // il relève les yeux au-dessus du bloc : il monte
+        p.look(.5, 4.5, 8).is(0, 2, 8, 0, 4, 8);
+    }
+
+    @Test
+    void penchePardessusLeBordLaRangeePartDevant() {
+        for (double at : new double[] {4.9, 5.25}) {
+            double[] eye = {.5, 2.62, at};
+            WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 0, 4}, 2, 1, 5, false, true, Place.FILL, OPEN);
+            z.draw(eye, to(eye, .5, 0, 11.5), platform());
+            is(z, 0, 0, 5, 0, 0, 11);
+            assertFalse(z.draw(eye, to(eye, .5, 6, 11.5), platform()), "au-dessus de l'horizon, elle l'attend");
+        }
+    }
+
+    // ------------------------------------------------------------------ ce qui la borne
 
     @Test
     void elleNeSortNiDeLIleNiDuMonde() {
-        WorkZone z = floor(0, 5, new WorkZone.Limits(128, 30, -64, 319, new int[] {-2, -2, 4, 9}));
-        z.draw(EYE, to(EYE, 12.5, 65, 14.5), false, false);
-        is(z, 0, 64, 5, 4, 64, 9);
-        WorkZone small = floor(0, 5, new WorkZone.Limits(5, 30, -64, 319, null));
-        small.draw(EYE, to(EYE, 12.5, 65, 14.5), false, false);
-        is(small, 0, 64, 5, 4, 64, 9);
-        // au-dessus de l'horizon : au plus loin que porte le regard, jamais plus
-        WorkZone far = floor(0, 5, OPEN);
-        far.draw(EYE, to(EYE, 0.5, 66.7, 40), false, false);
-        assertEquals(30, far.max[2]);
-    }
-
-    @Test
-    void uneFaceSeTireVersLeHautEtVersLeBas() {
-        WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false, false);
-        z.drop();
-        double[] top = to(EYE, 2.5, 65, 7.5);
-        int face = z.face(EYE, top, 100);
-        assertEquals(2, face, "le dessus");
-        z.grab(face, EYE, top);
-        assertFalse(z.pull(EYE, top), "sans bouger, rien ne change");
-        assertTrue(z.pull(EYE, to(EYE, 2.5, 69.0, 7.5)));
-        is(z, 0, 64, 5, 4, 68, 9);
-        assertEquals("5 × 5 × 5", z.sizes());
-        // passée sous la rangée du sol, elle creuse, et cette rangée reste
-        assertTrue(z.pull(EYE, to(EYE, 2.5, 61.0, 7.5)));
-        is(z, 0, 61, 5, 4, 64, 9);
-        assertTrue(z.pull(EYE, to(EYE, 2.5, 64.6, 7.5)));
-        is(z, 0, 64, 5, 4, 64, 9);
-        z.drop();
-    }
-
-    @Test
-    void unMurDeFaceVientOuLeJoueurMontreLeSol() {
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {-2, 65, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 69.5, 10), false, false);
-        is(z, -2, 65, 10, 3, 69, 10);
-        double[] front = to(EYE, 0.5, 67.0, 10);
-        int face = z.face(EYE, front, 100);
-        assertEquals(5, face, "la face tournée vers lui");
-        z.grab(face, EYE, front);
-        assertFalse(z.pull(EYE, to(EYE, 1.5, 68.0, 10)), "il regarde encore le mur");
-        assertTrue(z.pull(EYE, to(EYE, 0.5, 65.0, 6)));
-        is(z, -2, 65, 6, 3, 69, 10);
-        assertTrue(z.pull(EYE, front), "il regarde de nouveau le mur : comme avant");
-        is(z, -2, 65, 10, 3, 69, 10);
-    }
-
-    @Test
-    void uneFaceDeCoteSuitLeRegard() {
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {5, 65, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 9.5, 69.5, 10), false, false);
-        is(z, 5, 65, 10, 9, 69, 10);
-        z.drop();
-        // son côté gauche, vu de biais
-        double[] eye = {0.5, 66.62, 9.5};
-        double[] side = to(eye, 5, 66.5, 10.5);
-        assertEquals(1, z.face(eye, side, 100));
-        // presque de face : il montre le sol où le côté doit venir
-        z.grab(1, eye, side);
-        assertTrue(z.pull(eye, to(eye, 3, 65, 10.5)));
-        assertEquals(3, z.min[0]);
-        assertEquals(9, z.max[0]);
-    }
-
-    @Test
-    void ceQuIlRegardeCompteSeulementDevantLesBlocs() {
-        WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false, false);
-        double[] top = to(EYE, 2.5, 65, 7.5);
-        assertEquals(-1, z.face(EYE, top, 3), "un bloc la cache");
-        assertEquals(-1, z.face(EYE, to(EYE, 2.5, 80, 7.5), 100));
-        assertEquals(-1, z.face(EYE, to(EYE, 2.5, 65, -7.5), 100));
-        // au bord : à un cheveu près, c'est encore elle
-        assertEquals(1, z.face(EYE, to(EYE, -0.2, 64.5, 7.5), 100) < 0 ? -1 : 1);
-        assertEquals(2, z.front(EYE), "le dessus d'un sol");
-        // dedans : la face qu'il a devant lui
-        double[] in = {2.5, 64.5, 7.5};
-        assertEquals(4, z.face(in, new double[] {0, 0, 1}, 100));
-        assertEquals(1, z.face(in, new double[] {-1, 0, 0}, 100));
+        Player p = new Player(floor(), .5, 1, .5).limits(new Limits(128, 30, -64, 319, new int[] {-2, -2, 4, 9})).press(.5, 1, 5.5).look(12.5, 1, 14.5);
+        p.is(0, 1, 5, 4, 1, 9);
+        assertEquals(WorkZone.Cut.ISLAND, p.zone.cut());
+        p.look(3.5, 1, 7.5);
+        assertNull(p.zone.cut());
+        new Player(floor(), .5, 1, .5).limits(new Limits(5, 30, -64, 319, null)).press(.5, 1, 5.5).look(12.5, 1, 14.5).is(0, 1, 5, 4, 1, 9);
+        new Player(floor(), .5, 1, .5).limits(new Limits(128, 30, -64, 3, null)).press(.5, 1, 5.5).look(2.5, 9.5, 5.5).is(0, 1, 5, 2, 3, 5);
     }
 
     @Test
     void lesDeuxCoinsSontEnFace() {
-        WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, -3.5, 65, 9.5), false, false);
-        assertArrayEquals(new int[] {0, 64, 5}, z.first());
-        assertArrayEquals(new int[] {-4, 64, 9}, new int[] {z.last()[0], z.last()[1], z.last()[2]});
-    }
-
-    /** Un bloc posé au sol devant lui, face vers lui (-z) : il regarde le sol, la rangée vient vers lui. */
-    @Test
-    void dUnCoteLaRangeeSortDeLaFace() {
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 65, 8}, 2, -1, false, OPEN);
-        z.lies(true);
-        z.draw(EYE, to(EYE, 0.5, 65, 3.5), true, false);
-        is(z, 0, 65, 3, 0, 65, 7);
-        // chaque longueur s'atteint, sans saut
-        for (int d = 7; d >= 2; d--) {
-            z.draw(EYE, to(EYE, 0.5, 65, d + 0.5), true, false);
-            assertEquals(8 - d, z.side(2));
-        }
-        // il relève les yeux vers la face : un mur contre elle
-        z.draw(EYE, to(EYE, 3.5, 68.5, 8), true, false);
-        is(z, 0, 65, 7, 3, 68, 7);
-        // le mur visé continue dessous : le regard le suit, sauf accroupi
-        WorkZone wall = new WorkZone(new UUID(0, 1), new int[] {0, 66, 8}, 2, -1, false, OPEN);
-        wall.draw(EYE, to(EYE, 0.5, 64.5, 8), true, false);
-        is(wall, 0, 64, 7, 0, 66, 7);
-        wall.draw(EYE, to(EYE, 0.5, 66, 4.5), true, true);
-        is(wall, 0, 66, 4, 0, 66, 7);
-    }
-
-    /** Debout sur le bord d'un sol, il a cliqué son côté en se penchant, puis regarde le vide devant lui. */
-    @Test
-    void auDessusDuVideLaRangeePartDevant() {
-        for (double at : new double[] {5.9, 6.25}) {
-        double[] eye = {0.5, 66.62, at};
-        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 64, 5}, 2, 1, false, OPEN);
-        z.lies(true);
-        z.draw(eye, to(eye, 0.5, 64, 12.5), true, false);
-        is(z, 0, 64, 6, 0, 64, 12);
-        assertFalse(z.draw(eye, to(eye, 0.5, 70, 12.5), true, false), "au-dessus de l'horizon, elle l'attend");
-        }
+        WorkZone z = new Player(floor(), .5, 1, .5).press(.5, 1, 5.5).look(-3.5, 1, 9.5).zone;
+        assertArrayEquals(new int[] {0, 1, 5}, z.first());
+        assertArrayEquals(new int[] {-4, 1, 9}, z.last());
     }
 
     @Test
-    void accroupiUnSolSeDresse() {
-        WorkZone z = floor(0, 6, OPEN);
-        z.draw(EYE, to(EYE, 2.5, 66.5, 6), true, true);
-        is(z, 0, 65, 6, 2, 66, 6);
+    void leDessusDUneDalleEstUnDemiBlocPlusBas() {
+        double[] eye = {.5, 2.62, .5};
+        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 0, 4}, 1, 1, 0.5, false, false, Place.IN, OPEN);
+        World ground = new World();
+        for (int i = 0; i < 3; i++) z.draw(eye, to(eye, 3.5, .5, 9.5), ground);
+        is(z, 0, 0, 4, 3, 0, 9);
     }
 
-    /** Quoi qu'il regarde, la zone reste dans ses bornes, et la première case dedans tant qu'il dessine. */
+    /** La même dalle sur une dalle : elle la complète, ou prolonge le sol de dalles au-dessus du vide ; un mur part de la dalle elle-même. */
+    @Test
+    void uneDalleCompleteOuProlonge() {
+        Player p = new Player(platform(), .5, 1, 2.5).mode(Place.ADD).press(-2.5, 1, 3.5).look(2.5, 1, 4.5);
+        p.is(-3, 0, 3, 2, 0, 4);
+        assertFalse(p.zone.continues());
+        p = new Player(platform(), .5, 1, 2.5).mode(Place.ADD).press(4.5, 1, 4.5).look(-3.5, 1, 9.5);
+        p.is(-4, 0, 5, 4, 0, 9);
+        assertTrue(p.zone.continues());
+        new Player(floor(), .5, 1, .5).mode(Place.ADD).press(-3.5, 1, 5.5).look(4.5, 4.5, 5.5).is(-4, 0, 5, 4, 4, 5);
+    }
+
+    @Test
+    void lesFleursAEnleverSontDevantLeSol() {
+        double[] eye = {.5, 2.62, .5};
+        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {3, 1, 4}, 1, 1, 1, true, false, Place.IN, OPEN);
+        for (int i = 0; i < 3; i++) z.draw(eye, to(eye, -3.5, 1, 9.5), floor());
+        is(z, -4, 1, 4, 3, 1, 9);
+    }
+
+    // ------------------------------------------------------------------ l'étirer
+
+    @Test
+    void leBordDUnePlateformeSeTireDansSonPlan() {
+        Player p = new Player(platform(), .5, 1, 2.5).press(4.5, 1, 4.5).look(-3.5, 1, 14.5);
+        p.is(-4, 0, 5, 4, 0, 14);
+        Grip g = p.pull(new double[] {.5, 1, 14.5}, new double[] {.5, 1, 16.5});
+        assertEquals(new Grip(2, 0, 1), g, "le dessus, près de son bout");
+        p.is(-4, 0, 5, 4, 0, 16);
+        // rentré de trois rangs, puis son côté gauche, puis un coin
+        p.pull(new double[] {.5, 1, 16.5}, new double[] {.5, 1, 13.5});
+        p.is(-4, 0, 5, 4, 0, 13);
+        p.pull(new double[] {-3.5, 1, 9.5}, new double[] {-6.5, 1, 9.5});
+        p.is(-7, 0, 5, 4, 0, 13);
+        assertEquals(new Grip(2, 1, 1), p.pull(new double[] {4.5, 1, 13.5}, new double[] {6.5, 1, 11.5}));
+        p.is(-7, 0, 5, 6, 0, 11);
+    }
+
+    @Test
+    void leBordPrisEnDedansNeRentrePasToutSeul() {
+        Player p = new Player(platform(), .5, 1, 2.5).press(4.5, 1, 4.5).look(-3.5, 1, 11.5);
+        p.is(-4, 0, 5, 4, 0, 11);
+        // pris un rang avant le bord
+        p.pull(new double[] {.5, 1, 10.8}, new double[] {.5, 1, 11.4});
+        p.is(-4, 0, 5, 4, 0, 11);
+        p.pull(new double[] {.5, 1, 10.8}, new double[] {.5, 1, 9.5});
+        p.is(-4, 0, 5, 4, 0, 10);
+    }
+
+    @Test
+    void auDessusDuVideLeBordSePrendUnPeuACote() {
+        Player p = new Player(platform(), .5, 1, 2.5).press(4.5, 1, 4.5).look(-3.5, 1, 9.5);
+        double[] eye = p.eye;
+        assertEquals(new Grip(2, 0, 1), p.zone.grip(eye, to(eye, .5, 1, 11), Double.POSITIVE_INFINITY));
+        assertNull(p.zone.grip(eye, to(eye, .5, 1, 15), Double.POSITIVE_INFINITY));
+        // sur du plein, un demi-bloc : plus loin, il commence autre chose
+        Player q = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(3.5, 1, 8.5);
+        assertNotNull(q.zone.grip(q.eye, to(q.eye, 4.3, 2, 7.5), 7.5));
+        assertNull(q.zone.grip(q.eye, to(q.eye, 7.5, 1, 7.5), dist(q.eye, 7.5, 1, 7.5)));
+    }
+
+    private static double dist(double[] a, double... b) {
+        return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+    }
+
+    @Test
+    void leHautDUnMurEtLeBoutDUneRangee() {
+        Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 4.5, 5.5);
+        p.pull(new double[] {.5, 4.5, 5}, new double[] {.5, 6.5, 5});
+        p.is(-4, 1, 5, 4, 6, 5);
+        Player q = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(1.5, 1, 5.5);
+        q.is(-4, 1, 5, 1, 1, 5);
+        q.pull(new double[] {1.5, 1.4, 5}, new double[] {4.5, 1.4, 5});
+        q.is(-4, 1, 5, 4, 1, 5);
+        // passé de l'autre côté de son premier bloc, elle part de ce côté
+        q.pull(new double[] {4.5, 1.4, 5}, new double[] {-6.5, 1.4, 5});
+        q.is(-7, 1, 5, -4, 1, 5);
+    }
+
+    @Test
+    void auMilieuCEstLEpaisseur() {
+        Player p = new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 11.5);
+        p.is(-5, 1, 3, 5, 1, 11);
+        assertTrue(p.pull(new double[] {.5, 2, 7.5}, new double[] {.5, 6, 7.5}).middle());
+        p.is(-5, 1, 3, 5, 5, 11);
+        // un mur de face vient où le joueur montre le sol
+        Player q = new Player(floor(), .5, 1, .5).press(-3.5, 1, 9.5).look(4.5, 6.5, 9.5);
+        assertTrue(q.pull(new double[] {.5, 3, 9}, new double[] {.5, 1, 6}).middle());
+        q.is(-4, 1, 6, 4, 6, 9);
+    }
+
+    @Test
+    void elleEstSousSesYeuxOuPas() {
+        Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 1, 9.5);
+        assertTrue(p.zone.seen(p.eye, p.at));
+        assertFalse(p.zone.seen(p.eye, new double[] {0, 0, -1}));
+        assertFalse(p.zone.seen(p.eye, new double[] {0, 1, 0}));
+    }
+
+    // ------------------------------------------------------------------ n'importe quoi
+
+    /** Quoi qu'il regarde, dans n'importe quel décor, la zone reste dans ses bornes, et son coin ne se trouve jamais derrière un mur. */
     @Test
     void auHasard() {
-        Random h = new Random(20261225);
+        Random h = new Random(20261226);
         for (int n = 0; n < 4000; n++) {
+            World w = new World();
+            for (int k = h.nextInt(6); k >= 0; k--) {
+                int x = h.nextInt(30) - 15, y = 50 + h.nextInt(30), z = h.nextInt(30) - 15;
+                w.with(x, y, z, x + h.nextInt(12), y + h.nextInt(6), z + h.nextInt(12));
+            }
             int axis = h.nextInt(3), sign = h.nextBoolean() ? 1 : -1;
             int[] area = {-20 - h.nextInt(20), -20 - h.nextInt(20), 20 + h.nextInt(20), 20 + h.nextInt(20)};
-            WorkZone.Limits l = new WorkZone.Limits(1 + h.nextInt(64), 5 + h.nextInt(40), 40, 100, h.nextInt(4) == 0 ? null : area);
+            Limits l = new Limits(1 + h.nextInt(64), 5 + h.nextInt(40), 40, 100, h.nextInt(4) == 0 ? null : area);
             int[] at = {h.nextInt(31) - 15, 50 + h.nextInt(40), h.nextInt(31) - 15};
-            WorkZone z = new WorkZone(new UUID(0, 1), at.clone(), axis, sign, h.nextBoolean(), l);
-            z.lies(h.nextBoolean());
+            WorkZone z = new WorkZone(new UUID(0, 1), at.clone(), axis, sign, at[axis] + (sign > 0 ? 1 : 0), h.nextInt(5) == 0, axis != 1 && h.nextBoolean(), Place.values()[h.nextInt(4)], l);
             double[] eye = {at[0] + h.nextGaussian() * 8, at[1] + h.nextGaussian() * 5, at[2] + h.nextGaussian() * 8};
+            double[] look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
             for (int k = 0; k < 40; k++) {
-                double[] look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
+                if (h.nextInt(4) == 0) look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
+                else look = to(new double[3], look[0] + h.nextGaussian() * .2, look[1] + h.nextGaussian() * .2, look[2] + h.nextGaussian() * .2);
                 if (h.nextInt(12) == 0) look = new double[] {0, h.nextBoolean() ? 1 : -1, 0};
-                for (int r = 0; r < 1 + h.nextInt(4); r++) z.draw(eye, look, h.nextInt(3) == 0, h.nextInt(5) == 0);
-                bounds(z, l, at, 1);
+                for (int r = 0; r < 1 + h.nextInt(4); r++) z.draw(eye, look, w);
+                bounds(z, l, at);
             }
             for (int k = 0; k < 6; k++) {
-                double[] look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
-                int face = z.face(eye, look, 1000);
-                if (face < 0) face = h.nextInt(6);
-                z.grab(face, eye, look);
+                look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
+                Grip g = z.grip(eye, look, 1000);
+                if (g == null) g = new Grip(h.nextInt(6), h.nextInt(3) - 1, h.nextInt(3) - 1);
+                z.take(g, eye, look);
                 for (int r = 0; r < 10; r++) {
-                    z.pull(eye, to(new double[3], look[0] + h.nextGaussian() * 0.4, look[1] + h.nextGaussian() * 0.4, look[2] + h.nextGaussian() * 0.4));
-                    bounds(z, l, at, 1);
+                    z.pull(eye, to(new double[3], look[0] + h.nextGaussian() * 0.4, look[1] + h.nextGaussian() * 0.4, look[2] + h.nextGaussian() * 0.4), w);
+                    bounds(z, l, at);
+                    assertEquals(g.face(), z.holds().face());
                 }
                 z.drop();
             }
         }
     }
 
-    private static void bounds(WorkZone z, WorkZone.Limits l, int[] at, int slack) {
+    private static void bounds(WorkZone z, Limits l, int[] at) {
         for (int i = 0; i < 3; i++) {
             assertTrue(z.min[i] <= z.max[i]);
-            assertTrue(z.side(i) <= l.side() + slack, () -> "côté " + Arrays.toString(z.min) + Arrays.toString(z.max));
+            assertTrue(z.side(i) <= l.side() + 1, () -> "côté " + Arrays.toString(z.min) + Arrays.toString(z.max));
         }
-        assertTrue(z.cells() <= Math.max(WorkZone.CELLS, 64 * 64));
-        assertTrue(z.min[1] >= 40 - slack && z.max[1] <= 100 + slack);
+        assertTrue(z.cells() <= Math.max(WorkZone.CELLS, 65 * 65));
+        assertTrue(z.min[1] >= 39 && z.max[1] <= 101);
         if (l.area() != null) {
-            assertTrue(z.min[0] >= l.area()[0] - slack && z.max[0] <= l.area()[2] + slack && z.min[2] >= l.area()[1] - slack && z.max[2] <= l.area()[3] + slack);
+            assertTrue(z.min[0] >= l.area()[0] - 1 && z.max[0] <= l.area()[2] + 1 && z.min[2] >= l.area()[1] - 1 && z.max[2] <= l.area()[3] + 1);
         }
-    }
-
-    // ------------------------------------------------------------------ prolonger un bloc du bord
-
-    private static final boolean X = true, O = false;
-
-    private static WorkZone from(int[] clicked, int axis, int sign, boolean... edges) {
-        WorkZone z = new WorkZone(new UUID(0, 1), clicked, axis, sign, true, OPEN);
-        z.edges(edges);
-        return z;
-    }
-
-    @Test
-    void unePlateformeSAgranditAuDessusDuVide() {
-        // le dernier bloc d'une plateforme : le vide commence vers +z
-        WorkZone z = from(new int[] {0, 64, 5}, 1, 1, O, O, X, X, X, O);
-        z.draw(EYE, to(EYE, 4.5, 65, 12.5), true, false);
-        assertTrue(z.continues());
-        is(z, 0, 64, 6, 4, 64, 12);
-        assertEquals("5 × 7", z.sizes());
-        // le long du bord, ou vers l'intérieur : une couche par-dessus
-        z.draw(EYE, to(EYE, 4.5, 65, 5.5), true, false);
-        assertFalse(z.continues());
-        is(z, 0, 65, 5, 4, 65, 5);
-        z.draw(EYE, to(EYE, 2.5, 65, 3.5), true, false);
-        is(z, 0, 65, 3, 2, 65, 5);
-    }
-
-    @Test
-    void unBlocSeulDevientUneRangeeDansChaqueSens() {
-        // posé sur le sol, tout est libre autour de lui ; vu par le dessus
-        for (int[] to : new int[][] {{6, 5, 1, 0}, {-6, 5, -1, 0}, {0, 11, 0, 1}, {0, 2, 0, -1}}) {
-            WorkZone z = from(new int[] {0, 64, 5}, 1, 1, X, X, X, O, X, X);
-            z.draw(EYE, to(EYE, to[0] + 0.5, 65, to[1] + 0.5), true, false);
-            assertTrue(z.continues());
-            is(z, to[2] == 0 ? 0 : Math.min(to[0], to[2]), 64, to[3] == 0 ? 5 : Math.min(to[1], 5 + to[3]), to[2] == 0 ? 0 : Math.max(to[0], to[2]), 64, to[3] == 0 ? 5 : Math.max(to[1], 5 + to[3]));
-        }
-        // en biais, il est le coin du rectangle
-        WorkZone z = from(new int[] {0, 64, 5}, 1, 1, X, X, X, O, X, X);
-        z.draw(EYE, to(EYE, 4.5, 65, 9.5), true, false);
-        is(z, 0, 64, 5, 4, 64, 9);
-        // vu par le côté qui fait face au joueur, il s'allonge à droite, à gauche, ou monte
-        z = from(new int[] {0, 66, 5}, 2, -1, X, X, X, O, X, X);
-        z.draw(EYE, to(EYE, 4.5, 66.5, 5), true, false);
-        is(z, 1, 66, 5, 4, 66, 5);
-        z.draw(EYE, to(EYE, 0.5, 69.5, 5), true, false);
-        is(z, 0, 67, 5, 0, 69, 5);
-    }
-
-    @Test
-    void unMurMonteDansSonPlan() {
-        // le haut d'un mur, vu de face : rien au-dessus, le mur continue des deux côtés
-        WorkZone z = from(new int[] {0, 66, 10}, 2, -1, O, O, X, O, X, X);
-        z.draw(EYE, to(EYE, 3.5, 70.5, 10), true, false);
-        assertTrue(z.continues());
-        is(z, 0, 67, 10, 3, 70, 10);
-        // au milieu du mur : une épaisseur de plus
-        z = from(new int[] {0, 66, 10}, 2, -1, O, O, O, O, X, X);
-        z.draw(EYE, to(EYE, 3.5, 70.5, 10), true, false);
-        is(z, 0, 66, 9, 3, 70, 9);
-    }
-
-    @Test
-    void unMurDresseACoteDUnBlocPartDuMemeSol() {
-        WorkZone z = from(new int[] {0, 65, 8}, 1, 1, X, X, X, O, X, X);
-        for (int i = 0; i < 6; i++) z.draw(EYE, to(EYE, 4.5, 70.5, 8), true, false);
-        is(z, 0, 65, 8, 4, 70, 8);
-        // au milieu d'un sol, il se dresse dessus
-        z = from(new int[] {0, 64, 8}, 1, 1, O, O, X, O, O, O);
-        for (int i = 0; i < 6; i++) z.draw(EYE, to(EYE, 4.5, 70.5, 8), true, false);
-        is(z, 0, 65, 8, 4, 70, 8);
-    }
-
-    @Test
-    void unPlafondSeProlongeAussi() {
-        double[] eye = {0.5, 66.62, 0.5};
-        WorkZone z = from(new int[] {0, 70, 3}, 1, -1, O, O, X, X, X, O);
-        z.draw(eye, to(eye, 0.5, 70, 7.5), true, false);
-        assertTrue(z.continues());
-        is(z, 0, 70, 4, 0, 70, 7);
-    }
-
-    @Test
-    void leDessusDUneDalleEstUnDemiBlocPlusBas() {
-        WorkZone z = from(new int[] {0, 64, 4}, 1, 1, O, O, X, O, O, O);
-        z.surface(new org.bukkit.util.Vector(0.5, 64.5, 4.5));
-        z.draw(EYE, to(EYE, 3.5, 64.5, 9.5), false, false);
-        is(z, 0, 64, 4, 3, 64, 9);
     }
 }

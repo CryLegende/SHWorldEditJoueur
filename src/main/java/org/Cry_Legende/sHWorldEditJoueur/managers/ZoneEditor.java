@@ -173,7 +173,7 @@ public interface ZoneEditor {
 
     /**
      * Lit une zone sur un autre fil. Ni la limite ni les objets du joueur ne sont regardés ; les chunks qui ne sont pas chargés sont passés. La case où se
-     * tient le joueur en fait partie si elle est libre.
+     * tient le joueur en fait partie s'il peut monter sur le bloc qui y viendrait ({@link #edit}).
      *
      * @param first    premier coin (x, y, z), compris dans la zone ; {@code last} : celui d'en face
      * @param wanted   le bloc à poser, dans son état : les cases qui l'ont déjà, et celles où il ne tiendrait pas, ne comptent pas. Null pour
@@ -195,10 +195,14 @@ public interface ZoneEditor {
      * dalle), il prend le sens de celui-ci. Les voisins ne sont pas mis à jour : l'appelant peut raccorder clôtures, murets et escaliers ensuite, ils restent
      * défaisables. {@link Action#REMOVE} prend aussi l'autre moitié d'une porte, d'un lit ou d'une grande plante, donnée ou non.
      *
+     * <p>Le joueur qui se tient là où un bloc apparaît monte dessus, de trois blocs au plus et si la place au-dessus est libre : sa zone n'a pas de trou à ses
+     * pieds. Sinon, et pour tous les autres joueurs, leur case reste comme elle est.
+     *
      * @param block le bloc à poser, null pour {@link Action#REMOVE}
      * @param most  blocs à changer au plus
+     * @param more  c'est la suite de sa dernière action (une zone remplie en plusieurs fois) : elles se défont ensemble
      */
-    @NotNull Edit edit(@NotNull Player player, @NotNull Action action, @NotNull World world, long @NotNull [] cells, @Nullable BlockData block, int most);
+    @NotNull Edit edit(@NotNull Player player, @NotNull Action action, @NotNull World world, long @NotNull [] cells, @Nullable BlockData block, int most, boolean more);
 
     /** La dernière action de ce joueur peut encore être défaite. */
     boolean canUndo(@NotNull Player player);

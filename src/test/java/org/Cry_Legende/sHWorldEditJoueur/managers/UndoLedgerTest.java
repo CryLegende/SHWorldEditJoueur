@@ -28,9 +28,12 @@ class UndoLedgerTest {
     }
 
     private UndoLedger.Pose<String> place(UUID owner, int... xs) {
-        long[] positions = new long[xs.length];
-        for (int i = 0; i < xs.length; i++) positions[i] = at(xs[i]);
-        return ledger.record(owner, WORLD, positions, "pierre");
+        return ledger.record(owner, WORLD, places(xs), "pierre", false);
+    }
+
+    /** La suite de sa pose précédente : une zone remplie en plusieurs clics. */
+    private UndoLedger.Pose<String> goOn(UUID owner, int... xs) {
+        return ledger.record(owner, WORLD, places(xs), "pierre", true);
     }
 
     /** Défait toute la pose : les blocs encore à elle, null si elle n'est plus défaisable. */
@@ -75,6 +78,49 @@ class UndoLedgerTest {
         ledger.extend(old, places(1));
         assertEquals(1, ledger.trackedBlocks());
         assertNull(take(old));
+    }
+
+    /** Une zone remplie en trois clics se défait du dernier au premier, chaque bloc une seule fois. */
+    @Test
+    void aZoneFilledInSeveralClicksIsUndoneWhole() {
+        UndoLedger.Pose<String> first = place(ALICE, 0, 1), second = goOn(ALICE, 2, 3), third = goOn(ALICE, 4);
+        assertEquals(5, ledger.trackedBlocks());
+        assertNull(take(first), "la dernière d'abord");
+        assertArrayEquals(new int[]{0}, take(third));
+        assertSame(second, ledger.find(ALICE, 0));
+        assertArrayEquals(new int[]{0, 1}, take(second));
+        assertArrayEquals(new int[]{0, 1}, take(first));
+        assertNull(ledger.find(ALICE, 0));
+        assertEquals(0, ledger.trackedBlocks());
+    }
+
+    /** Un bloc de la première fois, cassé puis reposé par la seconde, n'est qu'à la seconde. */
+    @Test
+    void aBlockPutAgainByTheNextClickIsGivenBackOnce() {
+        UndoLedger.Pose<String> first = place(ALICE, 0, 1);
+        ledger.touch(WORLD, at(1));
+        UndoLedger.Pose<String> second = goOn(ALICE, 1, 2);
+        assertArrayEquals(new int[]{0, 1}, take(second));
+        assertArrayEquals(new int[]{0}, take(first));
+    }
+
+    @Test
+    void somethingElseForgetsTheWholeZone() {
+        UndoLedger.Pose<String> first = place(ALICE, 0, 1), second = goOn(ALICE, 2);
+        // le délai de la première fois ne coupe pas la zone en deux
+        ledger.forget(ALICE, first.id);
+        assertSame(second, ledger.find(ALICE, 0));
+        place(ALICE, 9);
+        assertNull(take(second));
+        assertNull(take(first));
+        assertEquals(1, ledger.trackedBlocks());
+        goOn(ALICE, 10);
+        ledger.forget(ALICE, 0);
+        assertEquals(0, ledger.trackedBlocks());
+        assertTrue(ledger.isEmpty());
+        // rien avant elle, ou dans un autre monde : elle est seule
+        assertNull(goOn(BOB, 5).before);
+        assertNull(ledger.record(BOB, NETHER, places(6), "pierre", true).before);
     }
 
     @Test

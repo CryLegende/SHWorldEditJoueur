@@ -8,6 +8,7 @@ import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Aim;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Mode;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Step;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.bukkit.FluidCollisionMode;
@@ -20,6 +21,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -190,6 +192,11 @@ final class StickSight {
         run(() -> display.show(min, max, veil, ticks, eyes, batch));
     }
 
+    /** Ce qu'il tient d'elle s'allume. */
+    void light(Grip grip) {
+        run(() -> display.light(grip, batch));
+    }
+
     /** Ses blocs, un par un si elle est petite. {@code over} : le numéro de ceux qui en remplacent un autre. */
     void fill(long[] cells, BitSet over, BlockData block, World world) {
         run(() -> {
@@ -314,12 +321,12 @@ final class StickSight {
         Location feet = player.isInsideVehicle() ? player.getLocation() : new Location(s.world, v.x, v.y, v.z);
         Location eyes = new Location(s.world, feet.getX(), feet.getY() + player.getEyeHeight(), feet.getZ(), v.yaw, v.pitch);
         Aim a = aim(s.world, eyes, s.reach);
-        int f = zoneFace(s, eyes, a);
-        if (f >= 0) {
+        Grip g = grip(s, eyes, a);
+        if (g != null) {
             a = null;
         }
         long now = System.nanoTime();
-        display.light(f, batch);
+        display.light(g, batch);
         int side = Math.round(v.yaw / 90) & 3;
         if (s == seenIn && (a == null ? seen == null : a.same(seen) && side == seenSide) && now - readAt < 900_000_000L) {
             return;
@@ -345,19 +352,36 @@ final class StickSight {
         return r == null || r.getHitBlock() == null || r.getHitBlockFace() == null ? null : new Aim(r.getHitBlock(), r.getHitBlockFace(), r.getHitPosition());
     }
 
-    private int zoneFace(Scene s, Location eyes, Aim a) {
+    private Grip grip(Scene s, Location eyes, Aim a) {
         if (s.zone == null) {
-            return -1;
+            return null;
         }
-        double[] eye = WorkZone.eye(eyes), look = WorkZone.look(eyes);
-        if (s.drawn != null && turned != s) {
-            if (stillThere(s.drawn, eyes)) {
-                int f = s.zone.face(eye, look, Double.POSITIVE_INFINITY);
-                return f >= 0 ? f : s.zone.front(eye);
-            }
+        boolean fresh = s.drawn != null && turned != s;
+        if (fresh && !stillThere(s.drawn, eyes)) {
             turned = s;
+            fresh = false;
         }
-        return s.zone.face(eye, look, a == null ? Double.POSITIVE_INFINITY : a.point().distance(eyes.toVector()) + 0.2);
+        return grip(s.zone, fresh, eyes, a, s.reach);
+    }
+
+    /**
+     * Ce qu'il prendrait de cette zone en regardant là, null : il regarde ailleurs, ou un bloc la cache. De l'herbe devant elle ne la cache pas.
+     *
+     * @param fresh il vient de la dessiner et n'a pas détourné les yeux : même à côté, son clic est pour elle, tant qu'il la voit
+     */
+    static Grip grip(WorkZone zone, boolean fresh, Location eyes, Aim a, double reach) {
+        double[] eye = WorkZone.eye(eyes), look = WorkZone.look(eyes);
+        double before = Double.POSITIVE_INFINITY;
+        if (!fresh && a != null) {
+            Vector hit = a.point();
+            if (a.block().isPassable()) {
+                RayTraceResult r = eyes.getWorld().rayTraceBlocks(eyes, eyes.getDirection(), reach, FluidCollisionMode.NEVER, true);
+                hit = r == null ? null : r.getHitPosition();
+            }
+            before = hit == null ? before : hit.distance(eyes.toVector()) + 0.2;
+        }
+        Grip g = zone.grip(eye, look, before);
+        return g == null && fresh && zone.seen(eye, look) ? new Grip(zone.front(eye), 0, 0) : g;
     }
 
     /** Il n'a presque pas bougé, et regarde toujours par là. */

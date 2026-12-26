@@ -98,17 +98,17 @@ stick-no-block: "&7aucun"
 stick-zone-hold: "&fMaintenir &7: une zone"
 # Pour un joueur Bedrock ou un jeu d'avant la 1.21.2, qui ne disent pas quand le bouton est relâché.
 stick-zone-tap: "&fAccroupi + clic &7: une zone"
-# Il dessine sa zone, ou tire une face. %end% : stick-end-*
+# Il dessine sa zone, ou en tire un bord. %end% : stick-end-*
 stick-bar-draw: "&fRegardez &7jusqu'où aller, &fen l'air &7pour un mur &8• %end%"
-stick-bar-pull: "&fRegardez &7où amener cette face &8• %end%"
+stick-bar-pull: "&fRegardez &7jusqu'où l'étirer &8• %end%"
 stick-end-hold: "&fRelâchez &7pour garder"
 stick-end-tap: "&fCliquez &7pour garder"
 # Une zone attend. %pull% : stick-pull-*
 stick-bar-wait-set: "&fClic droit &7: poser &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
-stick-pull-hold: "&fMaintenir &7: tirer une face"
-stick-pull-tap: "&fAccroupi + clic &7: tirer une face"
+stick-pull-hold: "&fMaintenir &7: tirer un bord"
+stick-pull-tap: "&fAccroupi + clic &7: tirer un bord"
 # C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer.
 stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-done-remove: "&#ffb066%amount% blocs enlevés &8• &7encore &f%left% &7dans ce BuildStick"
@@ -154,7 +154,10 @@ stick-label-remove:
 stick-label-click-set: "&7Clic droit : poser"
 stick-label-click-replace: "&7Clic droit : remplacer"
 stick-label-click-remove: "&7Clic droit : enlever"
-# La zone reste même quand tout y est déjà : le joueur peut en tirer une face.
+# Pendant qu'il la dessine ou l'étire, ce qui l'arrête avant là où il regarde : le bord de son île, ou la portée du BuildStick.
+stick-label-island: "&7Bord de votre île"
+stick-label-far: "&7Avancez pour aller plus loin"
+# La zone reste même quand tout y est déjà : le joueur peut en tirer un bord.
 stick-label-nothing: "&7Rien à changer ici"
 stick-label-missing: "&#ffcf5cIl vous en manque %amount%"
 stick-label-limit: "&#ffcf5c%amount% par clic"

@@ -16,8 +16,9 @@ import java.util.stream.IntStream;
  * même endroit n'est plus « de cette pose » et ne sera jamais rendu.
  *
  * <p>Une pose grandit pendant qu'elle se fait ({@link #extend}), et se défait en partant de la fin, chaque bloc une seule
- * fois : {@link #claim} les retire en les rendant. Un joueur n'a qu'une pose à défaire, la dernière. Rien n'est écrit sur
- * disque : une déconnexion ou un redémarrage oublie tout.
+ * fois : {@link #claim} les retire en les rendant. Un joueur n'a qu'une pose à défaire, la dernière ; si elle en continue une
+ * autre (une zone remplie en plusieurs clics), celle-là vient ensuite. Rien n'est écrit sur disque : une déconnexion ou un
+ * redémarrage oublie tout.
  *
  * <p>Concurrent : les événements de blocs arrivent des threads des mondes. Le suivi bloc par bloc se fait dans l'ordre sur un autre fil, juste après :
  * {@link #followed} dit s'il est à jour. Un bloc changé dans cet instant-là reste à la pose, et ne se défait que s'il est toujours tel qu'elle l'a laissé.
@@ -32,16 +33,19 @@ final class UndoLedger<T> {
         final UUID owner;
         final UUID world;
         final T data;
+        /** Celle qu'elle continue : elle redevient la dernière quand celle-ci est défaite. Null : aucune. */
+        final Pose<T> before;
         private volatile long[] positions;
         /** Combien de fois le suivi de ses blocs est encore en retard. */
         private final AtomicInteger late = new AtomicInteger();
 
-        private Pose(int id, UUID owner, UUID world, long[] positions, T data) {
+        private Pose(int id, UUID owner, UUID world, long[] positions, T data, Pose<T> before) {
             this.id = id;
             this.owner = owner;
             this.world = world;
             this.positions = positions;
             this.data = data;
+            this.before = before;
         }
     }
 
@@ -59,15 +63,24 @@ final class UndoLedger<T> {
      * Note une pose qui vient d'être faite, à la place de la précédente du joueur (elle ne pourra plus être défaite).
      *
      * @param positions une position par bloc posé ({@link Positions#pack})
+     * @param more      elle continue la précédente, qui se défera juste après elle
      */
-    Pose<T> record(UUID owner, UUID world, long[] positions, T data) {
-        Pose<T> pose = new Pose<>(ids.incrementAndGet(), owner, world, positions, data);
-        Pose<T> previous = lastOf.put(owner, pose);
+    Pose<T> record(UUID owner, UUID world, long[] positions, T data, boolean more) {
+        Pose<T> previous = lastOf.get(owner);
+        Pose<T> pose = new Pose<>(ids.incrementAndGet(), owner, world, positions, data, more && previous != null && previous.world.equals(world) ? previous : null);
+        previous = lastOf.put(owner, pose);
         follow(pose, positions);
-        if (previous != null) {
-            release(previous, previous.positions, 0);
+        if (pose.before == null) {
+            releaseAll(previous);
         }
         return pose;
+    }
+
+    /** Ni elle ni celles qu'elle continue ne se défont plus. */
+    private void releaseAll(Pose<T> pose) {
+        for (Pose<T> p = pose; p != null; p = p.before) {
+            release(p, p.positions, 0);
+        }
     }
 
     /** Ces blocs suivent ceux de cette pose : ils en font partie. Sans effet si elle n'est plus défaisable. */
@@ -134,12 +147,14 @@ final class UndoLedger<T> {
     }
 
     /**
-     * Prend les blocs de cette pose à partir du numéro {@code from}, pour les défaire : elle s'arrête désormais juste avant. À 0, il n'en reste rien.
+     * Prend les blocs de cette pose à partir du numéro {@code from}, pour les défaire : elle s'arrête désormais juste avant. À 0, il n'en reste rien, et celle
+     * qu'elle continuait devient la dernière.
      *
      * @return faux si elle n'est plus défaisable (remplacée, expirée, joueur parti)
      */
     boolean claim(Pose<T> pose, int from) {
-        if (from == 0 ? !lastOf.remove(pose.owner, pose) : lastOf.get(pose.owner) != pose) {
+        boolean last = from > 0 ? lastOf.get(pose.owner) == pose : pose.before == null ? lastOf.remove(pose.owner, pose) : lastOf.replace(pose.owner, pose, pose.before);
+        if (!last) {
             return false;
         }
         long[] positions = pose.positions;
@@ -155,7 +170,7 @@ final class UndoLedger<T> {
     void forget(UUID owner, int id) {
         Pose<T> pose = find(owner, id);
         if (pose != null && lastOf.remove(owner, pose)) {
-            release(pose, pose.positions, 0);
+            releaseAll(pose);
         }
     }
 

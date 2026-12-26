@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.utils;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
@@ -11,6 +12,7 @@ import org.bukkit.block.data.type.GlassPane;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.Wall;
+import org.bukkit.util.BoundingBox;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -113,6 +115,8 @@ public final class Kind {
     public final int partnerDx, partnerDy, partnerDz;
 
     private final Map<String, String> properties;
+    /** {@link #tall}, -1 tant que personne ne l'a demandé. */
+    private volatile double tall = -1;
 
     private Kind(BlockData data) {
         this.data = data;
@@ -265,6 +269,22 @@ public final class Kind {
      */
     public boolean addsTo(Kind before) {
         return material == before.material && before.cutItems > 0 && cutItems > before.cutItems;
+    }
+
+    /** Jusqu'où monte ce qu'on y heurte : 1 pour un bloc entier, la moitié pour une dalle basse, 1,5 pour une clôture, 0 si l'on passe au travers. */
+    public double tall() {
+        double t = tall;
+        if (t < 0) {
+            // la forme d'un bloc à contenu peut dépendre de ce qu'il garde : entier
+            t = tile ? 1 : 0;
+            if (!tile && !material.isAir()) {
+                for (BoundingBox b : data.getCollisionShape(new Location(Bukkit.getWorlds().getFirst(), 0, 0, 0)).getBoundingBoxes()) {
+                    t = Math.max(t, b.getMaxY());
+                }
+            }
+            tall = t;
+        }
+        return t;
     }
 
     /** Objets qu'il faut pour que cet état prenne la place de celui-là. */

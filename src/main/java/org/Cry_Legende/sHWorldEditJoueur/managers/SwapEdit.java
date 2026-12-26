@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.stream.IntStream;
 
 /**
  * Une action préparée à côté du serveur, et faite d'un coup. Lire les cases, voir ce que le joueur peut en changer, relier clôtures et murets, compter ce que
@@ -43,6 +44,8 @@ final class SwapEdit implements ZoneEditor.Edit {
     private final Kind placed;
     private final Component invalid;
     private final int most;
+    /** La suite de sa dernière action. */
+    private final boolean more;
 
     /** Ce que l'autre fil a préparé, null tant qu'il y travaille. */
     private volatile Plan plan;
@@ -55,8 +58,19 @@ final class SwapEdit implements ZoneEditor.Edit {
     private final Map<ItemStack, Integer> returned = Blocks.items();
     private UndoLedger.Pose<Done> pose;
 
-    /** Ce que le fil principal sait au moment de demander. */
-    private record Means(Island island, ZoneManager.Area area, List<BoundingBox> bodies, Stock stock, int limit) {
+    /**
+     * Ce que le fil principal sait au moment de demander.
+     *
+     * @param bodies les joueurs à ne pas emmurer
+     * @param own    celui qui pose, null s'il en fait partie ou ne gêne pas : il montera sur ses blocs, s'il a la place
+     */
+    private record Means(Island island, ZoneManager.Area area, List<BoundingBox> bodies, BoundingBox own, Stock stock, int limit) {
+        /** Il n'a pas la place de monter : sa case reste comme elle est. */
+        Means without() {
+            List<BoundingBox> all = new ArrayList<>(bodies);
+            all.add(own);
+            return new Means(island, area, all, null, stock, limit);
+        }
     }
 
     /**
@@ -77,7 +91,7 @@ final class SwapEdit implements ZoneEditor.Edit {
         }
     }
 
-    SwapEdit(ZoneManager zones, Player player, ZoneEditor.Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most) {
+    SwapEdit(ZoneManager zones, Player player, ZoneEditor.Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most, boolean more) {
         this.zones = zones;
         this.player = player;
         this.action = action;
@@ -87,6 +101,7 @@ final class SwapEdit implements ZoneEditor.Edit {
         this.placed = placed;
         this.invalid = invalid;
         this.most = most;
+        this.more = more;
     }
 
     @Override
@@ -141,7 +156,10 @@ final class SwapEdit implements ZoneEditor.Edit {
     }
 
     private void ask(Island island, Stock.Pages pages) {
-        Means means = new Means(island, ZoneManager.Area.of(island), action == ZoneEditor.Action.REMOVE ? List.of() : zones.bodies(world, island), Stock.of(player, pages), most);
+        boolean blocks = placed != null && placed.tall() > 0;
+        List<BoundingBox> bodies = blocks ? zones.bodies(world, island, player) : List.of();
+        BoundingBox own = blocks ? ZoneManager.body(player) : null;
+        Means m = new Means(island, ZoneManager.Area.of(island), bodies, own, Stock.of(player, pages), most), means = own != null && !Lift.free(player) ? m.without() : m;
         asked = true;
         if (!zones.aside(() -> {
             try {
@@ -203,7 +221,24 @@ final class SwapEdit implements ZoneEditor.Edit {
 
         List<ItemStack> kinds = new ArrayList<>();
         ZonePlan z = zones.plan(fate, targets, withNext, m.limit, m.stock, placed == null ? null : new ItemStack(placed.item), kinds);
+        if (m.own != null && stuck(m.own, fate, batch, targets, z.count())) {
+            return plan(m.without());
+        }
         return ready(m, fate, batch, targets, z, kinds, Arrays.copyOf(rest, left));
+    }
+
+    /** Ces blocs apparaîtraient sur lui sans qu'il ait la place de monter dessus. */
+    private boolean stuck(BoundingBox own, Fate fate, BlockBatch batch, Positions targets, int count) {
+        int[] over = IntStream.range(0, count).filter(i -> own.getMinX() < targets.x[i] + 1 && own.getMaxX() > targets.x[i] && own.getMinZ() < targets.z[i] + 1 && own.getMaxZ() > targets.z[i]
+            && !fate.takesDown(targets.kind[i])).toArray();
+        LongSet near = new LongSet(over.length);
+        for (int i : over) {
+            near.add(targets.key(i));
+        }
+        return over.length > 0 && Double.isNaN(Lift.feet(own, placed.tall(), (x, y, z) -> near.contains(ZoneEditor.pack(x, y, z)), (x, y, z) -> {
+            int state = batch.peek(x, y, z);
+            return state != BlockBatch.UNKNOWN && Kind.of(state).tall() > 0;
+        }));
     }
 
     private Plan ready(Means m, Fate fate, BlockBatch batch, Positions targets, ZonePlan z, List<ItemStack> kinds, long[] rest) {
@@ -280,10 +315,13 @@ final class SwapEdit implements ZoneEditor.Edit {
         p.drops.forEach((item, amount) -> returned.merge(item, amount, Integer::sum));
         zones.tally(island).add(p.counts);
         zones.occupied(island, world, p.chunks);
-        pose = zones.remember(player, world, pose, p.done, p.keys);
+        pose = zones.remember(player, world, pose, p.done, p.keys, more);
         zones.tell(player, world, p.done.cells, p.now);
+        if (placed != null && placed.tall() > 0) {
+            ZoneManager.lift(player, world, placed, cells(p.filled));
+        }
         if (p.stop == ZoneEditor.Stop.NONE && p.rest.length > 0 && changed < most) {
-            rest = zones.slices(player, action, world, p.rest, type, placed, most - changed);
+            rest = zones.slices(player, action, world, p.rest, type, placed, most - changed, more);
             rest.after(changed, replaced, returned, pose);
         } else {
             done = true;
@@ -291,12 +329,19 @@ final class SwapEdit implements ZoneEditor.Edit {
         return new ZoneEditor.Result(action, p.count, placed == null ? 0 : p.old, p.keys, p.stop, null);
     }
 
-    /** Quelqu'un se tient maintenant où un bloc apparaîtrait. */
+    private static Lift.Cells cells(LongSet filled) {
+        return (x, y, z) -> filled.contains(ZoneEditor.pack(x, y, z));
+    }
+
+    /** Quelqu'un se tient maintenant où un bloc apparaîtrait, sans pouvoir monter dessus. */
     private boolean standing(LongSet filled, Island island) {
-        if (action == ZoneEditor.Action.REMOVE) {
+        if (placed == null || placed.tall() == 0) {
             return false;
         }
-        for (BoundingBox body : zones.bodies(world, island)) {
+        if (Double.isNaN(ZoneManager.feet(player, world, placed, cells(filled)))) {
+            return true;
+        }
+        for (BoundingBox body : zones.bodies(world, island, player)) {
             for (int x = (int) Math.floor(body.getMinX()); x < body.getMaxX(); x++) {
                 for (int y = (int) Math.floor(body.getMinY()); y < body.getMaxY(); y++) {
                     for (int z = (int) Math.floor(body.getMinZ()); z < body.getMaxZ(); z++) {
@@ -332,7 +377,7 @@ final class SwapEdit implements ZoneEditor.Edit {
     }
 
     private ZoneEditor.Result slices(long[] cells, int count) {
-        rest = zones.slices(player, action, world, cells, type, placed, most - changed);
+        rest = zones.slices(player, action, world, cells, type, placed, most - changed, more);
         return oneByOne(count);
     }
 

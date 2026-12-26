@@ -154,7 +154,8 @@ class ConservationTest {
                 fresh.before.addAll(w.before.subList(w.before.size() - keys.length, w.before.size()));
                 player.work = fresh;
             }
-            fresh.pose = ledger.record(player.id, WORLD, keys, fresh);
+            // une fois sur trois, la suite de ce qu'il venait de faire
+            fresh.pose = ledger.record(player.id, WORLD, keys, fresh, random.nextInt(3) == 0);
         }
     }
 

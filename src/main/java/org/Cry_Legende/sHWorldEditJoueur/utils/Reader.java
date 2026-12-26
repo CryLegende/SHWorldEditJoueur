@@ -2,6 +2,7 @@ package org.Cry_Legende.sHWorldEditJoueur.utils;
 
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bxteam.divinemc.block.BlockBatch;
 
 /**
@@ -52,6 +53,16 @@ public class Reader {
     /** Son matériau seulement, plus vite. */
     public Material material(int x, int y, int z) {
         return readable(x, y, z) ? world.getBlockAt(x, y, z).getType() : null;
+    }
+
+    /** Un bloc s'y poserait : air, eau, lave, herbe, neige. Faux là où rien ne se lit. */
+    public boolean open(int x, int y, int z) {
+        return readable(x, y, z) && world.getBlockAt(x, y, z).isReplaceable();
+    }
+
+    /** Le bloc du monde, null là où rien ne se lit. */
+    public Block block(int x, int y, int z) {
+        return readable(x, y, z) ? world.getBlockAt(x, y, z) : null;
     }
 
     private boolean readable(int x, int y, int z) {

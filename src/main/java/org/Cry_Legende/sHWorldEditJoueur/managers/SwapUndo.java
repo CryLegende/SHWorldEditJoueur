@@ -180,12 +180,12 @@ final class SwapUndo implements ZoneEditor.Edit {
                 Kind left = made.placed.get(back);
                 counts.merge(left.material, -e.getValue() * left.islandAmount, Integer::sum);
             }
-            if (ZoneManager.takesDown(action, back)) {
+            if (made.tookDown(back) || made.addedTo(back)) {
                 old += e.getValue();
                 counts.merge(back.material, e.getValue() * back.islandAmount, Integer::sum);
             }
         }
-        Map<ItemStack, Integer> given = made.template == null || wanted.size == 0 ? Map.of() : Map.of(made.template, wanted.size * made.perBlock);
+        Map<ItemStack, Integer> given = made.template == null || wanted.size == 0 ? Map.of() : Map.of(made.template, made.price(wanted));
         return new Plan(m, null, null, null, batch, start, stop, needed, given, counts, old == 0 ? new long[0] : wanted.chunks(), wanted.with(made.placed::get), wanted, wanted.keys(), old);
     }
 

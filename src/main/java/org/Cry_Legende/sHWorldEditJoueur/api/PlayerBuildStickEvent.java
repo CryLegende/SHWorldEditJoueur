@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
 public final class PlayerBuildStickEvent extends PlayerEvent {
 
     public enum Moment {
-        /** Il le prend en main, vise un autre bloc, en choisit un ou passe de poser à enlever : voir {@link #work}. */
+        /** Il le prend en main, choisit un bloc, change de mode, le vide ou le recharge : voir {@link #work}. */
         READY,
         /** Le bouton s'enfonce, puis la zone qu'il dessine change de taille. {@link #amount} : son plus long côté, 0 au premier instant. */
         DRAW,
@@ -18,11 +18,11 @@ public final class PlayerBuildStickEvent extends PlayerEvent {
         STOP,
         /** Un clic change des blocs. */
         DONE,
-        /** Il vient de choisir un bloc, de passer de poser à enlever, ou de défaire. */
+        /** Il vient de choisir un bloc, de changer de mode, ou de défaire. */
         CHOICE,
         /** Son clic ne peut rien faire. */
         REFUSED,
-        /** Son dernier bloc : l'objet quitte sa main juste après. Voir {@link #showBreak}. */
+        /** Son dernier bloc, quand les BuildSticks vides se cassent : l'objet quitte sa main juste après. Voir {@link #showBreak}. */
         BROKEN
     }
 

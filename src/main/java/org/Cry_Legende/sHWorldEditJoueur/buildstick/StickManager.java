@@ -2,7 +2,6 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
 import com.github.retrooper.packetevents.PacketEvents;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
-import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
@@ -59,6 +58,7 @@ public final class StickManager implements Listener, BuildSticks {
     private final SHWorldEditJoueur plugin;
     private final ZoneEditor editor;
     private final StickItems items;
+    private final BlockShapes shapes;
 
     private final Map<UUID, StickSession> sessions = new ConcurrentHashMap<>();
     /** Les zones des joueurs partis, et jusqu'à quand. */
@@ -88,6 +88,7 @@ public final class StickManager implements Listener, BuildSticks {
         this.plugin = plugin;
         this.editor = editor;
         this.items = new StickItems(plugin);
+        this.shapes = new BlockShapes(plugin.getLogger());
     }
 
     public void start() {
@@ -165,6 +166,10 @@ public final class StickManager implements Listener, BuildSticks {
         return items;
     }
 
+    BlockShapes shapes() {
+        return shapes;
+    }
+
     ScheduledExecutorService sights() {
         return sights;
     }
@@ -198,7 +203,7 @@ public final class StickManager implements Listener, BuildSticks {
     @Override
     public Stick read(ItemStack item) {
         StickItems.Stick s = items.read(item);
-        return s == null ? null : new Stick(s.kind().id(), s.left(), s.most());
+        return s == null ? null : new Stick(s.kind().id(), s.left(), s.most(), s.block());
     }
 
     @Override
@@ -446,17 +451,6 @@ public final class StickManager implements Listener, BuildSticks {
             session.denied(slot);
         } else {
             session.press(slot, block, event.getBlockFace(), point.toVector());
-        }
-    }
-
-    /** Clic molette sur un bloc : c'est celui-là qu'il posera. */
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onPick(PlayerPickBlockEvent event) {
-        Player player = event.getPlayer();
-        StickSession session = sessions.get(player.getUniqueId());
-        if (session != null && session.stick() != null && items.read(player.getInventory().getItemInMainHand()) != null) {
-            event.setCancelled(true);
-            session.pick(player.getInventory().getHeldItemSlot(), event.getBlock());
         }
     }
 }

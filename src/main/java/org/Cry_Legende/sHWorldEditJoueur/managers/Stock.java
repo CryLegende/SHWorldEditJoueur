@@ -65,8 +65,8 @@ record Stock(Material[] types, int[] amounts, int empty, Pages pages) {
     }
 
     /** Ce qu'il peut poser. {@code kinds} : les objets que les blocs enlevés rendent. */
-    ZonePlan.Supply supply(ItemStack template, int perBlock, List<ItemStack> kinds) {
-        return new ZonePlan.Supply(perBlock, owned(template), piles(template.getType()), template.getMaxStackSize(), kinds.indexOf(template));
+    ZonePlan.Supply supply(ItemStack template, List<ItemStack> kinds) {
+        return new ZonePlan.Supply(owned(template), piles(template.getType()), template.getMaxStackSize(), kinds.indexOf(template));
     }
 
     /** Ce qu'il peut recevoir de ces objets. */

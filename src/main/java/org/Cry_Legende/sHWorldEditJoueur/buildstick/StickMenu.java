@@ -23,8 +23,8 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser, remplacer ou enlever, le bloc à poser, recharger, et défaire la dernière fois. Le joueur clique un bloc de son
- * propre inventaire pour le choisir ; l'objet ne bouge pas.
+ * La fenêtre d'un BuildStick (accroupi + clic gauche, ou un clic droit tant qu'aucun bloc n'est choisi) : poser, remplacer ou enlever, le bloc à poser, recharger,
+ * et défaire la dernière fois. Le joueur clique un bloc de son propre inventaire pour le choisir ; l'objet ne bouge pas.
  */
 final class StickMenu implements InventoryHolder {
 
@@ -69,7 +69,7 @@ final class StickMenu implements InventoryHolder {
         inventory.setItem(SET, mode(StickSession.Mode.SET));
         inventory.setItem(REPLACE, mode(StickSession.Mode.REPLACE));
         inventory.setItem(REMOVE, mode(StickSession.Mode.REMOVE));
-        inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("aimed"), "stick-menu-aimed", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null));
+        inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("none"), "stick-menu-none", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null));
         inventory.setItem(UNDO, icon(config.getSticks().icon("undo"), "stick-menu-undo", null, session.canUndo() ? "stick-menu-undo-yes" : "stick-menu-undo-no"));
         StickSettings.Refill refill = config.getSticks().refill;
         if (refill.on() && manager.money() != null) {
@@ -134,18 +134,13 @@ final class StickMenu implements InventoryHolder {
                 return;
             }
             Material material = item.getType();
-            finish(player, () -> session.choose(material, true));
+            finish(player, () -> session.choose(material));
             return;
         }
         switch (event.getRawSlot()) {
             case SET -> finish(player, () -> session.change(StickSession.Mode.SET));
             case REPLACE -> finish(player, () -> session.change(StickSession.Mode.REPLACE));
             case REMOVE -> finish(player, () -> session.change(StickSession.Mode.REMOVE));
-            case BLOCK -> {
-                if (session.stick() != null && session.stick().block() != null) {
-                    finish(player, () -> session.choose(null, true));
-                }
-            }
             case REFILL -> {
                 if (config.getSticks().refill.on() && manager.money() != null) {
                     session.ask(player.getInventory().getHeldItemSlot(), () -> {

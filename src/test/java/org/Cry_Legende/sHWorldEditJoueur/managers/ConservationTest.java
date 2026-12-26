@@ -119,7 +119,7 @@ class ConservationTest {
         ZonePlan.Drop[] nothing = {};
         ZonePlan.Drop[] one = {new ZonePlan.Drop(0, 1)};
         ZonePlan plan = ZonePlan.of(targets.length, new BitSet(), 1 + random.nextInt(20),
-            w.block == null ? ZonePlan.Supply.NONE : new ZonePlan.Supply(1, owned, owned == 0 ? new int[0] : new int[]{owned}, 64, -1),
+            w.block == null ? ZonePlan.Supply.NONE : new ZonePlan.Supply(owned, owned == 0 ? new int[0] : new int[]{owned}, 64, -1), i -> w.block == null ? 0 : 1,
             i -> before[i] == null ? nothing : one, new ZonePlan.Room(0, new int[]{random.nextInt(12)}, new int[]{64}));
         assertTrue(plan.count() <= targets.length && (w.block == null || plan.count() <= owned));
         if (plan.stop() != ZoneEditor.Stop.NONE) {

@@ -49,7 +49,7 @@ final class StickPackets extends PacketListenerAbstract {
         }
         boolean moves = false;
         switch (type) {
-            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, HELD_ITEM_CHANGE -> {
+            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, ATTACK, PUNCH, ANIMATION, HELD_ITEM_CHANGE -> {
             }
             case PLAYER_ROTATION, PLAYER_POSITION, PLAYER_POSITION_AND_ROTATION -> moves = true;
             default -> {
@@ -91,7 +91,13 @@ final class StickPackets extends PacketListenerAbstract {
     private int take(PacketReceiveEvent event, PacketType.Play.Client type, StickSession session) {
         long now = System.nanoTime();
         switch (type) {
-            case INTERACT_ENTITY -> session.touchedAt = now;
+            case INTERACT_ENTITY, ATTACK -> session.touchedAt = now;
+            // un coup de bras que rien d'autre n'explique : un clic gauche dans le vide. Le serveur ne l'annonce pas toujours
+            case PUNCH, ANIMATION -> {
+                if (now - session.dugAt >= SAME_CLICK && now - session.touchedAt >= SAME_CLICK && now - session.closeAt >= SAME_CLICK && now - session.farAt >= SAME_CLICK) {
+                    manager.leftClick(session, session.hand());
+                }
+            }
             case PLAYER_BLOCK_PLACEMENT -> {
                 WrapperPlayClientPlayerBlockPlacement click = new WrapperPlayClientPlayerBlockPlacement(event);
                 Vector3i at = click.getBlockPosition();
@@ -126,6 +132,7 @@ final class StickPackets extends PacketListenerAbstract {
                 return use.getSequence();
             }
             case PLAYER_DIGGING -> {
+                session.dugAt = now;
                 WrapperPlayClientPlayerDigging dig = new WrapperPlayClientPlayerDigging(event);
                 switch (dig.getAction()) {
                     case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> session.release();

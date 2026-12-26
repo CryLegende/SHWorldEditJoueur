@@ -89,6 +89,8 @@ public final class Kind {
     public final Material item;
     /** Air, eau ou lave (tous niveaux) : on peut y poser. */
     public final boolean replaceable;
+    /** Herbe, neige, liane... : à la main, un bloc posé là prend sa place. */
+    public final boolean open;
     /** Air, ou bloc qu'un joueur ne peut pas casser en survie (bedrock, barrière, cadre de portail de l'End...). */
     public final boolean neverCut;
     /** Le bloc porte une entité de bloc : contenu éventuel à vérifier avant de l'enlever. */
@@ -123,6 +125,7 @@ public final class Kind {
         neverCut = facts.neverCut;
         tile = facts.tile;
         replaceable = FREE.contains(material);
+        open = data.isReplaceable();
         joins = data instanceof Fence || data instanceof Wall || data instanceof GlassPane || data instanceof Stairs;
         boolean doubled = data instanceof Slab s && s.getType() == Slab.Type.DOUBLE;
         islandAmount = doubled ? 2 : 1;
@@ -233,8 +236,8 @@ public final class Kind {
      * ses quatre pentes, des bûches leur axe, des dalles leur moitié : les propriétés {@link #CHOSEN} que les deux blocs ont,
      * et le type entre deux dalles, viennent de l'ancien quand le nouveau connaît leur valeur.
      *
-     * <p>Le nombre d'objets, lui, ne change jamais : un état qui en demanderait un autre (dalle double à la place d'une simple)
-     * est laissé pour celui-ci, qui est un état rendu par {@link #placed}.
+     * <p>Une dalle double se remplace par une dalle double, une simple par une simple. Pour le reste, le nombre d'objets ne change jamais : un état qui en
+     * demanderait un autre est laissé pour celui-ci, qui est un état rendu par {@link #placed}.
      */
     public Kind placedOver(Kind replaced) {
         boolean slabs = data instanceof Slab && replaced.data instanceof Slab;
@@ -253,7 +256,20 @@ public final class Kind {
             }
         }
         turned = turned.placed();
-        return turned != null && turned.cutItems == cutItems ? turned : this;
+        return turned != null && (slabs || turned.cutItems == cutItems) ? turned : this;
+    }
+
+    /**
+     * Posé là, ce bloc s'ajoute-t-il à celui qui y est au lieu de prendre sa place ? Une dalle complète la même dalle, une bougie se met à côté d'une autre.
+     * L'ancien reste, seul ce qui s'ajoute se paie ({@link #cost}).
+     */
+    public boolean addsTo(Kind before) {
+        return material == before.material && before.cutItems > 0 && cutItems > before.cutItems;
+    }
+
+    /** Objets qu'il faut pour que cet état prenne la place de celui-là. */
+    public int cost(Kind before) {
+        return addsTo(before) ? cutItems - before.cutItems : cutItems;
     }
 
     /**

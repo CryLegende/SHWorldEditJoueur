@@ -47,7 +47,7 @@ final class StickSight {
     /**
      * Ce dont dépend l'image, en plus du regard.
      *
-     * @param chosen le bloc choisi, null : celui qu'il vise
+     * @param chosen le bloc choisi ; peut manquer s'il enlève
      * @param zone   sa zone, si elle est montrée ; {@code drawn} : d'où et vers où il regardait en la finissant, tant que son clic est pour elle
      * @param area   les bords de son île, null s'il n'en a pas dans ce monde
      */
@@ -60,8 +60,6 @@ final class StickSight {
 
     /** Jusqu'à combien de blocs une zone les montre un par un ; au-delà, son voile suffit. */
     private static final int ONE_BY_ONE = 64;
-    /** Les quatre côtés, dans l'ordre du lacet. */
-    private static final BlockFace[] SIDES = {BlockFace.SOUTH, BlockFace.WEST, BlockFace.NORTH, BlockFace.EAST};
 
     private final StickManager manager;
     private final ZoneEditor editor;
@@ -73,12 +71,8 @@ final class StickSight {
     private volatile View view;
     private final AtomicBoolean asked = new AtomicBoolean();
 
-    /** Ce que le fil principal en apprend, avec la scène où c'est vrai : l'objet du bloc montré, et le bloc que lui seul peut ouvrir. */
-    private volatile Shown shown;
+    /** Le bloc que seul le fil principal peut ouvrir, avec la scène où c'est vrai. */
     private volatile Unsure unsure;
-
-    private record Shown(Scene in, Material item) {
-    }
 
     private record Unsure(Scene in, Aim aim) {
     }
@@ -94,6 +88,8 @@ final class StickSight {
     private Component hint = Component.empty();
     private Scene seenIn;
     private Aim seen;
+    /** De quel côté il était tourné : un escalier, un four en dépendent. */
+    private int seenSide;
     private long readAt;
 
     StickSight(StickManager manager, Player player, User user) {
@@ -169,12 +165,6 @@ final class StickSight {
                 later(() -> ghosts.remove(gone), shrink ? 100 : 50);
             }
         });
-    }
-
-    /** L'objet du bloc montré dans cette scène, null : aucun, ou pas encore. */
-    Material item(Scene in) {
-        Shown s = shown;
-        return s != null && s.in == in ? s.item : null;
     }
 
     /** Un bloc de cette scène que seul le fil principal peut ouvrir, null : aucun. Une seule fois. */
@@ -330,19 +320,18 @@ final class StickSight {
         }
         long now = System.nanoTime();
         display.light(f, batch);
-        if (s == seenIn && (a == null ? seen == null : a.same(seen)) && now - readAt < 900_000_000L) {
+        int side = Math.round(v.yaw / 90) & 3;
+        if (s == seenIn && (a == null ? seen == null : a.same(seen) && side == seenSide) && now - readAt < 900_000_000L) {
             return;
         }
         seenIn = s;
         seen = a;
+        seenSide = side;
         readAt = now;
-        Step step = a == null ? null : step(s, a, SIDES[Math.round(v.yaw / 90) & 3]);
+        Step step = a == null ? null : step(s, a);
         if (step == null) {
             ghosts.clear();
             return;
-        }
-        if (step.item() != null && item(s) != step.item()) {
-            shown = new Shown(s, step.item());
         }
         show(step, GhostBlocks.NEW);
     }
@@ -377,12 +366,12 @@ final class StickSight {
     }
 
     /** Ce qu'un clic ferait là ; null : rien, ou bien un bloc à contenu que seul le fil principal peut ouvrir ({@link #unsure}). */
-    private Step step(Scene s, Aim a, BlockFace facing) {
-        Step step = StickSession.step(editor, a, s.mode, s.chosen, facing);
+    private Step step(Scene s, Aim a) {
+        Step step = StickSession.step(editor, manager.shapes(), player, a, s.mode, s.chosen);
         if (step == null) {
             return null;
         }
-        return switch (editor.preview(player, s.area, s.mode.action, step.cell().in(s.world), step.item())) {
+        return switch (editor.preview(player, s.area, s.mode.action, step.cell().in(s.world), step.block())) {
             case YES -> step;
             case NO -> null;
             case UNSURE -> {

@@ -16,6 +16,9 @@ import java.util.UUID;
  * regard qui passe sous la première rangée couche le rectangle : il sort de la face, vers le joueur ou au-dessus du vide. Il est à la place du bloc cliqué,
  * ou contre sa face.
  *
+ * <p>Parti d'un bloc du bord, le regard qui passe au-delà du bord prolonge ce bloc dans son propre plan ({@link #edges}) : une plateforme s'agrandit au-dessus
+ * du vide, un mur monte ou s'allonge, un bloc seul devient une rangée. Rien ne se poserait devant lui, là où rien ne le tiendrait.
+ *
  * <p>Rien ici ne touche au monde : des nombres seulement, {@code eye} l'œil du joueur et {@code look} où il regarde (de longueur 1).
  */
 final class WorkZone {
@@ -45,6 +48,8 @@ final class WorkZone {
     /** Le bloc cliqué, l'axe de sa face (0 : x, 1 : y, 2 : z), et de quel côté elle regarde (1 ou -1). */
     private final int[] clicked;
     private final int axis, sign;
+    /** Où est vraiment cette face, le long de son axe : le dessus d'une dalle ou d'un tapis n'est pas celui d'un bloc entier. */
+    private double surface;
     /** Contre la face plutôt qu'à la place du bloc. */
     private boolean against;
     /** Un mur dressé depuis un sol : l'axe qu'il coupe, et le côté du joueur. */
@@ -54,6 +59,9 @@ final class WorkZone {
     private boolean lies;
     /** Couché : il sort du côté cliqué, à l'horizontale. */
     private boolean out;
+    /** De quels côtés du bloc cliqué la case voisine est libre, dans l'ordre des faces ({@link #face}) ; et s'il se prolonge en ce moment dans son plan. */
+    private final boolean[] edges = new boolean[6];
+    private boolean continues;
     /** Où il regardait au tick d'avant (hauteur), pour savoir s'il lève les yeux. */
     private double seen = Double.NaN;
     /** La première case, et celle d'en face. */
@@ -78,6 +86,7 @@ final class WorkZone {
         this.sign = sign;
         this.against = against;
         this.limits = limits;
+        surface = sign > 0 ? clicked[axis] + 1 : clicked[axis];
         start = clicked.clone();
         if (against) start[axis] += sign;
         end = start.clone();
@@ -168,14 +177,14 @@ final class WorkZone {
         return new double[] {eye[0] + look[0] * t, eye[1] + look[1] * t, eye[2] + look[2] * t};
     }
 
-    /** La hauteur de la face cliquée. */
-    private double surface() {
-        return sign > 0 ? clicked[axis] + 1 : clicked[axis];
+    /** Là où il a touché la face cliquée : le regard se suit dans ce plan. */
+    void surface(Vector point) {
+        surface = axis == 0 ? point.getX() : axis == 1 ? point.getY() : point.getZ();
     }
 
     /** La case qu'il regarde sur le plan de la face, dans l'épaisseur du bloc cliqué : tant que c'est la même, il n'a fait que cliquer. */
     int[] aimed(double[] eye, double[] look) {
-        double[] p = cross(eye, look, axis, surface());
+        double[] p = cross(eye, look, axis, surface);
         int[] c = new int[3];
         for (int i = 0; i < 3; i++) c[i] = i == axis ? clicked[i] : (int) Math.floor(p[i]);
         return c;
@@ -184,6 +193,25 @@ final class WorkZone {
     /** Son regard passe au-dessus de l'horizon d'un sol (en dessous, pour un plafond) : il ne touchera plus ce plan. */
     boolean raised(double[] look) {
         return axis == 1 && look[1] * sign > RAISED;
+    }
+
+    /** Autour du bloc cliqué, là où la case voisine est libre (+x, -x, +y, -y, +z, -z) : il peut se prolonger par là. Rien de dit : il ne se prolonge pas. */
+    void edges(boolean... free) {
+        System.arraycopy(free, 0, edges, 0, edges.length);
+    }
+
+    /** Elle prolonge le bloc cliqué dans son propre plan, au lieu de se poser contre lui. */
+    boolean continues() {
+        return continues;
+    }
+
+    /** Elle est couchée devant le côté cliqué. */
+    boolean out() {
+        return out;
+    }
+
+    private boolean free(int i, int cell) {
+        return cell != clicked[i] && edges[i * 2 + (cell > clicked[i] ? 0 : 1)];
     }
 
     /** Rien ne prolonge vers le bas le côté cliqué : regarder dessous, c'est vouloir en sortir. */
@@ -203,6 +231,7 @@ final class WorkZone {
             out = leaves || against && lies && below(eye, look);
             if (out) {
                 this.against = against;
+                continues = false;
                 lay(eye, look, before);
                 box();
                 return !Arrays.equals(a, min) || !Arrays.equals(b, max);
@@ -219,19 +248,39 @@ final class WorkZone {
         // un mur se dresse sur son sol
         if (against || wall) start[axis] += sign;
         end[normal] = start[normal];
-        double[] p = cross(eye, look, normal, wall ? start[wallAxis] + (wallSign > 0 ? 1 : 0) : surface());
+        double[] p = cross(eye, look, normal, wall ? start[wallAxis] + (wallSign > 0 ? 1 : 0) : surface);
         for (int i = 0; i < 3; i++) if (i != normal) end[i] = follow(i, p[i]);
+        extend(normal);
         if (wall && (end[1] - start[1]) * sign < 0) end[1] = start[1];
         box();
         return !Arrays.equals(a, min) || !Arrays.equals(b, max);
+    }
+
+    /** Au bord, le regard passé de l'autre côté : le rectangle redescend dans le plan du bloc cliqué. Un mur dressé à côté de ce bloc part du même sol que lui. */
+    private void extend(int normal) {
+        continues = false;
+        int beyond = 0, along = -1;
+        for (int i = 0; i < 3; i++) {
+            if (i != normal && i != (wall ? 1 : normal) && free(i, end[i])) {
+                beyond++;
+                along = i;
+            }
+        }
+        if (beyond == 0) return;
+        continues = true;
+        start[axis] = clicked[axis];
+        if (wall) return;
+        end[axis] = clicked[axis];
+        // d'un seul côté, le bloc cliqué n'en fait pas partie : ses mesures sont celles de ce qui s'ajoute
+        if (beyond == 1) start[along] += end[along] > clicked[along] ? 1 : -1;
     }
 
     /** Vu d'en haut, son regard passe sous la première rangée du côté cliqué, ou ne le croise plus : il regarde devant ce côté. */
     private boolean below(double[] eye, double[] look) {
         if (eye[1] < clicked[1]) return false;
         // il a avancé jusque derrière cette face
-        if ((eye[axis] - surface()) * sign <= 0) return true;
-        double t = (surface() - eye[axis]) / look[axis];
+        if ((eye[axis] - surface) * sign <= 0) return true;
+        double t = (surface - eye[axis]) / look[axis];
         return !(t > 0) || eye[1] + look[1] * t < clicked[1] - 0.05;
     }
 
@@ -267,7 +316,7 @@ final class WorkZone {
             wallSign = (wallAxis == 0 ? dx : dz) > 0 ? -1 : 1;
         } else {
             double[] p = cross(eye, look, wallAxis, clicked[wallAxis] + (wallSign > 0 ? 1 : 0));
-            turning = (p[1] - surface()) * sign < 1 ? turning + 1 : 0;
+            turning = (p[1] - surface) * sign < 1 ? turning + 1 : 0;
             if (turning < TO_FLOOR) return;
         }
         turning = 0;

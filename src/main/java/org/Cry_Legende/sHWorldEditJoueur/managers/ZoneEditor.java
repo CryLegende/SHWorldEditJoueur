@@ -28,11 +28,14 @@ public interface ZoneEditor {
     /** Ce qu'une action fait d'une zone. */
     enum Action {
         /**
-         * Met un bloc partout : dans les cases libres (air, eau, lave), et à la place des blocs qu'on peut enlever, dont les objets sont rendus. Restent
-         * en place les blocs en deux parties (porte, lit, grande plante) et ceux qui sont déjà ce bloc.
+         * Pose un bloc comme à la main : dans les cases libres (air, eau, lave) et à la place de l'herbe ou de la neige, dont les objets sont rendus. Un bloc
+         * déjà là le reste ; le même s'y ajoute s'il le peut (une dalle en complète une autre).
          */
         SET,
-        /** Comme {@link #SET}, mais seulement à la place des blocs : les cases libres le restent. */
+        /**
+         * Met un bloc à la place de ceux qui y sont et qu'on peut enlever, dont les objets sont rendus : les cases libres le restent. Restent aussi en place les
+         * blocs en deux parties (porte, lit, grande plante) et ceux qui sont déjà ce bloc.
+         */
         REPLACE,
         /** Enlève les blocs et rend leurs objets. */
         REMOVE
@@ -71,8 +74,9 @@ public interface ZoneEditor {
      *
      * @param cells du premier coin vers le second, couche par couche
      * @param over  le numéro de celles qui ont déjà un bloc
+     * @param price les objets qu'il faut pour toutes les changer
      */
-    record Scan(long @NotNull [] cells, @NotNull BitSet over) {
+    record Scan(long @NotNull [] cells, @NotNull BitSet over, int price) {
     }
 
     /** Une action en cours. Chaque tranche est juste à elle seule : rien n'est perdu si elle s'arrête au milieu. */
@@ -127,7 +131,7 @@ public interface ZoneEditor {
      */
     boolean placeable(@NotNull ItemStack item);
 
-    /** Ce bloc peut-il être posé ? Faux aussi pour un bloc qui n'est pas lui-même un objet (torche murale, fil de redstone). */
+    /** Cet objet, donné par son nom, peut-il être posé ? Faux s'il n'est pas lui-même un bloc (graines, redstone). */
     boolean placeable(@NotNull Material block);
 
     /** Ce bloc peut-il être enlevé ? Ni interdit, ni protégé, ni rempli, cassable en survie. L'île n'est pas regardée ici. */
@@ -141,14 +145,17 @@ public interface ZoneEditor {
      */
     int itemsPerBlock(@NotNull BlockData block);
 
+    /** Pareil, pour le poser là : une dalle qui en complète une autre n'en coûte qu'une. Tout fil. */
+    int price(@NotNull BlockData block, @NotNull Block at);
+
     /** Exemplaires de cet objet que le joueur peut poser : inventaire porté et autres pages, sans la main secondaire. */
     int owned(@NotNull Player player, @NotNull Material item);
 
     /** Le joueur en a-t-il au moins autant ? Plus vite que {@link #owned}. */
     boolean owns(@NotNull Player player, @NotNull Material item, int amount);
 
-    /** L'action changerait-elle ce bloc ? {@code material} : comme pour {@link #scan}. */
-    boolean changes(@NotNull Player player, @NotNull Action action, @NotNull Block block, @Nullable Material material);
+    /** L'action changerait-elle ce bloc ? {@code wanted} : comme pour {@link #scan}. */
+    boolean changes(@NotNull Player player, @NotNull Action action, @NotNull Block block, @Nullable BlockData wanted);
 
     /** Ce que {@link #preview} sait d'un bloc. */
     enum Guess {
@@ -162,19 +169,19 @@ public interface ZoneEditor {
      *
      * @param area les bords de l'île du joueur ({@link #area}), null s'il n'en a pas ici
      */
-    @NotNull Guess preview(@NotNull Player player, int @Nullable [] area, @NotNull Action action, @NotNull Block block, @Nullable Material material);
+    @NotNull Guess preview(@NotNull Player player, int @Nullable [] area, @NotNull Action action, @NotNull Block block, @Nullable BlockData wanted);
 
     /**
      * Lit une zone sur un autre fil. Ni la limite ni les objets du joueur ne sont regardés ; les chunks qui ne sont pas chargés sont passés. La case où se
      * tient le joueur en fait partie si elle est libre.
      *
      * @param first    premier coin (x, y, z), compris dans la zone ; {@code last} : celui d'en face
-     * @param material le bloc à poser, ou l'objet qui le pose (une torche murale est une torche) : les cases qui l'ont déjà ne comptent pas. Null pour
+     * @param wanted   le bloc à poser, dans son état : les cases qui l'ont déjà, et celles où il ne tiendrait pas, ne comptent pas. Null pour
      *                 {@link Action#REMOVE}
      * @param cap      nombre de cases à rendre au plus
      * @param then     reçoit ce qui a été trouvé, sur le fil principal, à l'appel suivant de {@link #deliver}
      */
-    void scan(@NotNull Player player, @NotNull Action action, @NotNull World world, int @NotNull [] first, int @NotNull [] last, @Nullable Material material, int cap,
+    void scan(@NotNull Player player, @NotNull Action action, @NotNull World world, int @NotNull [] first, int @NotNull [] last, @Nullable BlockData wanted, int cap,
               @NotNull Consumer<Scan> then);
 
     /** Rend ce que les lectures ont trouvé depuis la dernière fois. */

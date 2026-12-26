@@ -283,4 +283,92 @@ class WorkZoneTest {
             assertTrue(z.min[0] >= l.area()[0] - slack && z.max[0] <= l.area()[2] + slack && z.min[2] >= l.area()[1] - slack && z.max[2] <= l.area()[3] + slack);
         }
     }
+
+    // ------------------------------------------------------------------ prolonger un bloc du bord
+
+    private static final boolean X = true, O = false;
+
+    private static WorkZone from(int[] clicked, int axis, int sign, boolean... edges) {
+        WorkZone z = new WorkZone(new UUID(0, 1), clicked, axis, sign, true, OPEN);
+        z.edges(edges);
+        return z;
+    }
+
+    @Test
+    void unePlateformeSAgranditAuDessusDuVide() {
+        // le dernier bloc d'une plateforme : le vide commence vers +z
+        WorkZone z = from(new int[] {0, 64, 5}, 1, 1, O, O, X, X, X, O);
+        z.draw(EYE, to(EYE, 4.5, 65, 12.5), true, false);
+        assertTrue(z.continues());
+        is(z, 0, 64, 6, 4, 64, 12);
+        assertEquals("5 × 7", z.sizes());
+        // le long du bord, ou vers l'intérieur : une couche par-dessus
+        z.draw(EYE, to(EYE, 4.5, 65, 5.5), true, false);
+        assertFalse(z.continues());
+        is(z, 0, 65, 5, 4, 65, 5);
+        z.draw(EYE, to(EYE, 2.5, 65, 3.5), true, false);
+        is(z, 0, 65, 3, 2, 65, 5);
+    }
+
+    @Test
+    void unBlocSeulDevientUneRangeeDansChaqueSens() {
+        // posé sur le sol, tout est libre autour de lui ; vu par le dessus
+        for (int[] to : new int[][] {{6, 5, 1, 0}, {-6, 5, -1, 0}, {0, 11, 0, 1}, {0, 2, 0, -1}}) {
+            WorkZone z = from(new int[] {0, 64, 5}, 1, 1, X, X, X, O, X, X);
+            z.draw(EYE, to(EYE, to[0] + 0.5, 65, to[1] + 0.5), true, false);
+            assertTrue(z.continues());
+            is(z, to[2] == 0 ? 0 : Math.min(to[0], to[2]), 64, to[3] == 0 ? 5 : Math.min(to[1], 5 + to[3]), to[2] == 0 ? 0 : Math.max(to[0], to[2]), 64, to[3] == 0 ? 5 : Math.max(to[1], 5 + to[3]));
+        }
+        // en biais, il est le coin du rectangle
+        WorkZone z = from(new int[] {0, 64, 5}, 1, 1, X, X, X, O, X, X);
+        z.draw(EYE, to(EYE, 4.5, 65, 9.5), true, false);
+        is(z, 0, 64, 5, 4, 64, 9);
+        // vu par le côté qui fait face au joueur, il s'allonge à droite, à gauche, ou monte
+        z = from(new int[] {0, 66, 5}, 2, -1, X, X, X, O, X, X);
+        z.draw(EYE, to(EYE, 4.5, 66.5, 5), true, false);
+        is(z, 1, 66, 5, 4, 66, 5);
+        z.draw(EYE, to(EYE, 0.5, 69.5, 5), true, false);
+        is(z, 0, 67, 5, 0, 69, 5);
+    }
+
+    @Test
+    void unMurMonteDansSonPlan() {
+        // le haut d'un mur, vu de face : rien au-dessus, le mur continue des deux côtés
+        WorkZone z = from(new int[] {0, 66, 10}, 2, -1, O, O, X, O, X, X);
+        z.draw(EYE, to(EYE, 3.5, 70.5, 10), true, false);
+        assertTrue(z.continues());
+        is(z, 0, 67, 10, 3, 70, 10);
+        // au milieu du mur : une épaisseur de plus
+        z = from(new int[] {0, 66, 10}, 2, -1, O, O, O, O, X, X);
+        z.draw(EYE, to(EYE, 3.5, 70.5, 10), true, false);
+        is(z, 0, 66, 9, 3, 70, 9);
+    }
+
+    @Test
+    void unMurDresseACoteDUnBlocPartDuMemeSol() {
+        WorkZone z = from(new int[] {0, 65, 8}, 1, 1, X, X, X, O, X, X);
+        for (int i = 0; i < 6; i++) z.draw(EYE, to(EYE, 4.5, 70.5, 8), true, false);
+        is(z, 0, 65, 8, 4, 70, 8);
+        // au milieu d'un sol, il se dresse dessus
+        z = from(new int[] {0, 64, 8}, 1, 1, O, O, X, O, O, O);
+        for (int i = 0; i < 6; i++) z.draw(EYE, to(EYE, 4.5, 70.5, 8), true, false);
+        is(z, 0, 65, 8, 4, 70, 8);
+    }
+
+    @Test
+    void unPlafondSeProlongeAussi() {
+        double[] eye = {0.5, 66.62, 0.5};
+        WorkZone z = from(new int[] {0, 70, 3}, 1, -1, O, O, X, X, X, O);
+        z.draw(eye, to(eye, 0.5, 70, 7.5), true, false);
+        assertTrue(z.continues());
+        is(z, 0, 70, 4, 0, 70, 7);
+    }
+
+    @Test
+    void leDessusDUneDalleEstUnDemiBlocPlusBas() {
+        WorkZone z = from(new int[] {0, 64, 4}, 1, 1, O, O, X, O, O, O);
+        z.surface(new org.bukkit.util.Vector(0.5, 64.5, 4.5));
+        z.draw(EYE, to(EYE, 3.5, 64.5, 9.5), false, false);
+        is(z, 0, 64, 4, 3, 64, 9);
+    }
 }

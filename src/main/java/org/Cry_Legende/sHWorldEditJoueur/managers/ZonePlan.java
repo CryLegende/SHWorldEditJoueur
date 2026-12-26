@@ -4,6 +4,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Stop;
 
 import java.util.BitSet;
 import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Jusqu'où une tranche va dans sa liste de blocs, et ce qui l'arrête. Calcul seul : rien n'est pris ni donné ici.
@@ -28,15 +29,14 @@ record ZonePlan(int count, Stop stop) {
     /**
      * Ce que le joueur pose.
      *
-     * @param perBlock objets pris pour chaque bloc, 0 quand rien n'est posé
      * @param owned    objets qu'il possède, autres pages d'inventaire comprises
      * @param worn     ses piles dans l'inventaire porté, dans l'ordre où elles sont prises (le reste vient des autres pages)
      * @param stack    taille d'une pile
      * @param kind     la sorte de cet objet parmi les objets rendus (pierre remplacée par de la pierre taillée : elle est
      *                 posée et rendue), -1 s'il n'est pas rendu
      */
-    record Supply(int perBlock, int owned, int[] worn, int stack, int kind) {
-        static final Supply NONE = new Supply(0, 0, new int[0], 64, -1);
+    record Supply(int owned, int[] worn, int stack, int kind) {
+        static final Supply NONE = new Supply(0, new int[0], 64, -1);
     }
 
     /**
@@ -54,9 +54,10 @@ record ZonePlan(int count, Stop stop) {
      * @param blocks   blocs de la liste
      * @param withNext blocs qui ne changent qu'avec le suivant de la liste (les deux moitiés d'une porte)
      * @param limit    blocs que le joueur peut changer en une action
+     * @param cost     objets pris pour chaque bloc de la liste : 0 quand rien n'est posé, 2 pour une dalle double, 1 pour en compléter une
      * @param drops    objets rendus par chaque bloc de la liste
      */
-    static ZonePlan of(int blocks, BitSet withNext, int limit, Supply supply, IntFunction<Drop[]> drops, Room room) {
+    static ZonePlan of(int blocks, BitSet withNext, int limit, Supply supply, IntUnaryOperator cost, IntFunction<Drop[]> drops, Room room) {
         // Pour chaque sorte d'objet, ce qui tient encore dans ses piles, et les cases vides qu'elle a prises
         int[] space = room.partial().clone();
         int[] opened = new int[space.length];
@@ -66,6 +67,7 @@ record ZonePlan(int count, Stop stop) {
         int pile = 0;
         int leftInPile = worn.length > 0 ? worn[0] : 0;
         int fromPages = 0;
+        long needed = 0;
         int fits = 0;
         int i = 0;
         Stop stop = Stop.NONE;
@@ -74,11 +76,13 @@ record ZonePlan(int count, Stop stop) {
                 stop = Stop.LIMIT;
                 break;
             }
-            if ((i + 1L) * supply.perBlock() > supply.owned()) {
+            int price = cost.applyAsInt(i);
+            if (needed + price > supply.owned()) {
                 stop = Stop.BLOCKS;
                 break;
             }
-            for (int taken = 0; taken < supply.perBlock(); taken++) {
+            needed += price;
+            for (int taken = 0; taken < price; taken++) {
                 if (pile < worn.length) {
                     if (supply.kind() >= 0) space[supply.kind()]++;
                     if (--leftInPile <= 0) {

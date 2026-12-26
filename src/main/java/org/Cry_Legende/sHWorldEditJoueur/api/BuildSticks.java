@@ -20,18 +20,20 @@ public interface BuildSticks {
      *
      * @param id   sa sorte dans buildsticks.yml
      * @param left les blocs qui lui restent
-     * @param most ce qu'il en avait au plus haut
+     * @param most  ce qu'il en avait au plus haut
+     * @param block le bloc choisi, null : aucun encore
      */
-    record Stick(@NotNull String id, int left, int most) {
+    record Stick(@NotNull String id, int left, int most, @Nullable Material block) {
     }
 
     /**
      * Ce que ferait maintenant le BuildStick qu'un joueur a en main.
      *
-     * @param block   le bloc qu'il pose : celui qu'il a choisi, sinon le dernier qu'il a visé
-     * @param removes il enlève des blocs au lieu d'en poser
+     * @param block    le bloc choisi, null : aucun encore, ou il n'a plus de quoi en changer
+     * @param removes  il enlève des blocs au lieu d'en poser
+     * @param replaces il met son bloc à la place d'autres
      */
-    record Work(@Nullable Material block, boolean removes) {
+    record Work(@Nullable Material block, boolean removes, boolean replaces) {
     }
 
     /** Null si cet objet n'est pas un BuildStick. Assez court pour être demandé à chaque instant. */

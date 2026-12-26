@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -64,17 +63,17 @@ final class SwapEdit implements ZoneEditor.Edit {
      * Une action prête.
      *
      * @param failure   l'autre fil a échoué : rien d'autre n'est rempli
-     * @param count     blocs qu'elle change, {@code old} : ceux dont un bloc s'en va
+     * @param count     blocs qu'elle change, {@code old} : ceux dont un bloc s'en va, {@code price} : objets qu'elle prend
      * @param kinds     les objets que ces blocs rendent, sans leur nombre
      * @param filled    les cases où un bloc apparaît : personne ne doit s'y tenir
      * @param counts    ce que l'île gagne et perd, par matériau
      * @param chunks    ceux où elle pose
      * @param rest      les cases à changer une par une
      */
-    private record Plan(Means means, Throwable failure, BlockBatch batch, int count, int old, ZoneEditor.Stop stop, List<ItemStack> kinds, Map<ItemStack, Integer> drops,
+    private record Plan(Means means, Throwable failure, BlockBatch batch, int count, int old, int price, ZoneEditor.Stop stop, List<ItemStack> kinds, Map<ItemStack, Integer> drops,
                         LongSet filled, Map<Material, Integer> counts, long[] chunks, Done done, Positions now, long[] keys, long[] rest) {
         static Plan failed(Means means, Throwable failure) {
-            return new Plan(means, failure, null, 0, 0, ZoneEditor.Stop.ERROR, List.of(), Map.of(), null, Map.of(), null, null, null, null, null);
+            return new Plan(means, failure, null, 0, 0, 0, ZoneEditor.Stop.ERROR, List.of(), Map.of(), null, Map.of(), null, null, null, null, null);
         }
     }
 
@@ -160,7 +159,7 @@ final class SwapEdit implements ZoneEditor.Edit {
     private Plan plan(Means m) {
         ConfigManager config = zones.config();
         Set<Material> banned = config.getBannedCut();
-        Material item = ZoneManager.itemOf(type);
+        Fate fate = new Fate(action, placed);
         BlockBatch batch = BlockBatch.of(world);
         LongSet seen = new LongSet(cells.length + 2);
         BitSet withNext = new BitSet();
@@ -174,8 +173,8 @@ final class SwapEdit implements ZoneEditor.Edit {
             int x = ZoneEditor.x(cell), y = ZoneEditor.y(cell), z = ZoneEditor.z(cell);
             int state = m.area.contains(x, z) ? batch.peek(x, y, z) : BlockBatch.UNKNOWN;
             Kind kind = state == BlockBatch.UNKNOWN ? null : Kind.of(state);
-            if (!ZoneManager.matches(action, kind, item, banned) || config.isProtected(world, x, y, z)
-                || !ZoneManager.takesDown(action, kind) && ZoneManager.occupied(m.bodies, x, y, z) || !seen.add(cell)) {
+            if (!ZoneManager.matches(action, kind, placed, banned) || config.isProtected(world, x, y, z) || !ZoneManager.holds(world, x, y, z, placed)
+                || !fate.takesDown(kind) && ZoneManager.occupied(m.bodies, x, y, z) || !seen.add(cell)) {
                 continue;
             }
             if (!zones.isPlain(kind)) {
@@ -203,18 +202,17 @@ final class SwapEdit implements ZoneEditor.Edit {
         }
 
         List<ItemStack> kinds = new ArrayList<>();
-        ZonePlan z = zones.plan(action, targets, withNext, m.limit, m.stock, placed == null ? null : new ItemStack(placed.material), placed == null ? 0 : placed.cutItems, kinds);
-        return ready(m, batch, targets, z, kinds, Arrays.copyOf(rest, left));
+        ZonePlan z = zones.plan(fate, targets, withNext, m.limit, m.stock, placed == null ? null : new ItemStack(placed.item), kinds);
+        return ready(m, fate, batch, targets, z, kinds, Arrays.copyOf(rest, left));
     }
 
-    private Plan ready(Means m, BlockBatch batch, Positions targets, ZonePlan z, List<ItemStack> kinds, long[] rest) {
+    private Plan ready(Means m, Fate fate, BlockBatch batch, Positions targets, ZonePlan z, List<ItemStack> kinds, long[] rest) {
         int n = targets.size = z.count();
-        Map<Kind, Kind> after = new IdentityHashMap<>();
         LongSet filled = new LongSet(action == ZoneEditor.Action.REMOVE ? 0 : n);
         for (int i = 0; i < n; i++) {
-            Kind before = targets.kind[i], now = after.computeIfAbsent(before, b -> ZoneManager.after(placed, b));
-            batch.set(targets.x[i], targets.y[i], targets.z[i], now.state);
-            if (!ZoneManager.takesDown(action, before)) {
+            Kind before = targets.kind[i];
+            batch.set(targets.x[i], targets.y[i], targets.z[i], fate.of(before).state);
+            if (!fate.takesDown(before)) {
                 filled.add(targets.key(i));
             }
         }
@@ -230,21 +228,23 @@ final class SwapEdit implements ZoneEditor.Edit {
         for (Map.Entry<Kind, Integer> e : targets.kinds().entrySet()) {
             Kind before = e.getKey();
             int amount = e.getValue();
-            if (ZoneManager.takesDown(action, before)) {
-                old += amount;
+            if (fate.had(before)) {
                 counts.merge(before.material, -amount * before.islandAmount, Integer::sum);
+            }
+            if (fate.takesDown(before)) {
+                old += amount;
                 List<ItemStack> items = returns.computeIfAbsent(before.material, zones.blocks::dropsOf);
                 if (before.cutItems > 0) {
                     items.forEach(drop -> drops.merge(drop.asOne(), drop.getAmount() * before.cutItems * amount, Integer::sum));
                 }
             }
             if (placed != null) {
-                Kind now = after.get(before);
+                Kind now = fate.of(before);
                 counts.merge(now.material, amount * now.islandAmount, Integer::sum);
             }
         }
-        Done done = new Done(action, m.island, targets, placed == null ? null : new ItemStack(placed.material), after, placed == null ? 0 : placed.cutItems, returns, new BitSet(), true);
-        return new Plan(m, null, batch, n, old, z.stop(), kinds, drops, filled, counts, placed == null ? new long[0] : targets.chunks(), done, targets.with(after::get), targets.keys(), rest);
+        Done done = new Done(action, m.island, targets, placed == null ? null : new ItemStack(placed.item), fate.all(), returns, new BitSet(), true);
+        return new Plan(m, null, batch, n, old, fate.price(targets, n), z.stop(), kinds, drops, filled, counts, placed == null ? new long[0] : targets.chunks(), done, targets.with(fate::of), targets.keys(), rest);
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -315,8 +315,8 @@ final class SwapEdit implements ZoneEditor.Edit {
         if (p.done.template == null) {
             return true;
         }
-        int price = p.count * p.done.perBlock, taken = zones.pockets.take(player, p.done.template, price);
-        if (taken == price) {
+        int taken = zones.pockets.take(player, p.done.template, p.price);
+        if (taken == p.price) {
             return true;
         }
         zones.pockets.give(player, p.done.template, taken);

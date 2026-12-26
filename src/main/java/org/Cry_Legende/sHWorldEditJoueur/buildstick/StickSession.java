@@ -8,6 +8,7 @@ import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerBuildStickEvent;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerBuildStickEvent.Moment;
 import net.milkbowl.vault.economy.Economy;
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.Placement.Placed;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
@@ -82,6 +83,8 @@ final class StickSession {
     private static final int CLICK = 4, SLOW_CLICK = 12;
     /** Des clics plus rapprochés que cela (ticks) sont le même élan : ceux qui suivent la fin d'une zone n'y ajoutent rien. */
     private static final int BURST = 6;
+    /** Il vient de se vider : pendant tant de ticks, un clic de plus le dit seulement, sans ouvrir de fenêtre au milieu d'une rafale. */
+    private static final int EMPTIED = 20;
     /** Au bout de combien de ticks on relit le monde devant un regard immobile, et ce qui l'entoure (son île, ses réglages). */
     private static final int REREAD = 20, RESET = 100;
     /** Tous les combien de ticks un texte de la barre repart, avant que le jeu ne l'efface (il le montre 60 ticks, les 20 derniers en fondu). */
@@ -120,8 +123,13 @@ final class StickSession {
         }
     }
 
-    /** Une zone et ce qu'elle deviendra. {@code against} : elle est partie contre la face visée. */
-    record Plan(WorkZone zone, Aim from, Mode mode, BlockData block, Material item, int each, boolean against) {
+    /**
+     * Une zone et ce qu'elle deviendra.
+     *
+     * @param against elle est partie contre la face visée, pas à la place du bloc
+     * @param alone   comment son bloc se poserait d'un clic là d'où elle part, null : il n'y tiendrait pas, ou elle ne pose rien
+     */
+    record Plan(WorkZone zone, Aim from, Mode mode, BlockData block, Material item, boolean against, Placed alone) {
     }
 
     private final StickManager manager;
@@ -156,8 +164,8 @@ final class StickSession {
     private volatile boolean wiped;
     /** Son dernier coup de bras (ns). */
     private volatile long swungAt = System.nanoTime() - 1_000_000_000L;
-    /** Son dernier clic sur un bloc de près, sur un bloc de loin, sur une créature (ns). Pour le seul fil réseau. */
-    long closeAt = swungAt, farAt = swungAt, touchedAt = swungAt;
+    /** Son dernier clic sur un bloc de près, sur un bloc de loin, sur une créature, et le dernier bloc frappé (ns). Pour le seul fil réseau. */
+    long closeAt = swungAt, farAt = swungAt, touchedAt = swungAt, dugAt = swungAt;
 
     private volatile Mode mode = Mode.SET;
     /** Celui qu'il a en main, null : aucun. Relu quand sa main change, et de temps en temps. */
@@ -168,9 +176,6 @@ final class StickSession {
     /** Une erreur l'a arrêtée ({@link #stop}). */
     private boolean stopped;
     private int allowedUntil;
-    /** Le bloc qu'il poserait : celui qu'il a choisi, sinon le dernier visé. */
-    private Material carried;
-
     // au repos
     private Step step;
     /** Ce qu'il faut montrer a changé ; de toute façon, relu au plus tard à ce tick. */
@@ -189,13 +194,15 @@ final class StickSession {
     private WorkZone trace;
     private int[] traceFrom;
     private Aim pressed;
+    private Placed alone;
 
     // la zone
     private Plan plan;
     /** Ce que la dernière lecture y a trouvé, null : pas encore lue ; celles qui ont déjà un bloc, et combien. */
     private long[] cells;
     private BitSet over;
-    private int replaced;
+    /** Les objets qu'il faut pour la faire en entier. */
+    private int price;
     /** La lecture qu'on attend : son numéro, quand elle est partie, et quoi faire quand elle arrivera (null : aucune). */
     private int reading, readingSince;
     /** À partir de quel tick regarder de nouveau s'il est près d'elle. */
@@ -251,7 +258,7 @@ final class StickSession {
     private Curtain curtain;
     /** Un texte lui dit quoi faire maintenant, jusqu'à {@code hintUntil}. */
     private boolean hinted;
-    private int hintUntil, explainedAt = -1000, changedAt = -1000, clickedAt = -1000, blindUntil;
+    private int hintUntil, explainedAt = -1000, changedAt = -1000, clickedAt = -1000, blindUntil, emptiedUntil = -1000;
     /** Jusqu'à quand un simple clic n'est que la suite de ceux qui ont fini une zone (à droite) ou qui l'ont effacée (à gauche), et s'il en est un. */
     private int burstUntil = -1000, erasedUntil = -1000;
     private boolean burst;
@@ -391,11 +398,6 @@ final class StickSession {
         request(slot, this::eraseOrSwitch);
     }
 
-    void pick(int slot, Block block) {
-        Material material = block.getBlockData().getPlacementMaterial();
-        request(slot, () -> choose(material, false));
-    }
-
     /** Son jeu a tout effacé : dans un instant, on lui montre tout de nouveau. */
     void wiped() {
         wiped = true;
@@ -496,7 +498,13 @@ final class StickSession {
     // ------------------------------------------------------------------ ce qu'on en dit aux autres plugins
 
     BuildSticks.Work work() {
-        return stick == null ? null : new BuildSticks.Work(carried, mode == Mode.REMOVE);
+        return stick == null ? null : doing();
+    }
+
+    /** Vide, il ne fait plus rien. */
+    private BuildSticks.Work doing() {
+        boolean works = stick != null && stick.left() > 0;
+        return new BuildSticks.Work(works ? stick.block() : null, works && mode == Mode.REMOVE, works && mode == Mode.REPLACE);
     }
 
     private PlayerBuildStickEvent tell(Moment moment, int amount) {
@@ -504,7 +512,7 @@ final class StickSession {
         if (!PlayerBuildStickEvent.hasListeners() || player.getInventory().getHeldItemSlot() != slot) {
             return null;
         }
-        PlayerBuildStickEvent event = new PlayerBuildStickEvent(player, moment, new BuildSticks.Work(carried, mode == Mode.REMOVE), amount);
+        PlayerBuildStickEvent event = new PlayerBuildStickEvent(player, moment, doing(), amount);
         Bukkit.getPluginManager().callEvent(event);
         return event;
     }
@@ -560,8 +568,7 @@ final class StickSession {
     /** Il vient de le prendre en main. */
     private void takeOut(int tick) {
         out = true;
-        carried = null;
-        dress(stick.block() != null ? stick.block() : Material.STONE_BRICKS);
+        tell(Moment.READY);
         hint(tick);
     }
 
@@ -596,7 +603,8 @@ final class StickSession {
             return;
         }
         watchAt = tick + BESIDE;
-        if (besideZone() == visible) {
+        // sans bloc choisi, elle attend qu'il en choisisse un
+        if ((chosen() && besideZone()) == visible) {
             return;
         }
         if (visible) {
@@ -604,7 +612,7 @@ final class StickSession {
         } else if (whenRead != null && tick - readingSince < 2 * REREAD) {
             // elle est en train de se lire
             return;
-        } else if (plan.mode != mode) {
+        } else if (plan.mode != mode || mode != Mode.REMOVE && plan.item != stick.block()) {
             adapt();
         } else {
             read(this::settle);
@@ -638,7 +646,7 @@ final class StickSession {
         int n = ++reading;
         whenRead = then;
         readingSince = Bukkit.getCurrentTick();
-        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.item, WorkZone.CELLS, found -> manager.guarded(this, () -> {
+        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.block, WorkZone.CELLS, found -> manager.guarded(this, () -> {
             if (n != reading || plan != p) {
                 return;
             }
@@ -649,7 +657,7 @@ final class StickSession {
             }
             cells = found.cells();
             over = found.over();
-            replaced = p.mode == Mode.SET ? over.cardinality() : 0;
+            price = found.price();
             Runnable next = whenRead;
             whenRead = null;
             next.run();
@@ -714,6 +722,12 @@ final class StickSession {
 
     /** Bouton relâché : ce qu'un clic ferait se montre et suit son regard, sans passer par ici. On dit seulement ce qui doit se montrer, et on lit ce qu'il voit. */
     private void rest(int tick) {
+        if (!ready()) {
+            if (watching) {
+                stopWatching();
+            }
+            return;
+        }
         if (stale || !watching || tick >= resetAt) {
             stale = false;
             watching = true;
@@ -726,10 +740,6 @@ final class StickSession {
             sight.show(shownIn);
         } else if ((tick + phase) % REREAD == 0) {
             sight.refresh();
-        }
-        Material shown = sight.item(shownIn);
-        if (shown != null) {
-            dress(shown);
         }
         // un coffre, un panneau : lui seul sait s'il est vide
         Aim unsure = sight.unsure(shownIn);
@@ -751,35 +761,41 @@ final class StickSession {
         stale = true;
     }
 
-    /** Ce qu'un clic ferait là ; null : rien. */
-    private Step plan(Aim a) {
-        Step s = step(editor, a, mode, stick.block(), player.getFacing());
-        return s != null && editor.changes(player, mode.action, s.cell.in(a.block.getWorld()), s.item) ? s : null;
+    /** Son bloc est choisi, ou il ne lui en faut pas. */
+    private boolean chosen() {
+        return mode == Mode.REMOVE || stick.block() != null;
     }
 
-    /** Ce qu'un clic demanderait là, sans regarder s'il est permis. Null : ce bloc ne se pose pas. Tout fil. */
-    static Step step(ZoneEditor editor, Aim a, Mode mode, Material chosen, BlockFace facing) {
-        Block b = a.block;
+    /** Il a de quoi travailler. */
+    private boolean ready() {
+        return stick.left() > 0 && chosen();
+    }
+
+    /** Ce qu'un clic ferait là ; null : rien. */
+    private Step plan(Aim a) {
+        Step s = step(editor, manager.shapes(), player, a, mode, stick.block());
+        return s != null && editor.changes(player, mode.action, s.cell.in(a.block.getWorld()), s.block) ? s : null;
+    }
+
+    /** Ce qu'un clic demanderait là, sans regarder s'il est permis. Null : ce bloc ne se pose pas là. Tout fil. */
+    static Step step(ZoneEditor editor, BlockShapes shapes, Player player, Aim a, Mode mode, Material chosen) {
+        Block b = a.block, at = b;
         if (mode == Mode.REMOVE) {
             return new Step(a, Cell.of(b), true, null, null, 0, mode.glass);
         }
-        boolean against = against(a, mode, chosen);
-        BlockData block = block(editor, a, against, chosen, facing);
-        int each = block == null ? 0 : editor.itemsPerBlock(block);
-        if (each == 0) {
-            return null;
+        BlockData block;
+        if (mode == Mode.SET) {
+            Placed p = shapes.against(player, chosen, a);
+            if (p == null) {
+                return null;
+            }
+            block = p.block();
+            at = p.into() ? b : b.getRelative(a.face);
+        } else {
+            block = shapes.instead(chosen, a, player.getFacing());
         }
-        Block at = against ? b.getRelative(a.face) : b;
-        return new Step(a, Cell.of(at), !at.isReplaceable(), block, block.getPlacementMaterial(), each, null);
-    }
-
-    /** Contre la face visée, comme un bloc posé à la main : l'herbe et la neige, elles, laissent leur place. */
-    private static boolean against(Aim a, Mode mode, Material chosen) {
-        return mode == Mode.SET && (chosen == null || !a.block.isReplaceable());
-    }
-
-    private boolean against(Aim a) {
-        return against(a, mode, stick.block());
+        int each = editor.price(block, at);
+        return each == 0 ? null : new Step(a, Cell.of(at), !at.isReplaceable(), block, block.getPlacementMaterial(), each, null);
     }
 
     /** Une zone qui part de ce côté se couche quand il regarde dessous : le sol est là, ou bien rien ne descend plus bas que le bloc visé. */
@@ -787,28 +803,34 @@ final class StickSession {
         return !a.block.getRelative(a.face).getRelative(BlockFace.DOWN).isPassable() || a.block.getRelative(BlockFace.DOWN).isPassable();
     }
 
-    /** Le bloc à poser : celui qu'il a choisi, tourné comme à la main, sinon une copie du bloc visé. Null : il ne se pose pas. */
-    private static BlockData block(ZoneEditor editor, Aim a, boolean against, Material chosen, BlockFace facing) {
-        if (chosen != null) {
-            return BlockShapes.oriented(chosen, a.block, a.face, a.point, against ? a.face : null, facing);
+    /**
+     * Le bloc que cette zone met partout, pour la forme qu'elle a maintenant. Null : elle enlève. {@code alone} : voir {@link Plan}.
+     */
+    private BlockData filling(WorkZone zone, Aim from, Placed alone) {
+        Material m = stick.block();
+        if (mode == Mode.REMOVE) {
+            return null;
         }
-        return editor.placeable(a.block.getType()) ? a.block.getBlockData() : null;
+        BlockData block = mode == Mode.REPLACE ? manager.shapes().instead(m, from, player.getFacing())
+            : zone.continues() || alone == null ? manager.shapes().beside(m, from, alone, player.getFacing()) : alone.block();
+        return zone.side(1) > 1 ? BlockShapes.whole(block) : block;
     }
 
-    private BlockData block(Aim a, boolean against) {
-        return block(editor, a, against, stick.block(), player.getFacing());
+    /** De quels côtés du bloc visé la case voisine est libre : il peut se prolonger par là (voir {@link WorkZone#edges}). */
+    private static boolean[] edges(Block b) {
+        boolean[] free = new boolean[6];
+        for (int i = 0; i < 6; i++) {
+            Block n = b.getRelative(SIDES[i]);
+            free[i] = n.getY() >= n.getWorld().getMinHeight() && n.getY() < n.getWorld().getMaxHeight() && n.isReplaceable();
+        }
+        return free;
     }
+
+    /** Dans l'ordre des faces d'une zone. */
+    private static final BlockFace[] SIDES = {BlockFace.EAST, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN, BlockFace.SOUTH, BlockFace.NORTH};
 
     static Cell cell(long c) {
         return new Cell(ZoneEditor.x(c), ZoneEditor.y(c), ZoneEditor.z(c));
-    }
-
-    private void dress(Material block) {
-        if (block == carried) {
-            return;
-        }
-        carried = block;
-        tell(Moment.READY);
     }
 
     // ------------------------------------------------------------------ le bouton droit
@@ -827,6 +849,10 @@ final class StickSession {
             if (!canHold) {
                 letGo();
             }
+            return;
+        }
+        if (!ready()) {
+            missing(tick);
             return;
         }
         if (now == null) {
@@ -873,6 +899,25 @@ final class StickSession {
         }
     }
 
+    private boolean refills() {
+        return config.getSticks().refill.on() && manager.money() != null;
+    }
+
+    /** Il est vide, ou n'a pas de bloc choisi : son clic ouvre de quoi le recharger ou choisir. */
+    private void missing(int tick) {
+        if (stick.left() > 0) {
+            tell(Moment.REFUSED);
+            StickMenu.open(manager, player, this);
+            return;
+        }
+        refuse(refills() ? "stick-bar-empty" : "stick-bar-empty-merge", null);
+        if (tick < emptiedUntil) {
+            emptiedUntil = tick + EMPTIED;
+        } else if (refills()) {
+            RefillMenu.open(manager, player, this);
+        }
+    }
+
     /** Le bouton s'enfonce sur un bloc : ce qu'un simple clic ferait, et la zone qui en part s'il reste enfoncé. Rend faux si rien n'est possible ici. */
     private boolean begin(Aim a, Location now) {
         Component refusal = editor.refusal(player, a.block.getWorld());
@@ -880,15 +925,13 @@ final class StickSession {
             explain(refusal);
             return false;
         }
-        if (mode != Mode.REMOVE) {
-            BlockData b = block(a, against(a));
-            if (b == null || editor.itemsPerBlock(b) == 0) {
-                refuse("stick-bar-not-placeable", stick.block() != null ? stick.block() : a.block.getType());
-                return false;
-            }
-            dress(b.getPlacementMaterial());
+        // il était permis quand il l'a choisi, il ne l'est peut-être plus
+        if (mode != Mode.REMOVE && !editor.placeable(stick.block())) {
+            refuse("stick-bar-not-placeable", stick.block());
+            return false;
         }
         pressed = a;
+        alone = mode == Mode.SET ? manager.shapes().against(player, stick.block(), a) : null;
         step = plan(a);
         if (step == null) {
             stopWatching();
@@ -899,6 +942,10 @@ final class StickSession {
         trace = new WorkZone(a.block.getWorld().getUID(), a.block, a.face, false, new WorkZone.Limits(config.getSticks().side, config.getSticks().reach,
             a.block.getWorld().getMinHeight(), a.block.getWorld().getMaxHeight() - 1, editor.area(player, a.block.getWorld())));
         trace.lies(lies(a));
+        trace.surface(a.point);
+        if (mode == Mode.SET && !a.block.isReplaceable()) {
+            trace.edges(edges(a.block));
+        }
         traceFrom = trace.aimed(WorkZone.eye(now), WorkZone.look(now));
         return true;
     }
@@ -928,15 +975,7 @@ final class StickSession {
             }
             return;
         }
-        boolean against = against(pressed), first = !drawing;
-        BlockData b = mode != Mode.REMOVE && first ? block(pressed, against) : null;
-        if (mode != Mode.REMOVE && first && (b == null || editor.itemsPerBlock(b) == 0)) {
-            // le bloc qu'il copie a disparu sous ses yeux : il n'y a plus rien à poser
-            held = false;
-            stopWatching();
-            tell(Moment.STOP);
-            return;
-        }
+        boolean first = !drawing, against = first ? mode == Mode.SET && (alone == null ? !pressed.block.isReplaceable() : !alone.into()) : plan.against;
         if (first) {
             if (Arrays.equals(trace.aimed(eye, look), traceFrom) && !trace.raised(look)) {
                 return;
@@ -947,19 +986,25 @@ final class StickSession {
             stopWatching();
         }
         // accroupi, elle sort de la face ; sans bouton tenu, s'accroupir sert déjà à la commencer
-        boolean changed = trace.draw(eye, look, first ? against : plan.against, canHold && player.isSneaking());
+        boolean changed = trace.draw(eye, look, against, canHold && player.isSneaking());
         if (first) {
-            plan = new Plan(trace, pressed, mode, b, b == null ? null : b.getPlacementMaterial(), b == null ? 0 : editor.itemsPerBlock(b), against);
-            changed = true;
+            plan = plan(trace, pressed, alone, against);
             hint(tick);
         }
-        if (changed) {
+        if (first || changed) {
             resized();
         }
     }
 
+    private Plan plan(WorkZone zone, Aim from, Placed alone, boolean against) {
+        BlockData b = filling(zone, from, alone);
+        return new Plan(zone, from, mode, b, b == null ? null : b.getPlacementMaterial(), against, alone);
+    }
+
     /** La zone vient de changer de taille : son voile suit le regard, et ce qu'elle contient s'écrit au tick suivant. */
     private void resized() {
+        // une rangée de dalles devient un mur de dalles entières, un sol se prolonge au lieu de se couvrir
+        plan = plan(plan.zone, plan.from, plan.alone, plan.against);
         visible = true;
         sight.zone(plan.zone, mode.veil, 2, player.getEyeLocation());
         int before = cells == null ? 0 : cells.length, longest = plan.zone.longest();
@@ -1070,52 +1115,35 @@ final class StickSession {
         return false;
     }
 
-    /** Il pose ce bloc à partir de maintenant ; null : de nouveau celui qu'il vise. {@code told} : la fenêtre a déjà répondu à un refus. */
-    void choose(Material block, boolean told) {
+    /** Il pose ce bloc à partir de maintenant. */
+    void choose(Material block) {
         // le bon : il a pu changer de main entre son clic et maintenant
         reread();
-        if (stick == null || held) {
-            return;
-        }
-        if (block != null && !editor.placeable(block)) {
-            if (!told) {
-                refuse("stick-bar-not-placeable", block);
-            }
-            return;
-        }
-        if (block == stick.block() && block != null || tooSoon()) {
+        if (stick == null || held || !editor.placeable(block) || block == stick.block() || tooSoon()) {
             return;
         }
         player.getInventory().setItem(slot, manager.items().choosing(stick, block));
         reread();
-        if (block != null) {
-            dress(block);
-        }
         stopWatching();
         again();
+        tell(Moment.READY);
         tell(Moment.CHOICE);
         sound("minecraft:entity.item.pickup", 0.25f, 1.3f);
         // une zone finie garde son voile encore un instant, mais il n'y a plus rien à y faire
         if (plan != null && visible) {
             adapt();
         }
-        if (block == null) {
-            hint(Bukkit.getCurrentTick());
-        } else {
-            hinted = false;
-            bar(Message.icon(config, "stick-bar-chosen").block("type", block));
-        }
+        hinted = false;
+        bar(Message.icon(config, "stick-bar-chosen").block("type", block));
     }
 
     /** La zone qui attend, avec un autre mode ou un autre bloc. */
     private void adapt() {
-        BlockData b = mode != Mode.REMOVE ? block(plan.from, plan.against) : null;
-        int each = b == null ? 0 : editor.itemsPerBlock(b);
-        if (mode != Mode.REMOVE && each == 0) {
-            forget();
+        if (!chosen()) {
+            hideZone();
             return;
         }
-        plan = new Plan(plan.zone, plan.from, mode, b, b == null ? null : b.getPlacementMaterial(), each, plan.against);
+        plan = plan(plan.zone, plan.from, mode == Mode.SET ? manager.shapes().against(player, stick.block(), plan.from) : null, plan.against);
         read(this::settle);
     }
 
@@ -1139,12 +1167,11 @@ final class StickSession {
         // au-dessus de la zone ; en dessous quand il l'a tirée vers le bas et la regarde d'en bas
         boolean under = z.side(1) > 2 && q[1] < (z.min[1] + z.max[1] + 1) / 2.0 && now.getY() <= z.max[1] + 1;
         q[1] = under ? z.min[1] - 0.25 - 0.16 * far : z.max[1] + 1.35;
-        int n = cells.length, limit = editor.limit(player), missing = missing(), left = stick.left(), old = replaced;
+        int n = cells.length, limit = editor.limit(player), missing = missing(), left = stick.left(), items = price;
         String key = mode.key, sizes = z.sizes();
         Material item = plan.item;
         sight.label(() -> {
-            Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n))
-                .with("over", old > 0 ? config.getText("stick-label-over").replace("%amount%", Common.number(old)) : "")
+            Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n)).with("items", Common.number(items))
                 .with("next", !waits ? "" : n == 0 ? config.getText("stick-label-nothing") : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
                     : n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
                     : n > limit ? config.getText("stick-label-limit").replace("%amount%", Common.number(limit)) : config.getText("stick-label-click-" + key));
@@ -1154,7 +1181,7 @@ final class StickSession {
 
     /** Combien de blocs il lui manque pour remplir la zone. */
     private int missing() {
-        return plan.item == null ? 0 : Math.max(0, cells.length - editor.owned(player, plan.item) / Math.max(1, plan.each));
+        return plan.item == null ? 0 : Math.max(0, price - editor.owned(player, plan.item));
     }
 
     // ------------------------------------------------------------------ le travail
@@ -1189,7 +1216,7 @@ final class StickSession {
             refuse("stick-bar-nothing-" + mode.key, null);
             return;
         }
-        if (plan.item != null && !editor.owns(player, plan.item, plan.each)) {
+        if (plan.item != null && !editor.owns(player, plan.item, Math.min(price, 1))) {
             // elle attend qu'il revienne avec les blocs
             refuse("stick-bar-no-block-zone", plan.item);
             label(true);
@@ -1315,12 +1342,21 @@ final class StickSession {
         } else {
             charged += n;
             work.left -= n;
-            if (payer.left() <= n && player.getInventory().getHeldItemSlot() == work.slot) {
+            boolean last = payer.left() <= n, held = player.getInventory().getHeldItemSlot() == work.slot;
+            if (last && held && config.getSticks().breaks) {
                 broken();
             }
             manager.items().use(player, work.slot, n);
+            if (last && !config.getSticks().breaks) {
+                emptiedUntil = Bukkit.getCurrentTick() + EMPTIED;
+            }
         }
+        boolean empty = stick != null && stick.left() == 0;
         reread();
+        // il vient de se vider, ou défaire lui a rendu de quoi travailler
+        if (stick != null && stick.left() == 0 != empty) {
+            tell(Moment.READY);
+        }
     }
 
     /** Son dernier bloc : l'objet va disparaître de sa main. */
@@ -1378,6 +1414,10 @@ final class StickSession {
         if (payer == null) {
             return;
         }
+        if (payer.left() == 0) {
+            refuse(refills() ? "stick-bar-empty" : "stick-bar-empty-merge", null);
+            return;
+        }
         Message text = rest > 0 && stop == Stop.BLOCKS ? Message.icon(config, "stick-bar-missing").with("amount", Common.number(rest))
             : stop == Stop.ROOM ? Message.icon(config, "stick-bar-full")
             : rest > 0 ? Message.icon(config, "stick-bar-more").with("amount", Common.number(rest))
@@ -1403,7 +1443,7 @@ final class StickSession {
 
     /** Un clic ne peut rien faire de ce bloc : pourquoi. */
     private void why(Aim a) {
-        boolean against = against(a);
+        boolean against = mode == Mode.SET && !a.block.isReplaceable();
         int[] area = editor.area(player, a.block.getWorld());
         Block at = against ? a.block.getRelative(a.face) : a.block;
         if (area != null && (at.getX() < area[0] || at.getZ() < area[1] || at.getX() > area[2] || at.getZ() > area[3])) {
@@ -1412,8 +1452,10 @@ final class StickSession {
         } else if (!against && !editor.removable(a.block)) {
             refuse(mode == Mode.REMOVE ? "stick-bar-not-removable" : "stick-bar-not-replaceable", a.block.getType());
         } else if (mode == Mode.REPLACE) {
-            // c'est déjà ce bloc : il en a choisi un, ou il n'en a pas encore choisi
-            refuse(stick.block() == null ? "stick-bar-replace-choose" : "stick-bar-nothing-replace", null);
+            // c'est déjà ce bloc
+            refuse("stick-bar-nothing-replace", null);
+        } else if (alone == null || at.isReplaceable() && !at.canPlace(alone.block())) {
+            refuse("stick-bar-no-support", stick.block());
         } else {
             // plus de place devant lui, ou hors de son île : il le voit
             Component refusal = editor.refusal(player, a.block.getWorld());
@@ -1469,6 +1511,8 @@ final class StickSession {
         player.playSound(player, "minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
         stopWatching();
         again();
+        tell(Moment.READY);
+        hint(Bukkit.getCurrentTick());
         if (plan != null && visible) {
             adapt();
         }
@@ -1494,10 +1538,12 @@ final class StickSession {
     private void hint(int tick) {
         hintUntil = tick + 80;
         String how = canHold ? "hold" : "tap";
-        String key = held ? pulling ? "stick-bar-pull" : "stick-bar-draw" : visible && plan != null ? "stick-bar-wait-" + mode.key : "stick-bar-" + mode.key;
+        String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
+            : held ? pulling ? "stick-bar-pull" : "stick-bar-draw"
+            : stick != null && !chosen() ? "stick-bar-choose"
+            : visible && plan != null ? "stick-bar-wait-" + mode.key : "stick-bar-" + mode.key;
         Material block = stick == null ? null : stick.block();
-        Message text = Message.icon(config, key).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how))
-            .with("block", config.getText(block == null ? "stick-aimed-block" : "stick-chosen-block"));
+        Message text = Message.icon(config, key).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how));
         if (block != null) {
             text.block("type", block);
         }

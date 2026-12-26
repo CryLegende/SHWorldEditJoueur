@@ -22,8 +22,6 @@ final class Done {
     final ItemStack template;
     /** Ce qui a été laissé à la place de chaque bloc d'avant : un bloc remplacé peut donner son sens au nouveau. */
     final Map<Kind, Kind> placed;
-    /** Objets pris pour chaque bloc posé. */
-    final int perBlock;
     /** Objets qu'un bloc enlevé a rendus, par matériau ({@link Kind#cutItems} fois). */
     final Map<Material, List<ItemStack>> returned;
     /** Numéro des blocs dont un autre plugin a remplacé les objets : ils ne se reposent pas. */
@@ -31,17 +29,34 @@ final class Done {
     /** Aucun de ses blocs ne garde quoi que ce soit : elle peut se défaire d'un coup ({@link SwapUndo}). */
     boolean plain;
 
-    Done(Action action, Island island, Positions cells, ItemStack template, Map<Kind, Kind> placed, int perBlock, Map<Material, List<ItemStack>> returned, BitSet lost,
-         boolean plain) {
+    Done(Action action, Island island, Positions cells, ItemStack template, Map<Kind, Kind> placed, Map<Material, List<ItemStack>> returned, BitSet lost, boolean plain) {
         this.action = action;
         this.island = island;
         this.cells = cells;
         this.template = template;
         this.placed = placed;
-        this.perBlock = perBlock;
         this.returned = returned;
         this.lost = lost;
         this.plain = plain;
+    }
+
+    /** Ce bloc-là s'en est allé, et ses objets avec lui. */
+    boolean tookDown(Kind before) {
+        return ZoneManager.takesDown(action, before, placed.get(before));
+    }
+
+    /** Il y est toujours : l'action n'a fait qu'y ajouter le sien. */
+    boolean addedTo(Kind before) {
+        return template != null && placed.get(before).addsTo(before);
+    }
+
+    /** Objets pris pour changer ces cases-là. */
+    int price(Positions changed) {
+        int price = 0;
+        for (int i = 0; template != null && i < changed.size; i++) {
+            price += placed.get(changed.kind[i]).cost(changed.kind[i]);
+        }
+        return price;
     }
 
     /** La suite de la même action. */
@@ -56,7 +71,7 @@ final class Done {
 
     /** Ses dernières cases, à partir de celle-ci. */
     Done from(int first) {
-        return new Done(action, island, cells.only(IntStream.range(first, cells.size).toArray()), template, placed, perBlock, returned,
+        return new Done(action, island, cells.only(IntStream.range(first, cells.size).toArray()), template, placed, returned,
             lost.get(first, Math.max(first, lost.length())), plain);
     }
 

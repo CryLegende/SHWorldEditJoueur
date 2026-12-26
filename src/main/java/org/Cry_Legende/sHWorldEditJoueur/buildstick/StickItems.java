@@ -55,14 +55,14 @@ public final class StickItems implements Listener {
     /** Blocs qu'un BuildStick peut garder au plus : au-delà, deux ne se réunissent plus. */
     static final int MOST = 100_000_000;
     /** À augmenter quand la façon de fabriquer l'objet change : ceux qui circulent sont alors refaits. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     /** Jusqu'où porte la main d'un joueur, en blocs. */
     static final double HAND = 4.5;
 
     /**
      * Un BuildStick lu sur un objet.
      *
-     * @param block celui qu'il a choisi, null : le bloc visé
+     * @param block celui qu'il a choisi, null : aucun encore
      * @param old   son apparence a changé depuis : l'objet est à refaire
      */
     record Stick(StickSettings.Kind kind, int left, int most, Material block, boolean old) {
@@ -169,7 +169,7 @@ public final class StickItems implements Listener {
     private Component read(String raw, int left, int most, Material block) {
         String filled = raw.replace("%left%", Common.number(left)).replace("%most%", Common.number(most));
         if (block == null) {
-            filled = filled.replace("%block%", config.getText("stick-aimed-block"));
+            filled = filled.replace("%block%", config.getText("stick-no-block"));
         }
         Component text = Couleurs.droit(filled);
         if (block != null && filled.contains("%block%")) {
@@ -183,13 +183,14 @@ public final class StickItems implements Listener {
         return create(kind, left, Math.max(left, kind.blocks()), null);
     }
 
-    /** Ce BuildStick-là, avec un bloc choisi ; null : il pose de nouveau celui qu'on vise. */
+    /** Ce BuildStick-là, avec ce bloc choisi. */
     ItemStack choosing(Stick s, Material block) {
         return create(s.kind, s.left, s.most, block);
     }
 
     /**
-     * Le BuildStick de cette case perd ces blocs, ou les retrouve : s'il est neuf, son maximum monte avec eux, rien n'est perdu. À zéro l'objet s'en va.
+     * Le BuildStick de cette case perd ces blocs, ou les retrouve : s'il est neuf, son maximum monte avec eux, rien n'est perdu. À zéro il reste, vide, sauf si
+     * buildsticks.yml veut qu'il se casse.
      */
     void use(Player player, int slot, int amount) {
         PlayerInventory inventory = player.getInventory();
@@ -198,7 +199,7 @@ public final class StickItems implements Listener {
             return;
         }
         int left = (int) Math.clamp((long) s.left - amount, 0, MOST);
-        inventory.setItem(slot, left == 0 ? null : create(s.kind, left, Math.max(left, s.most), s.block));
+        inventory.setItem(slot, left == 0 && config.getSticks().breaks ? null : create(s.kind, left, Math.max(left, s.most), s.block));
     }
 
     /** Le même, avec ces blocs en plus. */

@@ -22,22 +22,32 @@ class ZonePlanTest {
     private static final Drop[] ONE = {new Drop(0, 1)};
     private static final Drop[] NOTHING = {};
 
-    private static Supply supply(int perBlock, int... worn) {
+    /** Ce que le joueur possède, et ce que lui coûte chaque bloc. */
+    private record Purse(Supply supply, int cost) {
+    }
+
+    private static final Purse NO_COST = new Purse(Supply.NONE, 0);
+
+    private static Purse supply(int perBlock, int... worn) {
         int owned = 0;
         for (int pile : worn) owned += pile;
-        return new Supply(perBlock, owned, worn, 64, -1);
+        return new Purse(new Supply(owned, worn, 64, -1), perBlock);
+    }
+
+    private static ZonePlan of(int blocks, BitSet withNext, int limit, Purse purse, IntFunction<Drop[]> drops, Room room) {
+        return ZonePlan.of(blocks, withNext, limit, purse.supply, i -> purse.cost, drops, room);
     }
 
     private static Room room(int empty, int partial) {
         return new Room(empty, new int[]{partial}, new int[]{64});
     }
 
-    private static ZonePlan place(int blocks, int limit, Supply supply) {
-        return ZonePlan.of(blocks, SINGLE, limit, supply, i -> NOTHING, Room.NONE);
+    private static ZonePlan place(int blocks, int limit, Purse supply) {
+        return of(blocks, SINGLE, limit, supply, i -> NOTHING, Room.NONE);
     }
 
     private static ZonePlan remove(int blocks, int limit, Drop[] drops, Room room) {
-        return ZonePlan.of(blocks, SINGLE, limit, Supply.NONE, i -> drops, room);
+        return of(blocks, SINGLE, limit, NO_COST, i -> drops, room);
     }
 
     @Test
@@ -78,45 +88,45 @@ class ZonePlanTest {
         Room room = new Room(1, new int[]{10, 0}, new int[]{64, 64});
         Drop[] dirt = {new Drop(0, 1)};
         Drop[] stone = {new Drop(1, 1)};
-        assertEquals(new ZonePlan(20, Stop.ROOM), ZonePlan.of(100, SINGLE, NO_LIMIT, Supply.NONE, i -> i % 2 == 0 ? dirt : stone, room));
+        assertEquals(new ZonePlan(20, Stop.ROOM), of(100, SINGLE, NO_LIMIT, NO_COST, i -> i % 2 == 0 ? dirt : stone, room));
         // Un pot garni rend deux objets : il lui faut une case pour chacun
         Drop[] potted = {new Drop(0, 1), new Drop(1, 1)};
-        assertEquals(new ZonePlan(0, Stop.ROOM), ZonePlan.of(5, SINGLE, NO_LIMIT, Supply.NONE, i -> potted, new Room(1, new int[2], new int[]{64, 64})));
-        assertEquals(new ZonePlan(5, Stop.NONE), ZonePlan.of(5, SINGLE, NO_LIMIT, Supply.NONE, i -> potted, new Room(2, new int[2], new int[]{64, 64})));
+        assertEquals(new ZonePlan(0, Stop.ROOM), of(5, SINGLE, NO_LIMIT, NO_COST, i -> potted, new Room(1, new int[2], new int[]{64, 64})));
+        assertEquals(new ZonePlan(5, Stop.NONE), of(5, SINGLE, NO_LIMIT, NO_COST, i -> potted, new Room(2, new int[2], new int[]{64, 64})));
     }
 
     @Test
     void anEmptiedPileMakesRoomForTheOldBlocks() {
         // Inventaire plein : la pile de 64 blocs posés laisse sa case aux 64 blocs enlevés
-        assertEquals(new ZonePlan(64, Stop.NONE), ZonePlan.of(64, SINGLE, NO_LIMIT, supply(1, 64), i -> ONE, room(0, 0)));
-        assertEquals(new ZonePlan(64, Stop.ROOM), ZonePlan.of(100, SINGLE, NO_LIMIT, supply(1, 64, 64), i -> ONE, room(0, 0)));
-        assertEquals(new ZonePlan(0, Stop.ROOM), ZonePlan.of(50, SINGLE, NO_LIMIT, supply(1, 64), i -> ONE, room(0, 0)));
+        assertEquals(new ZonePlan(64, Stop.NONE), of(64, SINGLE, NO_LIMIT, supply(1, 64), i -> ONE, room(0, 0)));
+        assertEquals(new ZonePlan(64, Stop.ROOM), of(100, SINGLE, NO_LIMIT, supply(1, 64, 64), i -> ONE, room(0, 0)));
+        assertEquals(new ZonePlan(0, Stop.ROOM), of(50, SINGLE, NO_LIMIT, supply(1, 64), i -> ONE, room(0, 0)));
         // 64 sur soi, 640 dans les autres pages, tout le reste plein
-        assertEquals(new ZonePlan(704, Stop.NONE), ZonePlan.of(704, SINGLE, NO_LIMIT, new Supply(1, 704, new int[]{64}, 64, -1), i -> ONE, room(0, 0)));
+        assertEquals(new ZonePlan(704, Stop.NONE), of(704, SINGLE, NO_LIMIT, new Purse(new Supply(704, new int[]{64}, 64, -1), 1), i -> ONE, room(0, 0)));
     }
 
     /** Un bloc mis partout : chaque case en prend un, seules celles qui avaient un bloc rendent quelque chose. */
     @Test
     void aBlockPutEverywhereOnlyNeedsRoomForTheOldBlocks() {
         IntFunction<Drop[]> everyOther = i -> i % 2 == 0 ? NOTHING : ONE;
-        assertEquals(new ZonePlan(40, Stop.NONE), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(40, Stop.NONE), of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(1, 0)));
         // Une seule place : le premier vieux bloc y entre, le deuxième non, la case libre entre les deux est remplie
-        assertEquals(new ZonePlan(3, Stop.ROOM), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
+        assertEquals(new ZonePlan(3, Stop.ROOM), of(40, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
         // La pile de 64 finie laisse sa case aux 31 autres
-        assertEquals(new ZonePlan(64, Stop.NONE), ZonePlan.of(64, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
-        assertEquals(new ZonePlan(10, Stop.BLOCKS), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(1, 10), everyOther, room(1, 0)));
-        assertEquals(new ZonePlan(5, Stop.BLOCKS), ZonePlan.of(40, SINGLE, NO_LIMIT, supply(2, 11), everyOther, room(1, 0)));
-        assertEquals(new ZonePlan(7, Stop.LIMIT), ZonePlan.of(40, SINGLE, 7, supply(1, 64), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(64, Stop.NONE), of(64, SINGLE, NO_LIMIT, supply(1, 64), everyOther, room(0, 1)));
+        assertEquals(new ZonePlan(10, Stop.BLOCKS), of(40, SINGLE, NO_LIMIT, supply(1, 10), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(5, Stop.BLOCKS), of(40, SINGLE, NO_LIMIT, supply(2, 11), everyOther, room(1, 0)));
+        assertEquals(new ZonePlan(7, Stop.LIMIT), of(40, SINGLE, 7, supply(1, 64), everyOther, room(1, 0)));
     }
 
     @Test
     void theSameItemPlacedAndReturnedNeedsNoRoom() {
         // Pierre remplacée par de la pierre taillée : chaque pierre taillée posée laisse sa place à celle qui revient
-        Supply cobblestone = new Supply(1, 64, new int[]{64}, 64, 0);
+        Purse cobblestone = new Purse(new Supply(64, new int[]{64}, 64, 0), 1);
         for (int blocks : new int[]{1, 30, 63, 64}) {
-            assertEquals(new ZonePlan(blocks, Stop.NONE), ZonePlan.of(blocks, SINGLE, NO_LIMIT, cobblestone, i -> ONE, room(0, 0)));
+            assertEquals(new ZonePlan(blocks, Stop.NONE), of(blocks, SINGLE, NO_LIMIT, cobblestone, i -> ONE, room(0, 0)));
         }
-        assertEquals(new ZonePlan(64, Stop.BLOCKS), ZonePlan.of(65, SINGLE, NO_LIMIT, cobblestone, i -> ONE, room(0, 0)));
+        assertEquals(new ZonePlan(64, Stop.BLOCKS), of(65, SINGLE, NO_LIMIT, cobblestone, i -> ONE, room(0, 0)));
     }
 
     @Test
@@ -124,10 +134,10 @@ class ZonePlanTest {
         BitSet doors = new BitSet();
         for (int i = 0; i < 10; i += 2) doors.set(i);   // cinq portes, la moitié haute à la suite
         Drop[] door = {new Drop(0, 1)};
-        assertEquals(new ZonePlan(10, Stop.NONE), ZonePlan.of(10, doors, 10, Supply.NONE, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
-        assertEquals(new ZonePlan(6, Stop.LIMIT), ZonePlan.of(10, doors, 7, Supply.NONE, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
-        assertEquals(new ZonePlan(6, Stop.LIMIT), ZonePlan.of(10, doors, 6, Supply.NONE, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
-        assertEquals(new ZonePlan(4, Stop.ROOM), ZonePlan.of(10, doors, 10, Supply.NONE, i -> i % 2 == 0 ? door : NOTHING, room(0, 2)));
+        assertEquals(new ZonePlan(10, Stop.NONE), of(10, doors, 10, NO_COST, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
+        assertEquals(new ZonePlan(6, Stop.LIMIT), of(10, doors, 7, NO_COST, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
+        assertEquals(new ZonePlan(6, Stop.LIMIT), of(10, doors, 6, NO_COST, i -> i % 2 == 0 ? door : NOTHING, room(1, 0)));
+        assertEquals(new ZonePlan(4, Stop.ROOM), of(10, doors, 10, NO_COST, i -> i % 2 == 0 ? door : NOTHING, room(0, 2)));
     }
 
     /** Un inventaire où l'on retire et range vraiment les objets : le plan ne promet jamais plus, et jamais trop peu. */
@@ -146,8 +156,9 @@ class ZonePlanTest {
                 kind[s] = random.nextInt(kinds + 2) - 1;   // -1 : vide, kinds : l'objet posé
                 if (kind[s] >= 0) amount[s] = 1 + random.nextInt(8);
             }
-            int perBlock = random.nextInt(3);
+            int most = random.nextInt(3);   // une dalle double en coûte deux, compléter une dalle une seule
             int blocks = 1 + random.nextInt(20);
+            int[] cost = random.ints(blocks, 0, most + 1).toArray();
             Drop[][] drops = new Drop[blocks][];
             for (int i = 0; i < blocks; i++) {
                 drops[i] = random.nextInt(5) == 0 ? NOTHING : new Drop[]{new Drop(random.nextInt(kinds), 1 + random.nextInt(3))};
@@ -170,13 +181,13 @@ class ZonePlanTest {
             }
             int[] stack = new int[kinds];
             java.util.Arrays.fill(stack, 8);
-            Supply supply = perBlock == 0 ? Supply.NONE
-                : new Supply(perBlock, owned, worn.stream().mapToInt(Integer::intValue).toArray(), 8, same ? 0 : -1);
-            ZonePlan plan = ZonePlan.of(blocks, SINGLE, limit, supply, i -> drops[i], new Room(empty, partial, stack));
+            Supply supply = most == 0 ? Supply.NONE : new Supply(owned, worn.stream().mapToInt(Integer::intValue).toArray(), 8, same ? 0 : -1);
+            ZonePlan plan = ZonePlan.of(blocks, SINGLE, limit, supply, i -> cost[i], i -> drops[i], new Room(empty, partial, stack));
 
-            int best = 0;
-            for (int count = 1; count <= Math.min(blocks, limit) && (long) count * perBlock <= owned; count++) {
-                if (fits(kind, amount, placedKind, count * perBlock, drops, count)) best = count;
+            int best = 0, taken = 0;
+            for (int count = 1; count <= Math.min(blocks, limit) && taken + cost[count - 1] <= owned; count++) {
+                taken += cost[count - 1];
+                if (fits(kind, amount, placedKind, taken, drops, count)) best = count;
             }
             assertEquals(best, plan.count(), "essai " + round);
             assertTrue(plan.count() == blocks == (plan.stop() == Stop.NONE), "essai " + round + " : " + plan);

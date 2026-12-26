@@ -278,6 +278,7 @@ public final class ZoneManager implements ZoneEditor {
         return kind != null && switch (action) {
             case REMOVE -> Blocks.removable(kind, banned);
             case SET -> kind.replaceable || kind.item != item && !kind.twoPart && Blocks.removable(kind, banned);
+            case REPLACE -> !kind.replaceable && kind.item != item && !kind.twoPart && Blocks.removable(kind, banned);
         };
     }
 

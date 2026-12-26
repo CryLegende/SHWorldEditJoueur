@@ -6,14 +6,15 @@
 # l'inventaire du joueur (autres pages comprises) ou y retournent.
 #
 # Ce que fait un joueur :
-#   Clic droit                  Met son bloc à la place du bloc visé, jusqu'à « reach » blocs de distance. Contre la face visée s'il
-#                               est accroupi, ou si le bloc visé est déjà le bon.
-#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Il lève les yeux : un mur se dresse. Accroupi :
-#                               la zone est contre la face. La zone attend ensuite un clic, même s'il n'a pas encore les blocs.
+#   Clic droit                  Poser : met son bloc contre la face visée, comme à la main, jusqu'à « reach » blocs de distance.
+#                               Remplacer : met son bloc à la place du bloc visé. Enlever : prend le bloc visé.
+#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. D'un sol, il lève les yeux : un mur se dresse. D'un
+#                               côté, il regarde le sol : la zone sort de ce côté. Accroupi, elle en sort où qu'il regarde. La zone
+#                               attend ensuite un clic, même s'il n'a pas encore les blocs ou s'il n'y a rien à changer.
 #   Clic droit sur la zone      La remplit (ou la vide). S'il manque des blocs, elle attend la suite.
 #   Maintenu sur la zone        Tire la face qu'il regarde : hauteur, longueur, épaisseur.
-#   Clic gauche                 Passe de « poser » à « enlever » ; sur la zone, l'efface.
-#   Accroupi + clic gauche      Ouvre la fenêtre : poser ou enlever, choisir le bloc, défaire la dernière fois.
+#   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever » ; sur la zone, l'efface.
+#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, défaire la dernière fois.
 #   Clic molette sur un bloc    C'est ce bloc-là qu'il posera.
 #
 # Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.
@@ -45,13 +46,13 @@ sticks:
     name: "&dBuildStick"
     description:
       - "&7"
-      - "&7• &fDurabilité: &d%left%&7/&d%most% blocs"
+      - "&7• &fDurabilité: &d%left% blocs"
       - "&7• &fBloc choisi: &d%block%"
       - "&r"
       - "&8&m------------------------------"
-      - "&7• &fClic droit &7: poser ce bloc"
+      - "&7• &fClic droit &7: poser contre le bloc visé"
       - "&7• &fMaintenir &7: dessiner une zone"
-      - "&7• &fClic gauche &7: poser ou enlever"
+      - "&7• &fClic gauche &7: poser, remplacer, enlever"
       - "&7• &fAccroupi + clic gauche &7: choisir, défaire"
       - "&7• &fPosé sur un autre &7: leurs blocs s'additionnent"
       - "&8&m------------------------------"
@@ -74,6 +75,7 @@ zone:
 # Les icônes de la fenêtre. aimed : quand aucun bloc n'est choisi.
 icons:
   set: BRICKS
+  replace: BRUSH
   remove: IRON_PICKAXE
   aimed: ENDER_EYE
   undo: CLOCK

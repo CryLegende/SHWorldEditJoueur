@@ -86,7 +86,8 @@ stick-merged: "&7&l« &a&lSH &8&l» &7Vos &a%amount% BuildSticks &7n'en font plu
 
 # Ce qui suit s'affiche au-dessus de la barre d'objets : 455 pixels au plus. %type% est toujours le nom d'un bloc.
 # Il vient d'être pris en main, ou de changer de mode. %block% : stick-aimed-block ou stick-chosen-block, %zone% : stick-zone-*.
-stick-bar-set: "&#8fe39a&lPoser &7%block% &8• %zone% &8• &fAccroupi &7: contre la face"
+stick-bar-set: "&#8fe39a&lPoser &7%block% &8• %zone% &8• &fClic gauche &7: remplacer"
+stick-bar-replace: "&#6ec1ff&lRemplacer &7par %block% &8• %zone% &8• &fClic gauche &7: enlever"
 stick-bar-remove: "&#ffb066&lEnlever &7le bloc visé &8• %zone% &8• &fClic gauche &7: poser"
 stick-aimed-block: "le bloc visé"
 stick-chosen-block: "&f%type%"
@@ -100,6 +101,7 @@ stick-end-hold: "&fRelâchez &7pour garder"
 stick-end-tap: "&fCliquez &7pour garder"
 # Une zone attend. %pull% : stick-pull-*
 stick-bar-wait-set: "&fClic droit &7: poser &8• %pull% &8• &fClic gauche &7: effacer"
+stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
 stick-pull-hold: "&fMaintenir &7: tirer une face"
 stick-pull-tap: "&fAccroupi + clic &7: tirer une face"
@@ -121,7 +123,10 @@ stick-bar-no-block-zone: "&7Vous n'avez aucun bloc du type &c%type% &8• &7la z
 stick-bar-not-placeable: "&7Le BuildStick ne pose pas &c%type%"
 stick-bar-not-replaceable: "&7Le BuildStick ne remplace pas &c%type%"
 stick-bar-not-removable: "&7Le BuildStick n'enlève pas &c%type%"
-stick-bar-nothing-set: "&7C'est déjà fait ici &8• &fAccroupi &7: contre la face"
+stick-bar-nothing-set: "&7C'est déjà fait ici"
+stick-bar-nothing-replace: "&7Il n'y a &crien à remplacer &7ici"
+# En mode remplacer, sans avoir choisi de bloc.
+stick-bar-replace-choose: "&7Choisissez un bloc : &fclic molette &7dessus, ou &faccroupi + clic gauche"
 stick-bar-nothing-remove: "&7Il n'y a &crien à enlever &7ici"
 stick-bar-undo-nothing: "&7Il n'y a &crien à défaire"
 stick-bar-undo-missing: "&7Vous n'avez plus &cles blocs à remettre"
@@ -129,11 +134,15 @@ stick-bar-denied: "&7Vous ne pouvez rien changer &cici"
 stick-bar-unavailable: "&7Le BuildStick est &cindisponible &7pour le moment"
 
 # L'étiquette qui flotte au-dessus de la zone. Placeholders : %sizes% « 24 × 16 », %amount% blocs à changer, %over%
-# stick-label-over s'il y a déjà des blocs dans la zone, %next% l'une des quatre lignes d'après quand la zone attend.
+# stick-label-over s'il y a déjà des blocs dans la zone, %next% l'une des lignes d'après quand la zone attend.
 stick-label-set:
   - "&#8fe39a&l%sizes%"
   - "&f%amount% × %type%"
   - "%over%"
+  - "%next%"
+stick-label-replace:
+  - "&#6ec1ff&l%sizes%"
+  - "&fRemplacer %amount% blocs par %type%"
   - "%next%"
 stick-label-remove:
   - "&#ffb066&l%sizes%"
@@ -141,7 +150,10 @@ stick-label-remove:
   - "%next%"
 stick-label-over: "&#ffcf5cdont %amount% à la place d'un autre bloc"
 stick-label-click-set: "&7Clic droit : poser"
+stick-label-click-replace: "&7Clic droit : remplacer"
 stick-label-click-remove: "&7Clic droit : enlever"
+# La zone reste même quand tout y est déjà : le joueur peut en tirer une face.
+stick-label-nothing: "&7Rien à changer ici"
 stick-label-missing: "&#ffcf5cIl vous en manque %amount%"
 stick-label-limit: "&#ffcf5c%amount% par clic"
 stick-label-worn: "&#ffcf5c%amount% avec ce BuildStick"
@@ -151,8 +163,15 @@ stick-menu-title: "&8&lBuildStick &8| Choisir"
 stick-menu-set-name: "&aPoser"
 stick-menu-set-lore:
   - ""
-  - "&8&l« &7Met votre bloc &apartout dans la zone&7."
-  - "&7Les blocs remplacés vous reviennent &8&l»"
+  - "&8&l« &7Met votre bloc &acontre celui que vous visez&7,"
+  - "&7ou &apartout dans la zone &7que vous dessinez &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-replace-name: "&bRemplacer"
+stick-menu-replace-lore:
+  - ""
+  - "&8&l« &7Met votre bloc &bà la place des autres&7,"
+  - "&7qui vous reviennent. Le vide reste vide &8&l»"
   - ""
   - "%choice%"
 stick-menu-remove-name: "&6Enlever"

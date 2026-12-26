@@ -22,12 +22,12 @@ Utilisé sur : **Opale**.
 
 | Geste | Effet |
 |---|---|
-| Clic droit | Met son bloc à la place du bloc visé, jusqu'à 30 blocs de distance. Contre la face visée s'il est accroupi, ou si le bloc visé est déjà le bon |
-| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. En levant les yeux, un mur se dresse ; accroupi, la zone est contre la face |
+| Clic droit | Poser : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Remplacer : à la place du bloc visé. Enlever : reprend le bloc visé |
+| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. Depuis un sol, en levant les yeux, un mur se dresse. Depuis un côté, en regardant le sol, la zone sort de ce côté ; accroupi, elle en sort où qu'il regarde |
 | Clic droit sur la zone | La remplit, dans le vide comme à la place des autres blocs, qui reviennent au joueur |
 | Maintenu sur la zone | Tire la face qu'il regarde : hauteur, longueur, épaisseur |
-| Clic gauche | Passe de « poser » à « enlever » ; sur la zone, l'efface |
-| Accroupi + clic gauche | La fenêtre : poser ou enlever, choisir le bloc, défaire la dernière fois |
+| Clic gauche | Passe de « poser » à « remplacer », puis « enlever » ; sur la zone, l'efface |
+| Accroupi + clic gauche | La fenêtre : poser, remplacer ou enlever, choisir le bloc, défaire la dernière fois |
 | Clic molette | C'est le bloc visé qu'il posera |
 
 - Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.

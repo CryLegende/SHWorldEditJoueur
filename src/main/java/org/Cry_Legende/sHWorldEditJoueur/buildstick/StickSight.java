@@ -94,7 +94,6 @@ final class StickSight {
     private Component hint = Component.empty();
     private Scene seenIn;
     private Aim seen;
-    private boolean sneaking;
     private long readAt;
 
     StickSight(StickManager manager, Player player, User user) {
@@ -329,17 +328,15 @@ final class StickSight {
         if (f >= 0) {
             a = null;
         }
-        boolean sneak = player.isSneaking();
         long now = System.nanoTime();
         display.light(f, batch);
-        if (s == seenIn && sneak == sneaking && (a == null ? seen == null : a.same(seen)) && now - readAt < 900_000_000L) {
+        if (s == seenIn && (a == null ? seen == null : a.same(seen)) && now - readAt < 900_000_000L) {
             return;
         }
         seenIn = s;
         seen = a;
-        sneaking = sneak;
         readAt = now;
-        Step step = a == null ? null : step(s, a, sneak, SIDES[Math.round(v.yaw / 90) & 3]);
+        Step step = a == null ? null : step(s, a, SIDES[Math.round(v.yaw / 90) & 3]);
         if (step == null) {
             ghosts.clear();
             return;
@@ -380,8 +377,8 @@ final class StickSight {
     }
 
     /** Ce qu'un clic ferait là ; null : rien, ou bien un bloc à contenu que seul le fil principal peut ouvrir ({@link #unsure}). */
-    private Step step(Scene s, Aim a, boolean sneak, BlockFace facing) {
-        Step step = StickSession.step(editor, a, s.mode, s.chosen, sneak, facing);
+    private Step step(Scene s, Aim a, BlockFace facing) {
+        Step step = StickSession.step(editor, a, s.mode, s.chosen, facing);
         if (step == null) {
             return null;
         }

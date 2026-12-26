@@ -32,6 +32,8 @@ public interface ZoneEditor {
          * en place les blocs en deux parties (porte, lit, grande plante) et ceux qui sont déjà ce bloc.
          */
         SET,
+        /** Comme {@link #SET}, mais seulement à la place des blocs : les cases libres le restent. */
+        REPLACE,
         /** Enlève les blocs et rend leurs objets. */
         REMOVE
     }

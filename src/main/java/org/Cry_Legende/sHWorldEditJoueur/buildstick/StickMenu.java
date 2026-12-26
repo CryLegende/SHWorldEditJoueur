@@ -21,12 +21,12 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser ou enlever, le bloc à poser, et défaire la dernière fois. Le joueur clique un bloc de son
+ * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser, remplacer ou enlever, le bloc à poser, et défaire la dernière fois. Le joueur clique un bloc de son
  * propre inventaire pour le choisir ; l'objet ne bouge pas.
  */
 final class StickMenu implements InventoryHolder {
 
-    private static final int SET = 10, REMOVE = 12, BLOCK = 14, UNDO = 16;
+    private static final int SET = 10, REPLACE = 11, REMOVE = 12, BLOCK = 14, UNDO = 16;
 
     private final StickManager manager;
     private final ConfigManager config;
@@ -62,9 +62,10 @@ final class StickMenu implements InventoryHolder {
             return false;
         }
         for (int i = 0; i < 27; i++) {
-            inventory.setItem(i, pane(i == 11 || i == 13 || i == 15 ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+            inventory.setItem(i, pane(i == 13 || i == 15 ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
         }
         inventory.setItem(SET, mode(StickSession.Mode.SET));
+        inventory.setItem(REPLACE, mode(StickSession.Mode.REPLACE));
         inventory.setItem(REMOVE, mode(StickSession.Mode.REMOVE));
         inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("aimed"), "stick-menu-aimed", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null));
         inventory.setItem(UNDO, icon(config.getSticks().icon("undo"), "stick-menu-undo", null, session.canUndo() ? "stick-menu-undo-yes" : "stick-menu-undo-no"));
@@ -126,6 +127,7 @@ final class StickMenu implements InventoryHolder {
         }
         switch (event.getRawSlot()) {
             case SET -> finish(player, () -> session.change(StickSession.Mode.SET));
+            case REPLACE -> finish(player, () -> session.change(StickSession.Mode.REPLACE));
             case REMOVE -> finish(player, () -> session.change(StickSession.Mode.REMOVE));
             case BLOCK -> {
                 if (session.stick() != null && session.stick().block() != null) {

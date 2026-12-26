@@ -12,8 +12,9 @@ import java.util.UUID;
  * Une zone que le joueur dessine du regard : un rectangle, du bloc cliqué jusqu'où il regarde, dont il tire ensuite les faces.
  *
  * <p>Le rectangle suit le plan de la face cliquée, sur des blocs comme au-dessus du vide : un sol en regardant le sol, un mur en regardant le mur. Parti
- * d'un sol, le regard qui monte plus haut que l'horizon dresse un mur sur ce sol, face au joueur (d'un plafond, le mur en descend). Il est à la place du
- * bloc cliqué, ou contre sa face.
+ * d'un sol, le regard qui monte plus haut que l'horizon dresse un mur sur ce sol, face au joueur (d'un plafond, le mur en descend). Parti d'un côté, le
+ * regard qui passe sous la première rangée couche le rectangle : il sort de la face, vers le joueur ou au-dessus du vide. Il est à la place du bloc cliqué,
+ * ou contre sa face.
  *
  * <p>Rien ici ne touche au monde : des nombres seulement, {@code eye} l'œil du joueur et {@code look} où il regarde (de longueur 1).
  */
@@ -49,6 +50,10 @@ final class WorkZone {
     /** Un mur dressé depuis un sol : l'axe qu'il coupe, et le côté du joueur. */
     private boolean wall;
     private int wallAxis, wallSign, turning;
+    /** Contre un côté, regarder plus bas que la première rangée la couche ; faux quand le mur visé continue dessous : le regard le suit. */
+    private boolean lies;
+    /** Couché : il sort du côté cliqué, à l'horizontale. */
+    private boolean out;
     /** Où il regardait au tick d'avant (hauteur), pour savoir s'il lève les yeux. */
     private double seen = Double.NaN;
     /** La première case, et celle d'en face. */
@@ -181,13 +186,32 @@ final class WorkZone {
         return axis == 1 && look[1] * sign > RAISED;
     }
 
-    /** Le coin d'en face suit le regard. Rend vrai si la zone a changé. À appeler à chaque tick. */
-    boolean draw(double[] eye, double[] look, boolean against) {
+    /** Rien ne prolonge vers le bas le côté cliqué : regarder dessous, c'est vouloir en sortir. */
+    void lies(boolean yes) {
+        lies = yes;
+    }
+
+    /**
+     * Le coin d'en face suit le regard. Rend vrai si la zone a changé. À appeler à chaque tick.
+     *
+     * @param leaves elle sort de la face cliquée, où qu'il regarde : couchée depuis un côté, dressée depuis un sol
+     */
+    boolean draw(double[] eye, double[] look, boolean against, boolean leaves) {
         int[] a = min.clone(), b = max.clone();
+        if (axis != 1) {
+            boolean before = out;
+            out = leaves || against && lies && below(eye, look);
+            if (out) {
+                this.against = against;
+                lay(eye, look, before);
+                box();
+                return !Arrays.equals(a, min) || !Arrays.equals(b, max);
+            }
+        }
         boolean climbs = (look[1] - seen) * sign > CLIMBS && look[1] * sign > NEAR_HORIZON, same = this.against == against;
         seen = look[1];
         this.against = against;
-        turn(eye, look);
+        turn(eye, look, leaves);
         // il lève les yeux vers un mur : le sol l'attend où il en était, sans filer jusqu'à l'horizon
         if (axis == 1 && !wall && same && (climbs || raised(look))) return false;
         int normal = wall ? wallAxis : axis;
@@ -202,12 +226,37 @@ final class WorkZone {
         return !Arrays.equals(a, min) || !Arrays.equals(b, max);
     }
 
-    /** Un sol devient un mur quand le regard s'élève, et le redevient quand il redescend. */
-    private void turn(double[] eye, double[] look) {
-        if (axis != 1) return;
+    /** Vu d'en haut, son regard passe sous la première rangée du côté cliqué, ou ne le croise plus : il regarde devant ce côté. */
+    private boolean below(double[] eye, double[] look) {
+        if (eye[1] < clicked[1]) return false;
+        // il a avancé jusque derrière cette face
+        if ((eye[axis] - surface()) * sign <= 0) return true;
+        double t = (surface() - eye[axis]) / look[axis];
+        return !(t > 0) || eye[1] + look[1] * t < clicked[1] - 0.05;
+    }
+
+    /** Le rectangle est couché : son coin est où le regard touche le dessous de la première rangée (le dessus du bloc, s'il est à sa place). */
+    private void lay(double[] eye, double[] look, boolean before) {
+        System.arraycopy(clicked, 0, start, 0, 3);
+        if (against) start[axis] += sign;
+        if (!before) System.arraycopy(start, 0, end, 0, 3);
+        end[1] = start[1];
+        double plane = against || eye[1] < clicked[1] + 1 ? clicked[1] : clicked[1] + 1;
+        // le regard ne descend plus jusque là : le coin l'attend où il en était
+        if (!((plane - eye[1]) / look[1] > 0)) return;
+        double[] p = cross(eye, look, 1, plane);
+        end[0] = follow(0, p[0]);
+        end[2] = follow(2, p[2]);
+        // de l'autre côté de la face, c'est le bloc cliqué et ce qu'il y a derrière
+        if (against && (end[axis] - start[axis]) * sign < 0) end[axis] = start[axis];
+    }
+
+    /** Un sol devient un mur quand le regard s'élève, et le redevient quand il redescend. {@code leaves} : c'est un mur, tout de suite. */
+    private void turn(double[] eye, double[] look, boolean leaves) {
+        if (axis != 1 || leaves && wall) return;
         if (!wall) {
             turning = raised(look) ? turning + 1 : 0;
-            if (turning < TO_WALL) return;
+            if (turning < TO_WALL && !leaves) return;
             double dx = clicked[0] + 0.5 - eye[0], dz = clicked[2] + 0.5 - eye[2];
             // le bloc est sous ses pieds : il regarde devant lui
             if (Math.hypot(dx, dz) < 1) {

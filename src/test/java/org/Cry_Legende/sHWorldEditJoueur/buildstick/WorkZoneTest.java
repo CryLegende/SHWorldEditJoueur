@@ -35,20 +35,20 @@ class WorkZoneTest {
     void unSolSuitLeRegard() {
         WorkZone z = floor(0, 5, OPEN);
         is(z, 0, 64, 5, 0, 64, 5);
-        assertTrue(z.draw(EYE, to(EYE, 6.5, 65, 12.5), false));
+        assertTrue(z.draw(EYE, to(EYE, 6.5, 65, 12.5), false, false));
         is(z, 0, 64, 5, 6, 64, 12);
         assertEquals("7 × 8", z.sizes());
         // il revient de l'autre côté du bloc cliqué
-        assertTrue(z.draw(EYE, to(EYE, -3.5, 65, 3.5), false));
+        assertTrue(z.draw(EYE, to(EYE, -3.5, 65, 3.5), false, false));
         is(z, -4, 64, 3, 0, 64, 5);
     }
 
     @Test
     void accroupiElleEstContreLaFace() {
         WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 65, 8.5), true);
+        z.draw(EYE, to(EYE, 3.5, 65, 8.5), true, false);
         is(z, 0, 65, 5, 3, 65, 8);
-        z.draw(EYE, to(EYE, 3.5, 65, 8.5), false);
+        z.draw(EYE, to(EYE, 3.5, 65, 8.5), false, false);
         is(z, 0, 64, 5, 3, 64, 8);
     }
 
@@ -56,9 +56,9 @@ class WorkZoneTest {
     void unMurSeDessineSurLeMur() {
         // un mur devant lui, face vers lui (-z)
         WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 66, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 70.5, 10), false);
+        z.draw(EYE, to(EYE, 4.5, 70.5, 10), false, false);
         is(z, 0, 66, 10, 4, 70, 10);
-        z.draw(EYE, to(EYE, 4.5, 70.5, 10), true);
+        z.draw(EYE, to(EYE, 4.5, 70.5, 10), true, false);
         is(z, 0, 66, 9, 4, 70, 9);
     }
 
@@ -66,33 +66,33 @@ class WorkZoneTest {
     void leverLesYeuxDresseUnMurSurLeSol() {
         WorkZone z = floor(0, 6, OPEN);
         double[] up = to(EYE, 3.5, 69.5, 6);
-        for (int i = 0; i < 2; i++) z.draw(EYE, up, false);
+        for (int i = 0; i < 2; i++) z.draw(EYE, up, false, false);
         assertEquals(64, z.max[1], "pas avant trois ticks");
-        z.draw(EYE, up, false);
+        z.draw(EYE, up, false, false);
         is(z, 0, 65, 6, 3, 69, 6);
         // il baisse les yeux sans passer sous la première rangée : le mur rapetisse
-        for (int i = 0; i < 5; i++) z.draw(EYE, to(EYE, 3.5, 66.5, 6), false);
+        for (int i = 0; i < 5; i++) z.draw(EYE, to(EYE, 3.5, 66.5, 6), false, false);
         is(z, 0, 65, 6, 3, 66, 6);
         // plus bas, c'est de nouveau un sol
-        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 2.5, 65, 3.5), false);
+        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 2.5, 65, 3.5), false, false);
         is(z, 0, 64, 3, 2, 64, 6);
     }
 
     @Test
     void enLevantLesYeuxLeSolNeFilePasJusquALHorizon() {
         WorkZone z = floor(0, 6, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 65, 6.5), false);
+        z.draw(EYE, to(EYE, 3.5, 65, 6.5), false, false);
         is(z, 0, 64, 6, 3, 64, 6);
         // un quart de seconde pour passer du sol au haut du mur
         for (double y = 65; y <= 69.5; y += 0.9) {
-            z.draw(EYE, to(EYE, 3.5, y, 6), false);
+            z.draw(EYE, to(EYE, 3.5, y, 6), false, false);
             assertTrue(z.max[2] <= 7, "au plus un bloc de profondeur en chemin : " + Arrays.toString(z.max));
         }
-        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 3.5, 69.5, 6), false);
+        for (int i = 0; i < 3; i++) z.draw(EYE, to(EYE, 3.5, 69.5, 6), false, false);
         is(z, 0, 65, 6, 3, 69, 6);
         // qui regarde lentement au loin agrandit bien son sol jusque là
         WorkZone far = floor(0, 6, OPEN);
-        for (double d = 6.5; d <= 24.5; d += 1) far.draw(EYE, to(EYE, 0.5, 65, d), false);
+        for (double d = 6.5; d <= 24.5; d += 1) far.draw(EYE, to(EYE, 0.5, 65, d), false, false);
         is(far, 0, 64, 6, 0, 64, 24);
     }
 
@@ -100,28 +100,28 @@ class WorkZoneTest {
     void auPlafondLeMurDescend() {
         WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 75, 6}, 1, -1, false, OPEN);
         double[] down = to(EYE, 2.5, 64.5, 6);
-        for (int i = 0; i < 3; i++) z.draw(EYE, down, false);
+        for (int i = 0; i < 3; i++) z.draw(EYE, down, false, false);
         is(z, 0, 64, 6, 2, 74, 6);
     }
 
     @Test
     void elleNeSortNiDeLIleNiDuMonde() {
         WorkZone z = floor(0, 5, new WorkZone.Limits(128, 30, -64, 319, new int[] {-2, -2, 4, 9}));
-        z.draw(EYE, to(EYE, 12.5, 65, 14.5), false);
+        z.draw(EYE, to(EYE, 12.5, 65, 14.5), false, false);
         is(z, 0, 64, 5, 4, 64, 9);
         WorkZone small = floor(0, 5, new WorkZone.Limits(5, 30, -64, 319, null));
-        small.draw(EYE, to(EYE, 12.5, 65, 14.5), false);
+        small.draw(EYE, to(EYE, 12.5, 65, 14.5), false, false);
         is(small, 0, 64, 5, 4, 64, 9);
         // au-dessus de l'horizon : au plus loin que porte le regard, jamais plus
         WorkZone far = floor(0, 5, OPEN);
-        far.draw(EYE, to(EYE, 0.5, 66.7, 40), false);
+        far.draw(EYE, to(EYE, 0.5, 66.7, 40), false, false);
         assertEquals(30, far.max[2]);
     }
 
     @Test
     void uneFaceSeTireVersLeHautEtVersLeBas() {
         WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false);
+        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false, false);
         z.drop();
         double[] top = to(EYE, 2.5, 65, 7.5);
         int face = z.face(EYE, top, 100);
@@ -142,7 +142,7 @@ class WorkZoneTest {
     @Test
     void unMurDeFaceVientOuLeJoueurMontreLeSol() {
         WorkZone z = new WorkZone(new UUID(0, 1), new int[] {-2, 65, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 3.5, 69.5, 10), false);
+        z.draw(EYE, to(EYE, 3.5, 69.5, 10), false, false);
         is(z, -2, 65, 10, 3, 69, 10);
         double[] front = to(EYE, 0.5, 67.0, 10);
         int face = z.face(EYE, front, 100);
@@ -158,7 +158,7 @@ class WorkZoneTest {
     @Test
     void uneFaceDeCoteSuitLeRegard() {
         WorkZone z = new WorkZone(new UUID(0, 1), new int[] {5, 65, 10}, 2, -1, false, OPEN);
-        z.draw(EYE, to(EYE, 9.5, 69.5, 10), false);
+        z.draw(EYE, to(EYE, 9.5, 69.5, 10), false, false);
         is(z, 5, 65, 10, 9, 69, 10);
         z.drop();
         // son côté gauche, vu de biais
@@ -175,7 +175,7 @@ class WorkZoneTest {
     @Test
     void ceQuIlRegardeCompteSeulementDevantLesBlocs() {
         WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false);
+        z.draw(EYE, to(EYE, 4.5, 65, 9.5), false, false);
         double[] top = to(EYE, 2.5, 65, 7.5);
         assertEquals(-1, z.face(EYE, top, 3), "un bloc la cache");
         assertEquals(-1, z.face(EYE, to(EYE, 2.5, 80, 7.5), 100));
@@ -192,9 +192,52 @@ class WorkZoneTest {
     @Test
     void lesDeuxCoinsSontEnFace() {
         WorkZone z = floor(0, 5, OPEN);
-        z.draw(EYE, to(EYE, -3.5, 65, 9.5), false);
+        z.draw(EYE, to(EYE, -3.5, 65, 9.5), false, false);
         assertArrayEquals(new int[] {0, 64, 5}, z.first());
         assertArrayEquals(new int[] {-4, 64, 9}, new int[] {z.last()[0], z.last()[1], z.last()[2]});
+    }
+
+    /** Un bloc posé au sol devant lui, face vers lui (-z) : il regarde le sol, la rangée vient vers lui. */
+    @Test
+    void dUnCoteLaRangeeSortDeLaFace() {
+        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 65, 8}, 2, -1, false, OPEN);
+        z.lies(true);
+        z.draw(EYE, to(EYE, 0.5, 65, 3.5), true, false);
+        is(z, 0, 65, 3, 0, 65, 7);
+        // chaque longueur s'atteint, sans saut
+        for (int d = 7; d >= 2; d--) {
+            z.draw(EYE, to(EYE, 0.5, 65, d + 0.5), true, false);
+            assertEquals(8 - d, z.side(2));
+        }
+        // il relève les yeux vers la face : un mur contre elle
+        z.draw(EYE, to(EYE, 3.5, 68.5, 8), true, false);
+        is(z, 0, 65, 7, 3, 68, 7);
+        // le mur visé continue dessous : le regard le suit, sauf accroupi
+        WorkZone wall = new WorkZone(new UUID(0, 1), new int[] {0, 66, 8}, 2, -1, false, OPEN);
+        wall.draw(EYE, to(EYE, 0.5, 64.5, 8), true, false);
+        is(wall, 0, 64, 7, 0, 66, 7);
+        wall.draw(EYE, to(EYE, 0.5, 66, 4.5), true, true);
+        is(wall, 0, 66, 4, 0, 66, 7);
+    }
+
+    /** Debout sur le bord d'un sol, il a cliqué son côté en se penchant, puis regarde le vide devant lui. */
+    @Test
+    void auDessusDuVideLaRangeePartDevant() {
+        for (double at : new double[] {5.9, 6.25}) {
+        double[] eye = {0.5, 66.62, at};
+        WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 64, 5}, 2, 1, false, OPEN);
+        z.lies(true);
+        z.draw(eye, to(eye, 0.5, 64, 12.5), true, false);
+        is(z, 0, 64, 6, 0, 64, 12);
+        assertFalse(z.draw(eye, to(eye, 0.5, 70, 12.5), true, false), "au-dessus de l'horizon, elle l'attend");
+        }
+    }
+
+    @Test
+    void accroupiUnSolSeDresse() {
+        WorkZone z = floor(0, 6, OPEN);
+        z.draw(EYE, to(EYE, 2.5, 66.5, 6), true, true);
+        is(z, 0, 65, 6, 2, 66, 6);
     }
 
     /** Quoi qu'il regarde, la zone reste dans ses bornes, et la première case dedans tant qu'il dessine. */
@@ -207,11 +250,12 @@ class WorkZoneTest {
             WorkZone.Limits l = new WorkZone.Limits(1 + h.nextInt(64), 5 + h.nextInt(40), 40, 100, h.nextInt(4) == 0 ? null : area);
             int[] at = {h.nextInt(31) - 15, 50 + h.nextInt(40), h.nextInt(31) - 15};
             WorkZone z = new WorkZone(new UUID(0, 1), at.clone(), axis, sign, h.nextBoolean(), l);
+            z.lies(h.nextBoolean());
             double[] eye = {at[0] + h.nextGaussian() * 8, at[1] + h.nextGaussian() * 5, at[2] + h.nextGaussian() * 8};
             for (int k = 0; k < 40; k++) {
                 double[] look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
                 if (h.nextInt(12) == 0) look = new double[] {0, h.nextBoolean() ? 1 : -1, 0};
-                for (int r = 0; r < 1 + h.nextInt(4); r++) z.draw(eye, look, h.nextInt(3) == 0);
+                for (int r = 0; r < 1 + h.nextInt(4); r++) z.draw(eye, look, h.nextInt(3) == 0, h.nextInt(5) == 0);
                 bounds(z, l, at, 1);
             }
             for (int k = 0; k < 6; k++) {

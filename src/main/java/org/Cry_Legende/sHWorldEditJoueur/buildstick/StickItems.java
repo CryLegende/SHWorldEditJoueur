@@ -41,6 +41,8 @@ import org.bukkit.persistence.PersistentDataType;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Les objets BuildStick : fabrication, lecture, usure et réunion. Un BuildStick porte l'id de sa sorte dans buildsticks.yml, ce qu'il peut encore
@@ -70,6 +72,8 @@ public final class StickItems implements Listener {
     private final ConfigManager config;
     private final NamespacedKey stick, blocks, most, look, chosen;
     private ConversionObjets conversion;
+    /** Les textes de l'objet qui ne disent pas ce qu'il lui reste : les relire à chaque bloc posé coûterait plus que de poser le bloc. */
+    private final Map<String, Component> still = new ConcurrentHashMap<>();
 
     StickItems(SHWorldEditJoueur plugin) {
         this.plugin = plugin;
@@ -84,6 +88,7 @@ public final class StickItems implements Listener {
     /** Les BuildSticks qui circulent et dont l'apparence a changé sont refaits au fil de l'eau. */
     void convert() {
         stop();
+        still.clear();
         conversion = new ConversionObjets(plugin, EnumSet.of(TYPE), (item, holder) -> {
             Stick s = read(item);
             return s == null || !s.old ? null : create(s.kind, s.left, s.most, s.block);
@@ -158,6 +163,10 @@ public final class StickItems implements Listener {
 
     /** Un texte de l'objet : le nom du bloc choisi se lit dans la langue du joueur. */
     private Component text(String raw, int left, int most, Material block) {
+        return raw.contains("%left%") || raw.contains("%most%") ? read(raw, left, most, block) : still.computeIfAbsent(raw + block, k -> read(raw, 0, 0, block));
+    }
+
+    private Component read(String raw, int left, int most, Material block) {
         String filled = raw.replace("%left%", Common.number(left)).replace("%most%", Common.number(most));
         if (block == null) {
             filled = filled.replace("%block%", config.getText("stick-aimed-block"));

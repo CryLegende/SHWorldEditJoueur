@@ -19,6 +19,14 @@ final class Pockets {
         return PagesHook.countWorn(player, item) + pages.countStored(player, item);
     }
 
+    /** Ce que toutes ses pages ont de ces objets, et ce qu'elles peuvent recevoir de ceux de {@code kinds}. */
+    Stock.Pages pages(Player player, List<ItemStack> asked, List<ItemStack> kinds) {
+        int empty = pages.emptySlots(player);
+        // Plusieurs objets : seules les piles entamées de l'inventaire porté sont sûres d'être remplies avant qu'une case vide serve
+        int partial = kinds.size() == 1 ? Math.max(0, pages.freeSpace(player, kinds.getFirst()) - empty * kinds.getFirst().getMaxStackSize()) : 0;
+        return new Stock.Pages(asked, asked.stream().mapToInt(item -> count(player, item)).toArray(), empty, partial);
+    }
+
     /** Retire jusqu'à {@code amount} exemplaires de cet objet. Rend combien l'ont vraiment été. */
     int take(Player player, ItemStack item, int amount) {
         if (amount <= 0) {

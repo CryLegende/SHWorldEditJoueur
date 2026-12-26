@@ -87,6 +87,12 @@ settings:
       - "BUDDING_AMETHYST"
       - "RESPAWN_ANCHOR"
 
+  # Blocs ordinaires sur lesquels un autre plugin garde des données (une druse améliorée de SHDruses). Les blocs d'une zone changent
+  # tous d'un coup ; ceux-là changent un par un, et ce plugin rend son propre objet. Un coffre, un panneau ou une tête n'ont pas à
+  # être ici : tout bloc à contenu est traité ainsi.
+  blocs-avec-donnees:
+    - "BUDDING_AMETHYST"
+
   # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : un BuildStick n'y touche pas.
   # « elitegenerator » = bloc d'un générateur EliteGenerator, « shcoffres » = coffre amélioré de SHCoffres.
   protected-metadata:

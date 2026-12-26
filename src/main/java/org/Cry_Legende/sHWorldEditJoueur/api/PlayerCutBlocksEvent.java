@@ -14,12 +14,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Blocs qu'un BuildStick vient de retirer pour un joueur, sur le thread principal, juste avant qu'il reçoive les objets :
- * blocs enlevés, blocs remplacés (le nouveau est déjà à leur place), ou blocs posés qui se défont.
+ * Blocs qu'un BuildStick vient de retirer pour un joueur : blocs enlevés, blocs remplacés (le nouveau est déjà à leur place), ou blocs
+ * posés qui se défont. Les blocs sont déjà retirés : l'événement ne s'annule pas.
  * <p>
- * Un plugin qui garde des données sur un de ces blocs (ailleurs que dans le bloc lui-même) peut remplacer ce que le
- * joueur reçoit pour ce bloc, par exemple le même bloc avec ses données. Les blocs sont déjà retirés :
- * l'événement ne s'annule pas.
+ * Les blocs à contenu (coffre, panneau, tête...) et ceux de {@code settings.blocs-avec-donnees} (config.yml) sont annoncés sur le thread
+ * du serveur, juste avant que le joueur reçoive les objets. Un plugin qui garde des données sur l'un d'eux, ailleurs que dans le bloc
+ * lui-même, peut remplacer ce que le joueur reçoit pour ce bloc ({@link #setDrops}), par exemple le même bloc avec ses données.
+ * <p>
+ * Les autres changent d'un coup, et l'annonce est faite juste après par un autre thread : {@link #isAsynchronous()} est alors vrai, et les
+ * objets sont déjà donnés. Les parcourir là ne ralentit pas le jeu ; ce qui touche au monde doit repasser par le planificateur.
  */
 public final class PlayerCutBlocksEvent extends PlayerEvent {
 
@@ -33,8 +36,9 @@ public final class PlayerCutBlocksEvent extends PlayerEvent {
     private final List<CutBlock> blocks;
     private final Map<Integer, List<ItemStack>> drops = new HashMap<>();
 
-    public PlayerCutBlocksEvent(Player player, World world, List<CutBlock> blocks) {
-        super(player);
+    /** @param async appelé hors du thread du serveur : les objets sont déjà donnés */
+    public PlayerCutBlocksEvent(Player player, World world, List<CutBlock> blocks, boolean async) {
+        super(player, async);
         this.world = world;
         this.blocks = Collections.unmodifiableList(blocks);
     }
@@ -47,7 +51,10 @@ public final class PlayerCutBlocksEvent extends PlayerEvent {
         return blocks;
     }
 
-    /** Le joueur reçoit {@code items} à la place des objets normaux du bloc n° {@code index} (liste vide : rien). */
+    /**
+     * Le joueur reçoit {@code items} à la place des objets normaux du bloc n° {@code index} (liste vide : rien). Sans effet si l'événement est
+     * asynchrone.
+     */
     public void setDrops(int index, List<ItemStack> items) {
         if (index < 0 || index >= blocks.size()) {
             throw new IndexOutOfBoundsException(index);

@@ -42,7 +42,12 @@ final class ZoneDisplay {
     /** Le voile éclairé, celui de la face que regarde le joueur ; -1 : aucun. */
     private int lit = -1;
     private double x, y, z;
+    /** Ce que chaque pièce a reçu : où elle est, sa taille, et le temps de son glissement. Rien ne repart pour ce qui n'a pas changé. */
+    private final float[][] sent = new float[LABEL][];
+    private final int[] slid = new int[LABEL];
     private Component said;
+    private double labelX, labelY, labelZ;
+    private float labelSize;
 
     ZoneDisplay() {
         Arrays.setAll(ids, i -> SpigotReflectionUtil.generateEntityId());
@@ -51,6 +56,10 @@ final class ZoneDisplay {
     boolean shown() {
         return shown;
     }
+
+    /** Comment chaque voile est tourné. */
+    private static final Quaternionf[] TURNED = {new Quaternionf(), new Quaternionf().rotateY((float) Math.PI), new Quaternionf().rotateY((float) Math.PI / 2),
+        new Quaternionf().rotateY((float) -Math.PI / 2), new Quaternionf().rotateX((float) -Math.PI / 2), new Quaternionf().rotateX((float) Math.PI / 2)};
 
     /** Le voile de chaque face, dans l'ordre de {@link WorkZone#face}. */
     private static final int[] VEIL_OF = {2, 3, 4, 5, 0, 1};
@@ -90,20 +99,20 @@ final class ZoneDisplay {
         }
         double x0 = min[0] - x - GAP, y0 = min[1] - y - GAP, z0 = min[2] - z - GAP, lx = max[0] - min[0] + 1 + 2 * GAP, ly = max[1] - min[1] + 1 + 2 * GAP, lz = max[2] - min[2] + 1 + 2 * GAP;
         double x1 = x0 + lx, y1 = y0 + ly, z1 = z0 + lz;
-        veil(0, new Quaternionf(), x0, y0, z1, lx, ly, ticks, batch);
-        veil(1, new Quaternionf().rotateY((float) Math.PI), x1, y0, z0, lx, ly, ticks, batch);
-        veil(2, new Quaternionf().rotateY((float) Math.PI / 2), x1, y0, z1, lz, ly, ticks, batch);
-        veil(3, new Quaternionf().rotateY((float) -Math.PI / 2), x0, y0, z0, lz, ly, ticks, batch);
-        veil(4, new Quaternionf().rotateX((float) -Math.PI / 2), x0, y1, z1, lx, lz, ticks, batch);
-        veil(5, new Quaternionf().rotateX((float) Math.PI / 2), x0, y0, z0, lx, lz, ticks, batch);
-        // des arêtes qui restent visibles de loin
-        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2), e = Math.clamp(0.030 + far * 0.0028, 0.045, 0.20), m = e / 2;
+        veil(0, x0, y0, z1, lx, ly, ticks, batch);
+        veil(1, x1, y0, z0, lx, ly, ticks, batch);
+        veil(2, x1, y0, z1, lz, ly, ticks, batch);
+        veil(3, x0, y0, z0, lz, ly, ticks, batch);
+        veil(4, x0, y1, z1, lx, lz, ticks, batch);
+        veil(5, x0, y0, z0, lx, lz, ticks, batch);
+        // des arêtes qui restent visibles de loin, au centième près : un pas de côté ne les renvoie pas toutes
+        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2), e = Math.round(Math.clamp(0.030 + far * 0.0028, 0.05, 0.20) * 100) / 100.0, m = e / 2;
         int n = VEILS;
         for (int a = 0; a < 4; a++) {
             double u = a & 1, v = a >> 1;
-            edge(n++, x0 - m, y0 + ly * u - m, z0 + lz * v - m, lx + e, e, e, ticks, batch);
-            edge(n++, x0 + lx * u - m, y0 - m, z0 + lz * v - m, e, ly + e, e, ticks, batch);
-            edge(n++, x0 + lx * u - m, y0 + ly * v - m, z0 - m, e, e, lz + e, ticks, batch);
+            move(n++, x0 - m, y0 + ly * u - m, z0 + lz * v - m, lx + e, e, e, ticks, batch);
+            move(n++, x0 + lx * u - m, y0 - m, z0 + lz * v - m, e, ly + e, e, ticks, batch);
+            move(n++, x0 + lx * u - m, y0 + ly * v - m, z0 - m, e, e, lz + e, ticks, batch);
         }
     }
 
@@ -119,11 +128,19 @@ final class ZoneDisplay {
         boolean text = i < VEILS || i == LABEL;
         batch.add(new WrapperPlayServerSpawnEntity(ids[i], Optional.of(UUID.randomUUID()), text ? EntityTypes.TEXT_DISPLAY : EntityTypes.BLOCK_DISPLAY, new Vector3d(x, y, z), 0f, 0f, 0f, 0, Optional.empty()));
         List<EntityData<?>> d = new ArrayList<>(List.of(new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, 15 << 4 | 15 << 20), new EntityData<>(Numeros.PORTEE, EntityDataTypes.FLOAT, 4f)));
+        if (i < LABEL) {
+            sent[i] = null;
+            slid[i] = 0;
+        }
         if (i < VEILS) {
+            Quaternionf r = TURNED[i];
+            d.add(new EntityData<>(Numeros.ROTATION_GAUCHE, EntityDataTypes.QUATERNION, new Quaternion4f(r.x, r.y, r.z, r.w)));
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, Component.text(" ")));
             d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, shade(i)));
         } else if (i == LABEL) {
             said = Component.empty();
+            labelX = labelY = labelZ = Double.NaN;
+            labelSize = Float.NaN;
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said));
             d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, 0));
             d.add(new EntityData<>(Numeros.LARGEUR_LIGNE, EntityDataTypes.INT, 600));
@@ -137,17 +154,29 @@ final class ZoneDisplay {
         batch.add(new WrapperPlayServerEntityMetadata(ids[i], d));
     }
 
-    private void veil(int i, Quaternionf r, double px, double py, double pz, double wide, double high, int ticks, List<PacketWrapper<?>> batch) {
-        org.joml.Vector3f p = r.transform(new org.joml.Vector3f((float) wide * SHIFT, 0, 0)).add((float) px, (float) py, (float) pz);
-        batch.add(new WrapperPlayServerEntityMetadata(ids[i], List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
-            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, new Vector3f(p.x, p.y, p.z)), new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) wide * WIDE, (float) high * HIGH, 1)),
-            new EntityData<>(Numeros.ROTATION_GAUCHE, EntityDataTypes.QUATERNION, new Quaternion4f(r.x, r.y, r.z, r.w)))));
+    private void veil(int i, double px, double py, double pz, double wide, double high, int ticks, List<PacketWrapper<?>> batch) {
+        org.joml.Vector3f p = TURNED[i].transform(new org.joml.Vector3f((float) wide * SHIFT, 0, 0)).add((float) px, (float) py, (float) pz);
+        move(i, p.x, p.y, p.z, wide * WIDE, high * HIGH, 1, ticks, batch);
     }
 
-    private void edge(int i, double px, double py, double pz, double sx, double sy, double sz, int ticks, List<PacketWrapper<?>> batch) {
-        batch.add(new WrapperPlayServerEntityMetadata(ids[i], List.of(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0), new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks),
-            new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, new Vector3f((float) px, (float) py, (float) pz)),
-            new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f((float) sx, (float) sy, (float) sz)))));
+    /** Fait glisser cette pièce jusqu'à cette place et cette taille : seulement ce qui change, rien si elle y est déjà. */
+    private void move(int i, double px, double py, double pz, double sx, double sy, double sz, int ticks, List<PacketWrapper<?>> batch) {
+        float[] now = {(float) px, (float) py, (float) pz, (float) sx, (float) sy, (float) sz}, before = sent[i];
+        if (Arrays.equals(now, before)) return;
+        sent[i] = now;
+        List<EntityData<?>> d = new ArrayList<>(4);
+        d.add(new EntityData<>(Numeros.DELAI_FONDU, EntityDataTypes.INT, 0));
+        if (slid[i] != ticks) {
+            slid[i] = ticks;
+            d.add(new EntityData<>(Numeros.DUREE_FONDU, EntityDataTypes.INT, ticks));
+        }
+        if (before == null || !Arrays.equals(now, 0, 3, before, 0, 3)) {
+            d.add(new EntityData<>(Numeros.DECALAGE, EntityDataTypes.VECTOR3F, new Vector3f(now[0], now[1], now[2])));
+        }
+        if (before == null || !Arrays.equals(now, 3, 6, before, 3, 6)) {
+            d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(now[3], now[4], now[5])));
+        }
+        batch.add(new WrapperPlayServerEntityMetadata(ids[i], d));
     }
 
     /** L'étiquette : à ce point, de la même taille à l'écran où qu'elle soit. */
@@ -159,9 +188,17 @@ final class ZoneDisplay {
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, text));
         }
         float s = (float) Math.clamp(distance * 0.21, 0.7, 12);
-        d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(s, s, s)));
-        batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], d));
-        batch.add(new WrapperPlayServerEntityTeleport(ids[LABEL], new Vector3d(px, py, pz), 0, 0, false));
+        if (s != labelSize) {
+            labelSize = s;
+            d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(s, s, s)));
+        }
+        if (!d.isEmpty()) batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], d));
+        if (px != labelX || py != labelY || pz != labelZ) {
+            labelX = px;
+            labelY = py;
+            labelZ = pz;
+            batch.add(new WrapperPlayServerEntityTeleport(ids[LABEL], new Vector3d(px, py, pz), 0, 0, false));
+        }
     }
 
     void hide(List<PacketWrapper<?>> batch) {

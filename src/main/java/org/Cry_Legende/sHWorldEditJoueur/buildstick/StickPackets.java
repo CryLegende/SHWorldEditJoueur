@@ -12,6 +12,7 @@ import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientHeldItemChange;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerAcknowledgeBlockChanges;
 import org.bukkit.block.BlockFace;
@@ -46,9 +47,11 @@ final class StickPackets extends PacketListenerAbstract {
         if (event.isCancelled() || !(event.getPacketType() instanceof PacketType.Play.Client type)) {
             return;
         }
+        boolean moves = false;
         switch (type) {
             case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, HELD_ITEM_CHANGE -> {
             }
+            case PLAYER_ROTATION, PLAYER_POSITION, PLAYER_POSITION_AND_ROTATION -> moves = true;
             default -> {
                 return;
             }
@@ -60,10 +63,16 @@ final class StickPackets extends PacketListenerAbstract {
         }
         PacketWrapper<?> read = event.getLastUsedWrapper();
         try {
-            if (type == PacketType.Play.Client.HELD_ITEM_CHANGE) {
+            if (moves) {
+                if (session.watches()) {
+                    WrapperPlayClientPlayerFlying m = new WrapperPlayClientPlayerFlying(event);
+                    var l = m.getLocation();
+                    session.moved(m.hasPositionChanged() ? l.getX() : Double.NaN, l.getY(), l.getZ(), m.hasRotationChanged() ? l.getYaw() : Float.NaN, l.getPitch());
+                }
+            } else if (type == PacketType.Play.Client.HELD_ITEM_CHANGE) {
                 session.hand(new WrapperPlayClientHeldItemChange(event).getSlot());
             }
-            int sequence = session.holds() ? take(event, type, session) : -1;
+            int sequence = !moves && session.holds() ? take(event, type, session) : -1;
             if (sequence >= 0) {
                 event.setCancelled(true);
                 // son jeu attend cette réponse pour oublier ce qu'il a cru changer
@@ -96,7 +105,8 @@ final class StickPackets extends PacketListenerAbstract {
                     }
                     return -1;
                 }
-                if (main) {
+                // seul un jeu modifié clique plus loin que son BuildStick ne porte : lire ce bloc chargerait son chunk
+                if (main && session.reaches(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5)) {
                     session.farAt = now;
                     session.press(session.hand(), session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point);
                 }

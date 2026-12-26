@@ -62,9 +62,10 @@ zone:
   reach: 30
   # Son plus long côté, en blocs. Une zone a 16 384 cases au plus.
   max-side: 128
-  # Temps, en millisecondes par tick, que les grandes zones de tous les joueurs prennent ensemble au serveur. Plus haut, elles se
-  # remplissent plus vite ; un tick en dure 50 en tout.
-  work-ms: 2.5
+  # Les blocs ordinaires d'une zone se préparent à côté du serveur et changent tous d'un coup : ils ne le retiennent pas. Ceux qui
+  # gardent quelque chose (coffres, panneaux, têtes...) changent un par un : temps, en millisecondes par tick, que ceux de tous les
+  # joueurs prennent ensemble au serveur. Un tick en dure 50, à partager avec tout le reste du jeu.
+  work-ms: 0.3
   # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs.
   visible-distance: 48
   # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).

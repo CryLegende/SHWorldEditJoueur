@@ -21,7 +21,7 @@ class UndoLedgerTest {
     private static final UUID ALICE = UUID.randomUUID();
     private static final UUID BOB = UUID.randomUUID();
 
-    private final UndoLedger<String> ledger = new UndoLedger<>();
+    private final UndoLedger<String> ledger = new UndoLedger<>(Runnable::run);
 
     private static long at(int x) {
         return Positions.pack(x, 64, 0);

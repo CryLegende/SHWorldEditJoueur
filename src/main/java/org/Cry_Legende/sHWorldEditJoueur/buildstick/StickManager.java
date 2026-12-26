@@ -30,6 +30,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.List;
@@ -37,6 +38,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 /**
@@ -53,7 +57,6 @@ public final class StickManager implements Listener, BuildSticks {
     private final SHWorldEditJoueur plugin;
     private final ZoneEditor editor;
     private final StickItems items;
-    private final BlockShapes shapes;
 
     private final Map<UUID, StickSession> sessions = new ConcurrentHashMap<>();
     /** Les zones des joueurs partis, et jusqu'à quand. */
@@ -61,6 +64,16 @@ public final class StickManager implements Listener, BuildSticks {
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
     private final StickPackets packets = new StickPackets(this);
     private BukkitTask task;
+    /** Le fil des aperçus ({@link StickSight}). */
+    private final ScheduledExecutorService sights = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "SHWorldEditJoueur aperçu");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /** Ce que le tick en cours demande à {@link #sights}. Fil principal, celui qui active les plugins. */
+    private final List<Runnable> shown = new ArrayList<>();
+    private final Thread main = Thread.currentThread();
+    private volatile boolean ticking;
     private long spent, ticks;
     /** Ceux dont une grande zone n'est pas finie : chacun son tour, une tranche à la fois. */
     private final Deque<StickSession> working = new ArrayDeque<>();
@@ -72,7 +85,6 @@ public final class StickManager implements Listener, BuildSticks {
         this.plugin = plugin;
         this.editor = editor;
         this.items = new StickItems(plugin);
-        this.shapes = new BlockShapes(plugin.getLogger());
     }
 
     public void start() {
@@ -99,6 +111,13 @@ public final class StickManager implements Listener, BuildSticks {
         items.stop();
         sessions.values().forEach(StickSession::close);
         sessions.clear();
+        sights.shutdown();
+        try {
+            // ce qui était montré s'efface chez eux avant que le plugin ne disparaisse
+            sights.awaitTermination(1, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof StickMenu) {
                 player.closeInventory();
@@ -128,8 +147,26 @@ public final class StickManager implements Listener, BuildSticks {
         return items;
     }
 
-    BlockShapes shapes() {
-        return shapes;
+    ScheduledExecutorService sights() {
+        return sights;
+    }
+
+    /** Fait cela sur le fil des aperçus, après ce qu'on lui a déjà demandé. Ce qui vient d'un tick part à sa fin, en une fois : réveiller un fil a un prix. */
+    void sight(Runnable work) {
+        if (ticking && Thread.currentThread() == main) {
+            shown.add(work);
+        } else if (!sights.isShutdown()) {
+            sights.execute(work);
+        }
+    }
+
+    private void show() {
+        ticking = false;
+        if (!shown.isEmpty()) {
+            List<Runnable> all = List.copyOf(shown);
+            shown.clear();
+            sight(() -> all.forEach(Runnable::run));
+        }
     }
 
     void later(int ticks, Runnable request) {
@@ -190,7 +227,17 @@ public final class StickManager implements Listener, BuildSticks {
 
     private void tick() {
         long start = System.nanoTime();
-        int tick = Bukkit.getCurrentTick();
+        ticking = true;
+        try {
+            step(Bukkit.getCurrentTick());
+        } finally {
+            show();
+        }
+        spent += System.nanoTime() - start;
+        ticks++;
+    }
+
+    private void step(int tick) {
         editor.deliver();
         for (UUID id : toCheck) {
             toCheck.remove(id);
@@ -212,25 +259,28 @@ public final class StickManager implements Listener, BuildSticks {
             long now = System.currentTimeMillis();
             kept.values().removeIf(k -> k.until < now);
         }
-        spent += System.nanoTime() - start;
-        ticks++;
     }
 
-    /** Les grandes zones avancent ensemble, dans le temps que buildsticks.yml leur donne ; une tranche au moins, pour que rien ne reste en plan. */
+    /**
+     * Une zone prête change d'un coup. Celles qui changent bloc par bloc avancent ensemble, dans le temps que buildsticks.yml leur donne ; une tranche au moins,
+     * pour que rien ne reste en plan.
+     */
     private void work() {
         if (working.isEmpty()) {
             return;
         }
         List<StickSession> all = List.copyOf(working);
         long until = System.nanoTime() + config().getSticks().budget;
+        List<StickSession> waiting = new ArrayList<>();
         do {
             StickSession session = working.poll();
             guarded(session, () -> {
                 if (session.advance()) {
-                    working.add(session);
+                    (session.waits() ? waiting : working).add(session);
                 }
             });
         } while (!working.isEmpty() && System.nanoTime() < until);
+        working.addAll(waiting);
         for (StickSession session : all) {
             guarded(session, session::settleWork);
             if (session.idle()) {

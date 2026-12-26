@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -172,7 +171,7 @@ final class Blocks {
         for (int i = 0; i < cut.size; i++) {
             blocks.add(new PlayerCutBlocksEvent.CutBlock(cut.x[i], cut.y[i], cut.z[i], cut.kind[i].material));
         }
-        PlayerCutBlocksEvent event = new PlayerCutBlocksEvent(player, world, blocks);
+        PlayerCutBlocksEvent event = new PlayerCutBlocksEvent(player, world, blocks, false);
         Bukkit.getPluginManager().callEvent(event);
         return event;
     }
@@ -193,6 +192,11 @@ final class Blocks {
             this.island = island;
         }
 
+        /** Ce que l'île gagne et perd, déjà compté. */
+        void add(Map<Material, Integer> counts) {
+            counts.forEach((material, amount) -> amounts.merge(material, amount, Integer::sum));
+        }
+
         /** Ces blocs viennent d'apparaître sur l'île ({@code sign} 1), ou de la quitter (-1). */
         void add(Positions blocks, int sign) {
             Kind last = null;
@@ -208,7 +212,11 @@ final class Blocks {
             }
         }
 
-        void settle() {
+        /**
+         * Le compte de l'île suit tout de suite : un bloc cassé avant d'être compté y resterait, et un recalcul qui passerait avant un retrait l'ôterait deux
+         * fois. Rend ce qui peut attendre, null s'il n'y a rien : l'enregistrement, plusieurs kilo-octets pour une grande île. Tout fil.
+         */
+        Runnable settle() {
             Map<Key, Integer> gone = new HashMap<>(), come = new HashMap<>();
             amounts.forEach((material, amount) -> {
                 Key key = amount == 0 ? null : SuperiorSkyblockAPI.getKeys().getKey(material, (short) 0);
@@ -217,22 +225,23 @@ final class Blocks {
                 }
             });
             if (gone.isEmpty() && come.isEmpty()) {
-                return;
+                return null;
             }
             try {
-                // Bloc par bloc, il n'enregistrerait rien après un bloc sans niveau (feuilles, cultures...). Par groupe, il oublie de dire que le classement a pu changer
+                island.handleBlocksBreak(gone, 0);
+                island.handleBlocksPlace(come, 0);
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amounts, e);
+                return null;
+            }
+            return () -> {
+                // Par groupe, il oublie de dire que le classement a pu changer
                 for (String order : List.of("LEVEL", "WORTH")) {
                     SuperiorSkyblockAPI.getGrid().getIslandsContainer().notifyChange(SortingType.getByName(order), island);
                 }
-                if (!gone.isEmpty()) {
-                    island.handleBlocksBreak(gone, FLAGS);
-                }
-                if (!come.isEmpty()) {
-                    island.handleBlocksPlace(come, FLAGS);
-                }
-            } catch (RuntimeException e) {
-                plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amounts, e);
-            }
+                // il n'enregistre qu'avec un changement : de l'air, qu'il ne compte pas
+                island.handleBlocksBreak(Map.of(SuperiorSkyblockAPI.getKeys().getKey(Material.AIR, (short) 0), 1), FLAGS);
+            };
         }
     }
 
@@ -240,13 +249,7 @@ final class Blocks {
      * Le calcul du niveau (/is level) ne lit que les chunks que SuperiorSkyblock2 sait occupés : des blocs posés dans un chunk encore vide doivent l'y
      * ajouter, sinon le prochain calcul les ignore.
      */
-    static void markChunksDirty(Island island, World world, Positions placed) {
-        Set<Long> chunks = new LinkedHashSet<>();
-        for (int i = 0; i < placed.size; i++) {
-            if (i == 0 || placed.x[i] >> 4 != placed.x[i - 1] >> 4 || placed.z[i] >> 4 != placed.z[i - 1] >> 4) {
-                chunks.add(((long) (placed.x[i] >> 4) << 32) | ((placed.z[i] >> 4) & 0xFFFFFFFFL));
-            }
-        }
+    static void markChunksDirty(Island island, World world, long[] chunks) {
         List<long[]> toMark = new ArrayList<>();
         for (long chunk : chunks) {
             int chunkX = (int) (chunk >> 32);

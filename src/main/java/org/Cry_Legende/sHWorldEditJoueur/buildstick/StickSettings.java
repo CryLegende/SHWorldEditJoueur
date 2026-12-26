@@ -35,7 +35,7 @@ public final class StickSettings {
     final double visible;
     /** Combien de temps une zone attend un joueur parti (ms). */
     final long kept;
-    /** Le temps que les grandes zones de tous les joueurs prennent ensemble au serveur, par tick (ns). */
+    /** Le temps que les blocs changés un par un, pour tous les joueurs, prennent ensemble au serveur, par tick (ns). */
     final long budget;
     private final Map<String, Material> icons;
 
@@ -77,7 +77,7 @@ public final class StickSettings {
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
         return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 256), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
-            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.2, 20) * 1_000_000), icons);
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), icons);
     }
 
     Material icon(String key) {

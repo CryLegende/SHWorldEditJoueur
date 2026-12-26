@@ -24,9 +24,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class PrismHook {
 
-    /** Un bloc changé : sa place, ce qu'il y avait, ce qu'il y a. */
+    /** Des blocs changés ensemble : quand, et pour chacun sa place, ce qu'il y avait, ce qu'il y a. */
     public interface Changes {
         int size();
+
+        /** L'heure du changement : il ne s'écrit parfois que plus tard. */
+        long at();
 
         int x(int i);
 
@@ -87,7 +90,7 @@ public final class PrismHook {
                 }
                 Action action = actions.computeIfAbsent(new Pair(before, after), p -> removed ? prism.actionFactory().createBlockAction(broke, view(before))
                     : prism.actionFactory().createBlockAction(place, view(after), before.material.isAir() ? null : view(before)));
-                log.addToQueue(PaperActivity.builder().action(action).location(new Location(world, changes.x(i), changes.y(i), changes.z(i))).cause(cause).build());
+                log.addToQueue(PaperActivity.builder().action(action).timestamp(changes.at()).location(new Location(world, changes.x(i), changes.y(i), changes.z(i))).cause(cause).build());
             }
         }
 

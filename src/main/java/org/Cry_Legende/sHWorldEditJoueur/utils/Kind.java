@@ -60,6 +60,8 @@ public final class Kind {
     private static final Map<BlockData, Kind> KNOWN = new ConcurrentHashMap<>(1024);
     /** Les blocs qui n'ont qu'un état, par numéro de matériau : le matériau les dit, et il se lit plus vite. */
     private static final AtomicReferenceArray<Kind> SINGLE = new AtomicReferenceArray<>(Material.values().length);
+    /** Par numéro d'état, avec {@link Batches}. */
+    private static final AtomicReferenceArray<Kind> STATES = new AtomicReferenceArray<>(Batches.states());
     private static final Map<Material, Facts> MATERIALS = new ConcurrentHashMap<>();
     /** L'état posé pour un bloc demandé ; lui-même : il ne tient pas dans cet état. */
     private static final Map<Kind, Kind> PLACED = new ConcurrentHashMap<>();
@@ -91,6 +93,9 @@ public final class Kind {
     public final boolean neverCut;
     /** Le bloc porte une entité de bloc : contenu éventuel à vérifier avant de l'enlever. */
     public final boolean tile;
+    /** Son numéro pour {@link Batches}, -1 sans eux ; {@link #plain} : il n'a rien de plus que son état, un lot peut le poser et l'enlever. */
+    public final int state;
+    public final boolean plain;
     /** Clôture, muret, vitre, escalier : il se relie à ses voisins. */
     public final boolean joins;
     /**
@@ -109,6 +114,8 @@ public final class Kind {
 
     private Kind(BlockData data) {
         this.data = data;
+        state = Batches.stateOf(data);
+        plain = Batches.isPlain(state);
         material = data.getMaterial();
         properties = properties(data);
         Facts facts = Facts.of(material);
@@ -145,6 +152,15 @@ public final class Kind {
             if (known.properties.isEmpty()) {
                 SINGLE.set(known.material.ordinal(), known);
             }
+        }
+        return known;
+    }
+
+    /** L'état qui porte ce numéro ({@link #state}). */
+    public static Kind of(int state) {
+        Kind known = STATES.get(state);
+        if (known == null) {
+            STATES.set(state, known = of(Batches.dataOf(state)));
         }
         return known;
     }

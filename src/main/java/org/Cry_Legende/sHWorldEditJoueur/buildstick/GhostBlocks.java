@@ -102,6 +102,17 @@ final class GhostBlocks {
         remove(gone);
     }
 
+    /** Ils s'en vont : leurs numéros, à retirer dans un instant. {@code shrink} : ils se referment d'ici là. */
+    List<Integer> leave(boolean shrink) {
+        List<Integer> gone = new ArrayList<>();
+        cells.values().forEach(g -> {
+            if (shrink) grow(g, 0.01, 2);
+            gone.add(g.id);
+        });
+        cells.clear();
+        return gone;
+    }
+
     void remove(Collection<Integer> ids) {
         if (!ids.isEmpty()) batch.add(new WrapperPlayServerDestroyEntities(ids.stream().mapToInt(i -> i).toArray()));
     }

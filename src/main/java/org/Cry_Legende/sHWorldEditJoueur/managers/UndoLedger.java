@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -18,7 +19,8 @@ import java.util.stream.IntStream;
  * fois : {@link #claim} les retire en les rendant. Un joueur n'a qu'une pose à défaire, la dernière. Rien n'est écrit sur
  * disque : une déconnexion ou un redémarrage oublie tout.
  *
- * <p>Concurrent : les événements de blocs arrivent des threads des mondes.
+ * <p>Concurrent : les événements de blocs arrivent des threads des mondes. Le suivi bloc par bloc se fait dans l'ordre sur un autre fil, juste après :
+ * {@link #followed} dit s'il est à jour. Un bloc changé dans cet instant-là reste à la pose, et ne se défait que s'il est toujours tel qu'elle l'a laissé.
  *
  * @param <T> ce que le plugin garde avec la pose
  */
@@ -31,6 +33,8 @@ final class UndoLedger<T> {
         final UUID world;
         final T data;
         private volatile long[] positions;
+        /** Combien de fois le suivi de ses blocs est encore en retard. */
+        private final AtomicInteger late = new AtomicInteger();
 
         private Pose(int id, UUID owner, UUID world, long[] positions, T data) {
             this.id = id;
@@ -44,6 +48,12 @@ final class UndoLedger<T> {
     private final AtomicInteger ids = new AtomicInteger();
     private final Map<UUID, Pose<T>> lastOf = new ConcurrentHashMap<>();
     private final Map<UUID, Map<Long, Pose<T>>> blocks = new ConcurrentHashMap<>();
+    /** Un seul fil, dans l'ordre. */
+    private final Executor follower;
+
+    UndoLedger(Executor follower) {
+        this.follower = follower;
+    }
 
     /**
      * Note une pose qui vient d'être faite, à la place de la précédente du joueur (elle ne pourra plus être défaite).
@@ -52,13 +62,10 @@ final class UndoLedger<T> {
      */
     Pose<T> record(UUID owner, UUID world, long[] positions, T data) {
         Pose<T> pose = new Pose<>(ids.incrementAndGet(), owner, world, positions, data);
-        Map<Long, Pose<T>> index = blocks.computeIfAbsent(world, w -> new ConcurrentHashMap<>());
-        for (long position : positions) {
-            index.put(position, pose);
-        }
         Pose<T> previous = lastOf.put(owner, pose);
+        follow(pose, positions);
         if (previous != null) {
-            release(previous);
+            release(previous, previous.positions, 0);
         }
         return pose;
     }
@@ -71,10 +78,23 @@ final class UndoLedger<T> {
         long[] before = pose.positions, all = Arrays.copyOf(before, before.length + positions.length);
         System.arraycopy(positions, 0, all, before.length, positions.length);
         pose.positions = all;
-        Map<Long, Pose<T>> index = blocks.computeIfAbsent(pose.world, w -> new ConcurrentHashMap<>());
-        for (long position : positions) {
-            index.put(position, pose);
-        }
+        follow(pose, positions);
+    }
+
+    private void follow(Pose<T> pose, long[] positions) {
+        pose.late.incrementAndGet();
+        follower.execute(() -> {
+            Map<Long, Pose<T>> index = blocks.computeIfAbsent(pose.world, w -> new ConcurrentHashMap<>());
+            for (long position : positions) {
+                index.put(position, pose);
+            }
+            pose.late.decrementAndGet();
+        });
+    }
+
+    /** Le suivi de ses blocs est à jour : {@link #still} répond juste. */
+    boolean followed(Pose<T> pose) {
+        return pose.late.get() == 0;
     }
 
     /** Vrai quand aucune pose n'est défaisable : les événements de blocs n'ont rien à faire. */
@@ -123,11 +143,8 @@ final class UndoLedger<T> {
             return false;
         }
         long[] positions = pose.positions;
-        Map<Long, Pose<T>> index = blocks.getOrDefault(pose.world, Map.of());
-        for (int i = from; i < positions.length; i++) {
-            index.remove(positions[i], pose);
-        }
         pose.positions = Arrays.copyOf(positions, from);
+        release(pose, positions, from);
         return true;
     }
 
@@ -138,18 +155,21 @@ final class UndoLedger<T> {
     void forget(UUID owner, int id) {
         Pose<T> pose = find(owner, id);
         if (pose != null && lastOf.remove(owner, pose)) {
-            release(pose);
+            release(pose, pose.positions, 0);
         }
     }
 
-    private void release(Pose<T> pose) {
-        Map<Long, Pose<T>> index = blocks.get(pose.world);
-        if (index == null) {
-            return;
-        }
-        for (long position : pose.positions) {
-            index.remove(position, pose);
-        }
+    /** Ces positions, à partir du numéro {@code from}, ne lui appartiennent plus. */
+    private void release(Pose<T> pose, long[] positions, int from) {
+        follower.execute(() -> {
+            Map<Long, Pose<T>> index = blocks.get(pose.world);
+            if (index == null) {
+                return;
+            }
+            for (int i = from; i < positions.length; i++) {
+                index.remove(positions[i], pose);
+            }
+        });
     }
 
     /** Blocs suivis, toutes poses comprises (contrôle : rien ne doit rester après la dernière pose). */

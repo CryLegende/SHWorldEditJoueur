@@ -13,7 +13,7 @@
 
     <groupId>org.Cry_Legende</groupId>
     <artifactId>SHWorldEditJoueur</artifactId>
-    <version>3.1.1</version>
+    <version>3.2.0</version>
     <packaging>jar</packaging>
 
     <name>SHWorldEditJoueur</name>
@@ -63,6 +63,13 @@
         <dependency>
             <groupId>com.github.retrooper</groupId>
             <artifactId>packetevents-spigot</artifactId>
+        </dependency>
+        <!-- Les lots de blocs de notre serveur, facultatifs : org.bxteam.divinemc.block, du module divinemc-api de CryLegende/DivineMC -->
+        <dependency>
+            <groupId>org.bxteam.divinemc</groupId>
+            <artifactId>block-batch</artifactId>
+            <version>1</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.prism_mc</groupId>

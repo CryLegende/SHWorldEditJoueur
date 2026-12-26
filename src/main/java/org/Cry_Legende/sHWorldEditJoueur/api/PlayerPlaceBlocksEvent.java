@@ -10,8 +10,12 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Blocs qu'un BuildStick vient de poser pour un joueur, sur le thread principal, dans le même tick ({@link PlayerCutBlocksEvent} a
- * déjà annoncé ceux qu'ils remplacent). Seulement ceux qui sont vraiment en place. Aucun BlockPlaceEvent n'est envoyé pour eux.
+ * Blocs qu'un BuildStick vient de poser pour un joueur ({@link PlayerCutBlocksEvent} a déjà annoncé ceux qu'ils remplacent). Seulement
+ * ceux qui sont vraiment en place. Aucun BlockPlaceEvent n'est envoyé pour eux.
+ * <p>
+ * Une zone de blocs ordinaires change d'un coup, et l'annonce est faite juste après par un autre thread que celui du serveur :
+ * {@link #isAsynchronous()} est alors vrai. Les parcourir là ne ralentit pas le jeu ; ce qui touche au monde doit repasser par le
+ * planificateur.
  * <p>
  * Un plugin qui distingue les blocs posés par un joueur des blocs naturels (métiers, quêtes) les note ici, et les oublie quand
  * {@link PlayerCutBlocksEvent} les annonce retirés. Les blocs sont déjà posés : l'événement ne s'annule pas.
@@ -29,8 +33,9 @@ public final class PlayerPlaceBlocksEvent extends PlayerEvent {
     private final World world;
     private final List<PlacedBlock> blocks;
 
-    public PlayerPlaceBlocksEvent(Player player, World world, List<PlacedBlock> blocks) {
-        super(player);
+    /** @param async appelé hors du thread du serveur */
+    public PlayerPlaceBlocksEvent(Player player, World world, List<PlacedBlock> blocks, boolean async) {
+        super(player, async);
         this.world = world;
         this.blocks = Collections.unmodifiableList(blocks);
     }

@@ -43,6 +43,7 @@ public class ConfigManager {
     // Des ensembles : ils sont lus pour chaque bloc d'une zone
     private volatile Set<Material> bannedPlace = EnumSet.noneOf(Material.class);
     private volatile Set<Material> bannedCut = EnumSet.noneOf(Material.class);
+    private volatile Set<Material> dataBlocks = EnumSet.noneOf(Material.class);
     // Métadonnées Bukkit qui protègent un bloc posé par un autre plugin (générateurs...)
     private volatile List<String> protectedMetadata = List.of();
 
@@ -108,6 +109,7 @@ public class ConfigManager {
 
         bannedPlace = materials(settings.getStringList("banned-blocks.place"), "banned-blocks.place");
         bannedCut = materials(settings.getStringList("banned-blocks.cut"), "banned-blocks.cut");
+        dataBlocks = materials(settings.getStringList("blocs-avec-donnees"), "blocs-avec-donnees");
         protectedMetadata = settings.getStringList("protected-metadata").stream()
             .map(String::trim)
             .filter(s -> !s.isEmpty())
@@ -293,6 +295,11 @@ public class ConfigManager {
     /** Blocs qui ne s'enlèvent jamais. */
     public Set<Material> getBannedCut() {
         return bannedCut;
+    }
+
+    /** Blocs ordinaires sur lesquels un autre plugin garde des données : ils changent un par un, et ce plugin l'apprend sur le fil principal. */
+    public Set<Material> getDataBlocks() {
+        return dataBlocks;
     }
 
     /**

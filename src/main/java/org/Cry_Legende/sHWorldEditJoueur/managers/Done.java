@@ -1,0 +1,68 @@
+package org.Cry_Legende.sHWorldEditJoueur.managers;
+
+import com.bgsoftware.superiorskyblock.api.island.Island;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.BitSet;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+
+/** Ce qu'il faut pour défaire une action. Elle grandit à chaque fois qu'il s'en fait un morceau. */
+final class Done {
+
+    final Action action;
+    final Island island;
+    /** Les blocs changés, avec ce que chaque position avait avant. */
+    final Positions cells;
+    /** Un exemplaire du bloc posé, null si rien n'a été posé. */
+    final ItemStack template;
+    /** Ce qui a été laissé à la place de chaque bloc d'avant : un bloc remplacé peut donner son sens au nouveau. */
+    final Map<Kind, Kind> placed;
+    /** Objets pris pour chaque bloc posé. */
+    final int perBlock;
+    /** Objets qu'un bloc enlevé a rendus, par matériau ({@link Kind#cutItems} fois). */
+    final Map<Material, List<ItemStack>> returned;
+    /** Numéro des blocs dont un autre plugin a remplacé les objets : ils ne se reposent pas. */
+    final BitSet lost;
+    /** Aucun de ses blocs ne garde quoi que ce soit : elle peut se défaire d'un coup ({@link SwapUndo}). */
+    boolean plain;
+
+    Done(Action action, Island island, Positions cells, ItemStack template, Map<Kind, Kind> placed, int perBlock, Map<Material, List<ItemStack>> returned, BitSet lost,
+         boolean plain) {
+        this.action = action;
+        this.island = island;
+        this.cells = cells;
+        this.template = template;
+        this.placed = placed;
+        this.perBlock = perBlock;
+        this.returned = returned;
+        this.lost = lost;
+        this.plain = plain;
+    }
+
+    /** La suite de la même action. */
+    void add(Done more) {
+        int before = cells.size;
+        cells.addAll(more.cells);
+        placed.putAll(more.placed);
+        returned.putAll(more.returned);
+        more.lost.stream().forEach(i -> lost.set(before + i));
+        plain &= more.plain;
+    }
+
+    /** Ses dernières cases, à partir de celle-ci. */
+    Done from(int first) {
+        return new Done(action, island, cells.only(IntStream.range(first, cells.size).toArray()), template, placed, perBlock, returned,
+            lost.get(first, Math.max(first, lost.length())), plain);
+    }
+
+    /** Elle ne va plus que jusqu'à cette case. */
+    void cut(int size) {
+        cells.size = size;
+        lost.clear(size, Math.max(size, lost.length()));
+    }
+}

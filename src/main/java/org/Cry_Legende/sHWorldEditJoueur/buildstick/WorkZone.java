@@ -79,6 +79,14 @@ final class WorkZone {
         box();
     }
 
+    /** Une copie qui ne changera plus, pour la montrer depuis un autre fil : ses mesures et ses faces seulement. */
+    WorkZone frozen() {
+        WorkZone z = new WorkZone(world, clicked.clone(), axis, sign, against, limits);
+        System.arraycopy(min, 0, z.min, 0, 3);
+        System.arraycopy(max, 0, z.max, 0, 3);
+        return z;
+    }
+
     private void box() {
         for (int i = 0; i < 3; i++) {
             min[i] = Math.min(start[i], end[i]);

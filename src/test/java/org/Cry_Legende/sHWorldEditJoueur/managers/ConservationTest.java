@@ -49,7 +49,7 @@ class ConservationTest {
     }
 
     private final Random random = new Random(20261225);
-    private final UndoLedger<Change> ledger = new UndoLedger<>();
+    private final UndoLedger<Change> ledger = new UndoLedger<>(Runnable::run);
     private final String[] zone = new String[ZONE];
     private final Player[] players = {new Player(), new Player()};
     /** Blocs qui doivent exister en tout, zone et inventaires. */

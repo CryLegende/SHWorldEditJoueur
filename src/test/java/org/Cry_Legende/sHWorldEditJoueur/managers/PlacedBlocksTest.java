@@ -26,7 +26,7 @@ class PlacedBlocksTest {
         Positions placed = new Positions(2);
         placed.add(-1200, -64, 7, null);
         placed.add(1199, 319, -8, null);
-        PlayerPlaceBlocksEvent event = new PlayerPlaceBlocksEvent(null, null, placed.placed(i -> Material.IRON_ORE));
+        PlayerPlaceBlocksEvent event = new PlayerPlaceBlocksEvent(null, null, placed.placed(i -> Material.IRON_ORE), false);
         assertEquals(List.of(new PlacedBlock(-1200, -64, 7, Material.IRON_ORE), new PlacedBlock(1199, 319, -8, Material.IRON_ORE)), event.getBlocks());
         assertThrows(UnsupportedOperationException.class, () -> event.getBlocks().clear());
     }

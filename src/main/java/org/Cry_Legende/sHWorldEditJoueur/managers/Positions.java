@@ -6,7 +6,11 @@ import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 
@@ -95,6 +99,30 @@ final class Positions {
             same.add(x[i], y[i], z[i], other.apply(kind[i]));
         }
         return same;
+    }
+
+    /** Combien il y a de chaque bloc. */
+    Map<Kind, Integer> kinds() {
+        Map<Kind, Integer> kinds = new IdentityHashMap<>();
+        for (int i = 0, same = 0; i < size; i++) {
+            same++;
+            if (i + 1 == size || kind[i + 1] != kind[i]) {
+                kinds.merge(kind[i], same, Integer::sum);
+                same = 0;
+            }
+        }
+        return kinds;
+    }
+
+    /** Les chunks de ces positions, chacun une fois : son x puis son z, dans un seul nombre. */
+    long[] chunks() {
+        Set<Long> chunks = new LinkedHashSet<>();
+        for (int i = 0; i < size; i++) {
+            if (i == 0 || x[i] >> 4 != x[i - 1] >> 4 || z[i] >> 4 != z[i - 1] >> 4) {
+                chunks.add((long) (x[i] >> 4) << 32 | (z[i] >> 4) & 0xFFFFFFFFL);
+            }
+        }
+        return chunks.stream().mapToLong(Long::longValue).toArray();
     }
 
     /** Une position d'un monde en un seul nombre : différent pour deux blocs différents du monde. */

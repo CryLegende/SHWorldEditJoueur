@@ -44,24 +44,27 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 ## Fonctionnement
 
 - Rien ne fait attendre le joueur. Ce qu'il va changer est montré tout de suite et suit son regard ; un clic agit dans le tick où il arrive, même s'il change d'objet juste après.
-- Ce qui est long ne retient pas le serveur. Une zone se lit sur un autre fil, et les journaux (Prism, SHLogs) s'écrivent sur un autre encore. Seuls les blocs changent sur le fil principal, parce que le serveur le refuse ailleurs et que rien ne doit bouger entre le moment où une case est relue et celui où elle change. Cela coûte environ 0,6 µs par bloc, contrôles et objets compris : un simple clic 0,1 ms, 5 000 blocs 3 ms. Toutes les zones en cours se partagent quelques millisecondes par tick (`zone.work-ms`).
-- Aucun outil de construction n'est nécessaire. Un bloc se change comme le serveur le fait pour un joueur, et ses voisins ne reçoivent que lui : ni chunk renvoyé, ni lumière refaite partout.
-- Chaque tranche est juste à elle seule : les cases sont relues, les objets pris, les blocs changés puis relus, et ce qui n'a pas changé est rendu. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
+- Rien de long ne se passe sur le fil principal. Une zone se lit, se vérifie et se prépare sur un autre fil, sur une copie du monde : les blocs, leurs raccords, les hauteurs, les paquets, les objets à prendre et à rendre, le compte de l'île. Le fil principal vérifie que rien n'a bougé depuis, prend les objets, échange les morceaux de monde et rend les autres. Une action lui coûte 0,05 à 0,3 ms, une seule fois, pour dix blocs comme pour cinq mille. Si un bloc ou un objet a bougé entre-temps, rien n'est fait et tout se prépare de nouveau.
+- Cet échange passe par `BlockBatch`, une API de [notre fork de DivineMC](https://github.com/CryLegende/DivineMC). Sur un Paper ordinaire, les blocs changent un par un, par tranches, dans le temps que leur donne `zone.work-ms`. C'est aussi ce qui arrive partout aux blocs qui gardent quelque chose : coffres, panneaux, têtes, et ceux de `blocs-avec-donnees`.
+- Ce que voit le porteur (bloc visé, zone, étiquette, textes) se calcule et s'envoie hors du fil principal. Un BuildStick en main lui coûte environ 0,01 ms par tick, 0,03 pendant qu'une zone se dessine.
+- Les journaux (Prism, SHLogs), les évènements et l'enregistrement du compte de l'île suivent sur leurs propres fils.
+- Aucun outil de construction n'est nécessaire. Les joueurs autour ne reçoivent que les blocs changés, environ deux octets chacun : ni chunk renvoyé, ni lumière refaite partout.
+- Rien ne se perd ni ne se crée. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et attend la suite.
 - Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
 - Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur). Les feuilles posées ne tombent pas. Un joueur qui se tient dans la zone n'est pas emmuré.
 - Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux qui gardent quelque chose : conteneur non vide, pupitre avec livre, ruche habitée, bannière à motifs, feu de camp garni, spawner.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
-- Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action et reste égal à un recalcul.
+- Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
 - Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire.
 
 Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur.
 
 | Où | Quoi |
 |---|---|
-| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
-| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `Blocks` (les règles, le compte de l'île), `Pockets` (les objets du joueur), `UndoLedger` (ce qui peut se défaire) |
-| `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk) |
+| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie, essayée à part), `StickSight` (ce qu'il voit et lit), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
+| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire) |
+| `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk), `Batches` (le lien avec `BlockBatch`) |
 
 ## API
 
@@ -72,7 +75,7 @@ Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : ri
 | `PlayerCutBlocksEvent` | Des blocs viennent d'être retirés pour un joueur (enlevés, remplacés, ou posés puis défaits), juste avant de rendre les objets. Un plugin qui garde des données sur un bloc peut remplacer ce qu'il rend avec `setDrops(index, objets)`. |
 | `PlayerPlaceBlocksEvent` | Des blocs viennent d'être posés, seulement si `annoncer-blocs-poses: true` (éteint par défaut). Pour un plugin qui distingue les blocs posés des blocs naturels (métiers, quêtes). |
 
-Ces évènements partent du thread principal, une fois par tranche. Ils ne s'annulent pas et, sans écouteur, ne sont pas construits.
+Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. Les blocs ordinaires d'une zone s'annoncent juste après avoir changé, hors du fil principal (`isAsynchronous()`) : `setDrops` n'y a plus d'effet, et ce qui touche au monde doit repasser par une tâche. Ceux qui gardent quelque chose, et ceux de `blocs-avec-donnees`, s'annoncent sur le fil principal, avant que leurs objets soient rendus.
 
 ## Dépendances
 
@@ -123,7 +126,7 @@ Chaque action s'écrit dans le fichier `actions` du dossier `SHWorldEditJoueur` 
 
 ## Compilation
 
-Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun), et les jars `prism-api` et `prism-paper-api` de Prism 4.5 (`mvn install:install-file`, groupe `org.prism_mc`) :
+Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun), les jars `prism-api` et `prism-paper-api` de Prism 4.5 (`mvn install:install-file`, groupe `org.prism_mc`), et le paquet `org.bxteam.divinemc.block` de notre fork de DivineMC (groupe `org.bxteam.divinemc`, artefact `block-batch`, version 1) :
 
 ```bash
 mvn clean package

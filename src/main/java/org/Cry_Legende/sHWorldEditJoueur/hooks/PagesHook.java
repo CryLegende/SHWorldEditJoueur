@@ -117,7 +117,8 @@ public final class PagesHook {
         return space;
     }
 
-    private static boolean present() {
+    /** Il y a d'autres pages que l'inventaire porté. */
+    public static boolean present() {
         return Bukkit.getPluginManager().isPluginEnabled("SHInventoryPages") && Link.api() != null;
     }
 

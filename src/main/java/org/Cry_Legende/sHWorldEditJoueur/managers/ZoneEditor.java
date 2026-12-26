@@ -17,9 +17,9 @@ import java.util.function.Consumer;
  * Poser ou enlever les blocs d'une zone au nom d'un joueur : son île et son privilège, la limite de blocs de son groupe, les blocs interdits, protégés
  * ou remplis, les objets pris dans toutes ses pages d'inventaire, le compte de l'île, les journaux.
  *
- * <p>Ce qui est long ne retient pas le serveur : une zone se lit sur un autre fil ({@link #scan}), et ses blocs changent par tranches, quelques-unes par
- * tick ({@link Edit}). Le reste s'appelle sur le fil principal, depuis une tâche du planificateur : les mondes tournent sur d'autres fils, où
- * {@code Bukkit.isPrimaryThread()} répond vrai aussi.
+ * <p>Ce qui est long ne retient pas le serveur : une zone se lit sur un autre fil ({@link #scan}), ce qu'elle devient s'y prépare aussi, et ses blocs changent
+ * tous d'un coup ; seuls ceux qui gardent quelque chose changent un par un, quelques-uns par tick ({@link Edit}). Tout s'appelle sur le fil principal, depuis
+ * une tâche du planificateur : les mondes tournent sur d'autres fils, où {@code Bukkit.isPrimaryThread()} répond vrai aussi.
  *
  * <p>Rien n'est écrit au joueur : c'est l'appelant qui parle. Une position tient dans un seul nombre : {@link #pack}, {@link #x}, {@link #y}, {@link #z}.
  */
@@ -76,7 +76,19 @@ public interface ZoneEditor {
     /** Une action en cours. Chaque tranche est juste à elle seule : rien n'est perdu si elle s'arrête au milieu. */
     interface Edit {
 
-        /** Change les cases suivantes, {@code cells} au plus, sur le fil principal. Tout est relu ici (droits, état des cases, objets, place). */
+        /** Commence à la préparer, sans rien changer : le joueur va sans doute la demander, et elle sera prête quand il le fera. */
+        default void prepare() {
+        }
+
+        /** Elle se prépare sur un autre fil : {@link #step} ne fera rien avant le tick suivant. */
+        default boolean waits() {
+            return false;
+        }
+
+        /**
+         * Sur le fil principal : change toutes les cases d'un coup si elles sont prêtes, sinon les {@code cells} suivantes, une par une. Tout est vérifié ici
+         * (droits, état des cases, objets, place).
+         */
         @NotNull Result step(int cells);
 
         /** Il ne reste rien à faire, ou quelque chose l'a arrêtée. */
@@ -135,6 +147,20 @@ public interface ZoneEditor {
 
     /** L'action changerait-elle ce bloc ? {@code material} : comme pour {@link #scan}. */
     boolean changes(@NotNull Player player, @NotNull Action action, @NotNull Block block, @Nullable Material material);
+
+    /** Ce que {@link #preview} sait d'un bloc. */
+    enum Guess {
+        YES, NO,
+        /** Il garde peut-être quelque chose : seul le fil principal peut l'ouvrir ({@link #changes}). */
+        UNSURE
+    }
+
+    /**
+     * Comme {@link #changes}, de n'importe quel fil : de quoi montrer d'avance ce qu'un clic ferait. Le clic, lui, relit tout.
+     *
+     * @param area les bords de l'île du joueur ({@link #area}), null s'il n'en a pas ici
+     */
+    @NotNull Guess preview(@NotNull Player player, int @Nullable [] area, @NotNull Action action, @NotNull Block block, @Nullable Material material);
 
     /**
      * Lit une zone sur un autre fil. Ni la limite ni les objets du joueur ne sont regardés ; les chunks qui ne sont pas chargés sont passés. La case où se

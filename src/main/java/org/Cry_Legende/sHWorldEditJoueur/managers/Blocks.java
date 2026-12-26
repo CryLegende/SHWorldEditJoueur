@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.bgsoftware.superiorskyblock.api.island.IslandBlockFlags;
+import com.bgsoftware.superiorskyblock.api.island.SortingType;
 import com.bgsoftware.superiorskyblock.api.key.Key;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
@@ -30,6 +31,7 @@ import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,8 +60,12 @@ final class Blocks {
         if (plugin.getConfigManager().getBannedPlace().contains(type)) {
             return "banned-block-place";
         }
-        // Porte, lit, grande fleur : une moitié seule ne tiendrait pas
         BlockData data = type.createBlockData();
+        // Le blé récolté porte le nom de sa culture, mais ce sont les graines qui la posent
+        if (data.getPlacementMaterial() != type) {
+            return "invalid-block";
+        }
+        // Porte, lit, grande fleur : une moitié seule ne tiendrait pas
         if (data instanceof Bed || (data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor))) {
             return "invalid-block";
         }
@@ -174,10 +180,12 @@ final class Blocks {
     // ------------------------------------------------------------------ le compte de l'île
 
     /**
-     * Ce que des blocs changés font au compte de l'île (niveau, valeur). Il est tenu à jour d'un seul coup, à la fin du tick : SuperiorSkyblock2 enregistre
-     * et reclasse l'île à chaque appel.
+     * Ce que les blocs changés pendant un tick font au compte d'une île (niveau, valeur) : il est tenu à jour d'un seul coup, SuperiorSkyblock2 l'enregistre à
+     * chaque appel. Un seul par île : il ne descend jamais sous zéro, et ce qu'un joueur pose peut être enlevé par un autre dans le même tick.
      */
     final class Tally {
+        private static final int FLAGS = IslandBlockFlags.SAVE_BLOCK_COUNTS | IslandBlockFlags.UPDATE_LAST_TIME_STATUS;
+
         private final Island island;
         private final Map<Material, Integer> amounts = new EnumMap<>(Material.class);
 
@@ -201,27 +209,29 @@ final class Blocks {
         }
 
         void settle() {
-            Map<Key, Integer> counted = new LinkedHashMap<>();
+            Map<Key, Integer> gone = new HashMap<>(), come = new HashMap<>();
             amounts.forEach((material, amount) -> {
                 Key key = amount == 0 ? null : SuperiorSkyblockAPI.getKeys().getKey(material, (short) 0);
                 if (key != null) {
-                    counted.put(key, amount);
+                    (amount > 0 ? come : gone).put(key, Math.abs(amount));
                 }
             });
-            amounts.clear();
-            int left = counted.size();
-            for (Map.Entry<Key, Integer> entry : counted.entrySet()) {
-                // Le dernier appel enregistre pour tous
-                int flags = --left == 0 ? IslandBlockFlags.SAVE_BLOCK_COUNTS | IslandBlockFlags.UPDATE_LAST_TIME_STATUS : 0, amount = entry.getValue();
-                try {
-                    if (amount > 0) {
-                        island.handleBlockPlace(entry.getKey(), amount, flags);
-                    } else {
-                        island.handleBlockBreak(entry.getKey(), -amount, flags);
-                    }
-                } catch (RuntimeException e) {
-                    plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amount + " " + entry.getKey(), e);
+            if (gone.isEmpty() && come.isEmpty()) {
+                return;
+            }
+            try {
+                // Bloc par bloc, il n'enregistrerait rien après un bloc sans niveau (feuilles, cultures...). Par groupe, il oublie de dire que le classement a pu changer
+                for (String order : List.of("LEVEL", "WORTH")) {
+                    SuperiorSkyblockAPI.getGrid().getIslandsContainer().notifyChange(SortingType.getByName(order), island);
                 }
+                if (!gone.isEmpty()) {
+                    island.handleBlocksBreak(gone, FLAGS);
+                }
+                if (!come.isEmpty()) {
+                    island.handleBlocksPlace(come, FLAGS);
+                }
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(Level.SEVERE, "Le compte de l'île n'a pas suivi : " + amounts, e);
             }
         }
     }

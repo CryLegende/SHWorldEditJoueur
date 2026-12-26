@@ -59,8 +59,6 @@ public final class StickManager implements Listener, BuildSticks {
     /** Les zones des joueurs partis, et jusqu'à quand. */
     private final Map<UUID, Kept> kept = new ConcurrentHashMap<>();
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
-    /** Ceux chez qui une erreur a tout arrêté, jusqu'à leur prochaine connexion. */
-    private final Set<UUID> broken = ConcurrentHashMap.newKeySet();
     private final StickPackets packets = new StickPackets(this);
     private BukkitTask task;
     private long spent, ticks;
@@ -202,7 +200,7 @@ public final class StickManager implements Listener, BuildSticks {
                 continue;
             }
             Player player = Bukkit.getPlayer(id);
-            if (player == null || broken.contains(id) || items.read(player.getInventory().getItemInMainHand()) == null) {
+            if (player == null || items.read(player.getInventory().getItemInMainHand()) == null) {
                 continue;
             }
             Kept zone = kept.remove(id);
@@ -256,17 +254,17 @@ public final class StickManager implements Listener, BuildSticks {
     }
 
     private void fail(StickSession session, Throwable e) {
-        UUID id = session.player().getUniqueId();
-        Player player = Bukkit.getPlayer(id);
-        plugin.getLogger().log(Level.SEVERE, "BuildStick : arrêté pour " + (player == null ? id : player.getName()) + " jusqu'à sa prochaine connexion", e);
-        broken.add(id);
-        sessions.remove(id);
         working.remove(session);
-        try {
-            session.close();
-        } catch (RuntimeException | LinkageError ignored) {
-            // rien de plus à en dire
+        if (!session.stop()) {
+            return;
         }
+        plugin.getLogger().log(Level.SEVERE, "BuildStick : arrêté dix secondes pour " + session.player().getName(), e);
+        UUID id = session.player().getUniqueId();
+        later(200, () -> {
+            if (sessions.remove(id, session)) {
+                toCheck.add(id);
+            }
+        });
     }
 
     // ------------------------------------------------------------------ qui en a un en main
@@ -298,7 +296,6 @@ public final class StickManager implements Listener, BuildSticks {
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         toCheck.remove(id);
-        broken.remove(id);
         StickSession session = sessions.remove(id);
         working.remove(session);
         StickSession.Plan plan = session == null ? null : session.close();

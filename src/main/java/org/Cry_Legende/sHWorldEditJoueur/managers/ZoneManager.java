@@ -42,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -72,6 +73,8 @@ public final class ZoneManager implements ZoneEditor {
     private final UndoLedger<Done> undoable = new UndoLedger<>();
     /** Ce que coûte un bloc dans cet état, 0 s'il ne se pose pas : demandé pour chaque bloc visé, il ne change qu'avec la config. */
     private final Map<BlockData, Integer> costs = new ConcurrentHashMap<>();
+    /** Ce que les actions de tous les joueurs ont changé sur chaque île depuis la dernière fois que son compte a suivi. Fil principal. */
+    private final Map<UUID, Blocks.Tally> tallies = new HashMap<>();
     /** Lit les zones. Deux fils : une très grande ne fait pas attendre les autres. */
     private final ExecutorService readers = Executors.newFixedThreadPool(2, named("SHWorldEditJoueur lecture"));
     private final Queue<Runnable> read = new ConcurrentLinkedQueue<>();
@@ -137,7 +140,7 @@ public final class ZoneManager implements ZoneEditor {
         this.islands = plugin.getSsbHook();
         this.blocks = new Blocks(plugin);
         // La fiche de chaque bloc se calcule à sa première lecture : autant le faire avant le premier clic
-        readers.execute(() -> Arrays.stream(Material.values()).filter(m -> m.isBlock() && !m.isLegacy()).forEach(Kind::of));
+        readers.execute(() -> Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isBlock()).forEach(Kind::of));
     }
 
     private static ThreadFactory named(String name) {
@@ -436,21 +439,16 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /**
-     * Ce que des tranches laissent à faire une fois par tick : le compte de l'île, et les blocs changés à écrire dans Prism, que le fil des journaux prend.
+     * Ce que des tranches laissent à faire une fois par tick : le compte des îles, et les blocs changés à écrire dans Prism, que le fil des journaux prend.
      */
     private final class Aftermath {
         private final Player player;
         private final World world;
         private final List<Trace> traces = new ArrayList<>();
-        private Blocks.Tally tally;
 
         private Aftermath(Player player, World world) {
             this.player = player;
             this.world = world;
-        }
-
-        private Blocks.Tally tally(Island island) {
-            return tally == null ? tally = blocks.new Tally(island) : tally;
         }
 
         /** Les mêmes cases, avec ce qu'elles avaient et ce qu'elles ont maintenant. */
@@ -461,15 +459,25 @@ public final class ZoneManager implements ZoneEditor {
         }
 
         private void settle() {
-            if (tally != null) {
-                tally.settle();
-            }
+            List<Blocks.Tally> counted = List.copyOf(tallies.values());
+            tallies.clear();
+            counted.forEach(Blocks.Tally::settle);
             if (!traces.isEmpty()) {
                 List<Trace> written = List.copyOf(traces);
                 traces.clear();
-                write(() -> written.forEach(trace -> PrismHook.record(player, world, trace)));
+                write(() -> written.forEach(trace -> {
+                    // Ces traces attendent leur tour ici plutôt que de se perdre là-bas ; à l'arrêt du serveur, elles partent toutes d'un coup
+                    while (PrismHook.late() && !clerk.isShutdown()) {
+                        LockSupport.parkNanos(50_000_000L);
+                    }
+                    PrismHook.record(player, world, trace);
+                }));
             }
         }
+    }
+
+    private Blocks.Tally tally(Island island) {
+        return tallies.computeIfAbsent(island.getUniqueId(), id -> blocks.new Tally(island));
     }
 
     /** Des blocs changés, tels que Prism les lit. L'action qui grandit ensuite n'écrit que plus loin dans ces tableaux. */
@@ -649,14 +657,14 @@ public final class ZoneManager implements ZoneEditor {
         if (old.length > 0) {
             Positions gone = old.length == done.size ? done : done.only(old);
             BitSet others = new BitSet();
-            Map<ItemStack, Integer> drops = takeDown(work.aftermath, job, gone, others, returned);
+            Map<ItemStack, Integer> drops = takeDown(job, gone, others, returned);
             others.stream().forEach(i -> lost.set(old[i]));
             pockets.give(job.player, drops);
             drops.forEach((item, n) -> work.returned.merge(item, n, Integer::sum));
         }
         // Blocs et objets sont justes : une panne d'ici à la fin n'enlèverait rien au joueur
         if (placed != null) {
-            appeared(work.aftermath, job, now);
+            appeared(job, now);
         }
         remember(work, job, new Done(action, job.island, done, template, new IdentityHashMap<>(work.after), perBlock, returned, lost));
         return new Result(action, done.size, placed == null ? 0 : old.length, done.keys(), stop, null);
@@ -817,7 +825,7 @@ public final class ZoneManager implements ZoneEditor {
      * @param returned reçoit les objets que chaque sorte de bloc rend
      * @return les objets à rendre au joueur, sans les donner
      */
-    private Map<ItemStack, Integer> takeDown(Aftermath aftermath, Job job, Positions removed, BitSet replaced, Map<Material, List<ItemStack>> returned) {
+    private Map<ItemStack, Integer> takeDown(Job job, Positions removed, BitSet replaced, Map<Material, List<ItemStack>> returned) {
         PlayerCutBlocksEvent event = blocks.announceCut(job.player, job.world, removed);
         Map<ItemStack, Integer> drops = Blocks.items();
         Map<Kind, int[]> amounts = new IdentityHashMap<>();
@@ -839,7 +847,7 @@ public final class ZoneManager implements ZoneEditor {
                 drops.merge(drop.asOne(), drop.getAmount() * kind.cutItems * amount[0], Integer::sum);
             }
         }
-        aftermath.tally(job.island).add(removed, -1);
+        tally(job.island).add(removed, -1);
         return drops;
     }
 
@@ -1029,7 +1037,7 @@ public final class ZoneManager implements ZoneEditor {
         work.taken.values().removeIf(amount -> amount <= 0);
 
         // Les blocs que l'action avait posés s'en vont
-        Map<ItemStack, Integer> given = done.template() == null || returned.size == 0 ? Map.of() : pickUp(work.aftermath, job, done, returned);
+        Map<ItemStack, Integer> given = done.template() == null || returned.size == 0 ? Map.of() : pickUp(job, done, returned);
         given.forEach((item, amount) -> work.given.merge(item, amount, Integer::sum));
         // Ensemble : ce qui revient et ce qui est rendu se rangent mieux en une fois
         given.forEach((item, amount) -> change.merge(item, amount, Integer::sum));
@@ -1039,7 +1047,7 @@ public final class ZoneManager implements ZoneEditor {
         }
         int[] old = takenDown(done.action(), returned);
         if (old.length > 0) {
-            appeared(work.aftermath, job, old.length == returned.size ? returned : returned.only(old));
+            appeared(job, old.length == returned.size ? returned : returned.only(old));
         }
         work.aftermath.changed(returned.with(done.placed()::get), returned);
         return new Result(done.action(), returned.size, done.template() == null ? 0 : old.length, returned.keys(), stop, null);
@@ -1139,7 +1147,7 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Les blocs posés par l'action viennent de laisser ces cases : sortis du compte de l'île. Rend leurs objets, sans les donner. */
-    private Map<ItemStack, Integer> pickUp(Aftermath aftermath, Job job, Done done, Positions back) {
+    private Map<ItemStack, Integer> pickUp(Job job, Done done, Positions back) {
         Positions left = back.with(done.placed()::get);
         // Un plugin qui garde des données sur un de ces blocs peut remplacer l'objet rendu pour lui
         PlayerCutBlocksEvent event = blocks.announceCut(job.player, job.world, left);
@@ -1156,7 +1164,7 @@ public final class ZoneManager implements ZoneEditor {
         if (same > 0) {
             items.merge(done.template(), same * done.perBlock(), Integer::sum);
         }
-        aftermath.tally(job.island).add(left, -1);
+        tally(job.island).add(left, -1);
         return items;
     }
 
@@ -1177,8 +1185,8 @@ public final class ZoneManager implements ZoneEditor {
      * Des blocs viennent d'apparaître, chacun dans l'état donné : ils entrent dans le compte de l'île (niveau et valeur) et sont annoncés aux autres
      * plugins si la config le demande.
      */
-    private void appeared(Aftermath aftermath, Job job, Positions now) {
-        aftermath.tally(job.island).add(now, 1);
+    private void appeared(Job job, Positions now) {
+        tally(job.island).add(now, 1);
         Blocks.markChunksDirty(job.island, job.world, now);
         if (config.isAnnouncePlaced() && PlayerPlaceBlocksEvent.hasListeners()) {
             Bukkit.getPluginManager().callEvent(new PlayerPlaceBlocksEvent(job.player, job.world, now.placed(i -> now.kind[i].material)));

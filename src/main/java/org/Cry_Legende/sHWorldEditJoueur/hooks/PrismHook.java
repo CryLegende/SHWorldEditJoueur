@@ -48,6 +48,11 @@ public final class PrismHook {
         Link.record(player, world, changes);
     }
 
+    /** Sa file est à moitié pleine : la base ne suit plus, et une file pleine jette aussi ce que les autres plugins y mettent. À n'appeler que si {@link #present}. */
+    public static boolean late() {
+        return Link.late();
+    }
+
     private PrismHook() {
     }
 
@@ -59,6 +64,11 @@ public final class PrismHook {
         }
 
         private static final Map<Kind, BlockState> VIEWS = new ConcurrentHashMap<>();
+
+        static boolean late() {
+            PrismPaperApi prism = Bukkit.getServicesManager().load(PrismPaperApi.class);
+            return prism != null && prism.recordingService().queue().remainingCapacity() < prism.recordingService().queue().size();
+        }
 
         static void record(Player player, World world, Changes changes) {
             PrismPaperApi prism = Bukkit.getServicesManager().load(PrismPaperApi.class);

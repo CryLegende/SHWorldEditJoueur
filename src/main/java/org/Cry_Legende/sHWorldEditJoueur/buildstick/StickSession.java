@@ -163,6 +163,8 @@ final class StickSession {
     private volatile boolean dirty = true;
     private int slot = -1;
     private boolean out, allowed;
+    /** Une erreur l'a arrêtée ({@link #stop}). */
+    private boolean stopped;
     private int allowedUntil;
     /** Le bloc qu'il poserait : celui qu'il a choisi, sinon le dernier visé. */
     private Material carried;
@@ -203,6 +205,8 @@ final class StickSession {
         final Plan zone;
         final Material item;
         final boolean removes, undoes;
+        /** Les clôtures, murets, vitres et escaliers autour se relient à ce qui change. */
+        final boolean joins;
         final GhostBlocks ghosts;
         /** Combien de cases en tout, combien sont faites, et ce que le BuildStick n'a pas encore payé. */
         final int wanted;
@@ -213,13 +217,14 @@ final class StickSession {
         int changed, owed;
         Result last;
 
-        Work(ZoneEditor.Edit edit, World world, Plan zone, Material item, boolean removes, boolean undoes, GhostBlocks ghosts, int wanted, int slot, int left) {
+        Work(ZoneEditor.Edit edit, World world, Plan zone, Material item, boolean removes, boolean undoes, boolean joins, GhostBlocks ghosts, int wanted, int slot, int left) {
             this.edit = edit;
             this.world = world;
             this.zone = zone;
             this.item = item;
             this.removes = removes;
             this.undoes = undoes;
+            this.joins = joins;
             this.ghosts = ghosts;
             this.wanted = wanted;
             this.slot = slot;
@@ -392,6 +397,11 @@ final class StickSession {
     // ------------------------------------------------------------------ un tick
 
     void tick(int tick) {
+        if (stopped) {
+            requests.clear();
+            readHand(tick);
+            return;
+        }
         // ce qu'il a demandé avant de changer de case ; et s'il en change le bouton encore enfoncé, son clic compte quand même
         serve(false);
         if (held && player.getInventory().getHeldItemSlot() != slot) {
@@ -1150,7 +1160,8 @@ final class StickSession {
         hint = null;
         boolean removes = block == null;
         BlockData heard = removes ? cell(wanted[0]).in(w).getBlockData() : block;
-        work = new Work(editor.edit(player, removes ? Action.REMOVE : Action.SET, w, wanted, block, stick.left()), w, zone, item, removes, false, ghosts, wanted.length, slot, stick.left());
+        work = new Work(editor.edit(player, removes ? Action.REMOVE : Action.SET, w, wanted, block, stick.left()), w, zone, item, removes, false,
+            !removes && Kind.of(block).joins, ghosts, wanted.length, slot, stick.left());
         first(heard.getSoundGroup());
     }
 
@@ -1189,7 +1200,7 @@ final class StickSession {
             }
             now.changed += r.changed();
             now.owed += r.changed();
-            manager.shapes().connect(now.world, r.cells(), now.undoes || now.item != null && Kind.of(now.item).joins);
+            manager.shapes().connect(now.world, r.cells(), now.joins);
         }
         return !now.edit.done();
     }
@@ -1383,7 +1394,7 @@ final class StickSession {
         }
         hint = null;
         aimed.clear();
-        work = new Work(editor.undo(player), player.getWorld(), null, null, false, true, null, 0, slot, 0);
+        work = new Work(editor.undo(player), player.getWorld(), null, null, false, true, true, null, 0, slot, 0);
         first(Material.STONE.createBlockData().getSoundGroup());
     }
 
@@ -1471,8 +1482,30 @@ final class StickSession {
         });
     }
 
+    /**
+     * Une erreur vient de se produire : plus rien ne se fait ni ne se montre. Elle reste là, le temps qu'une autre prenne sa place, pour que ses clics
+     * lointains n'arrivent toujours pas au serveur. Rend faux si c'était déjà fait.
+     */
+    boolean stop() {
+        if (stopped) {
+            return false;
+        }
+        try {
+            close();
+            bar(Message.icon(config, "stick-bar-unavailable"));
+        } catch (RuntimeException | LinkageError ignored) {
+            // l'erreur qui l'arrête dit déjà tout
+        }
+        work = null;
+        stopped = true;
+        return true;
+    }
+
     /** Il s'en va, ou le plugin s'arrête : plus rien ne reste chez lui. Rend sa zone, null s'il n'en a pas. */
     Plan close() {
+        if (stopped) {
+            return null;
+        }
         requests.clear();
         if (work != null) {
             finish();

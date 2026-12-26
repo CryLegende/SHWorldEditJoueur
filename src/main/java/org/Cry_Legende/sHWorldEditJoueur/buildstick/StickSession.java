@@ -84,6 +84,8 @@ final class StickSession {
 
     /** Bouton tenu moins longtemps (ticks), c'est un clic, même un peu lent sur une zone qui n'a pas bougé. */
     private static final int CLICK = 4, SLOW_CLICK = 12;
+    /** Pendant un clic un peu lent, une main qui tremble de moins de 0,6° (cosinus) n'a pas bougé : à vingt blocs, c'est déjà deux rangées. */
+    private static final double STEADY = 0.999945;
     /** Des clics plus rapprochés que cela (ticks) sont le même élan : ceux qui suivent la fin d'une zone n'y ajoutent rien. */
     private static final int BURST = 6;
     /** Il vient de se vider : pendant tant de ticks, un clic de plus le dit seulement, sans ouvrir de fenêtre au milieu d'une rafale. */
@@ -199,6 +201,7 @@ final class StickSession {
     // le bouton
     private boolean held, onZone, drawing, pulling, moved;
     private int pressedAt;
+    private double[] pressedLook;
     /** Ce qu'il tient de sa zone. */
     private Grip grip;
     private WorkZone trace;
@@ -885,6 +888,7 @@ final class StickSession {
         sight.hold();
         drawing = pulling = moved = false;
         pressedAt = tick;
+        pressedLook = WorkZone.look(now);
         if (onZone && known() && cells.length > 0) {
             ready = new Ready(edit(world(), cells, plan.block, plan.same(begun)), cells, plan.block, stick.left());
             ready.edit.prepare();
@@ -983,12 +987,18 @@ final class StickSession {
         }
         Location now = player.getEyeLocation();
         double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
+        boolean steady = tick - pressedAt <= SLOW_CLICK && look[0] * pressedLook[0] + look[1] * pressedLook[1] + look[2] * pressedLook[2] > STEADY;
         if (onZone) {
             if (!pulling) {
                 pulling = true;
                 around = new Surroundings(player.getWorld());
                 plan.zone.take(grip, eye, look);
                 hint(tick);
+            }
+            if (steady && !moved) {
+                // d'où il partira vraiment : elle ne saute pas quand il se met à tirer
+                plan.zone.take(grip, eye, look);
+                return;
             }
             boolean changed = plan.zone.pull(eye, look, around);
             moved |= changed;
@@ -1000,7 +1010,7 @@ final class StickSession {
         boolean changed = trace.draw(eye, look, around);
         if (!drawing) {
             // tant qu'il regarde la même case, il n'a fait que cliquer
-            if (Arrays.equals(trace.end(), traceFrom) && !trace.stands()) {
+            if (steady || Arrays.equals(trace.end(), traceFrom) && !trace.stands()) {
                 return;
             }
             // celle d'avant laisse sa place

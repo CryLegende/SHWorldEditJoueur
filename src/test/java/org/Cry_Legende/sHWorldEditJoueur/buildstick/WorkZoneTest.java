@@ -267,6 +267,18 @@ class WorkZoneTest {
         assertFalse(p.zone.stands());
     }
 
+    /** En volant quinze blocs plus haut, le sol regardé reste un sol, même plus loin qu'il ne porte. */
+    @Test
+    void vuDeHautUnSolResteUnSol() {
+        Player p = new Player(floor(), .5, 14, .5).press(-4.5, 1, 6.5).look(5.5, 1, 20.5);
+        p.is(-5, 1, 6, 5, 1, 20);
+        p.look(5.5, 1, 34.5);
+        assertFalse(p.zone.stands());
+        assertEquals(1, p.zone.max[1]);
+        assertEquals(WorkZone.Cut.FAR, p.zone.cut());
+        assertTrue(p.zone.max[2] >= 24 && p.zone.max[2] <= 30, Arrays.toString(p.zone.max));
+    }
+
     // ------------------------------------------------------------------ des murs dressés depuis un sol
 
     @Test

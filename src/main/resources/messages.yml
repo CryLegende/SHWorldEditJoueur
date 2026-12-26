@@ -20,7 +20,7 @@ no-perm: "&7&l« &c&lSH &8&l» &cVous n'avez pas la permission de faire ça."
 no-island: "&7&l« &c&lSH &8&l» &cLe BuildStick ne marche que sur votre île."
 
 # Le rôle du joueur n'a pas le privilège d'île SHWORLDEDIT_USE.
-no-island-perm: "&7&l« &c&lSH &8&l» &cLe chef de votre île n'a pas autorisé votre rôle à utiliser cette fonction. (/is permissions)"
+no-island-perm: "&7&l« &c&lSH &8&l» &cVotre rôle sur l'île n'a pas ce droit. &7(/is permissions)"
 
 # Il est dans un monde qui n'est pas celui des îles.
 other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
@@ -33,7 +33,7 @@ undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
 invalid-block: "&7&l« &c&lSH &8&l» &cCet objet ne peut pas être placé."
 
 # Un objet nommé, enchanté, rempli (boîte de shulker) ou propre à un plugin (générateur...) : posé, il deviendrait un bloc ordinaire.
-plain-blocks-only: "&7&l« &c&lSH &8&l» &7Seuls les &cblocs ordinaires &7se posent avec un BuildStick (pas d'objet nommé, enchanté ou rempli)."
+plain-blocks-only: "&7&l« &c&lSH &8&l» &7Un BuildStick ne pose que des &cblocs ordinaires&7."
 
 # Le bloc est interdit à la pose. Placeholders : %type% type de bloc.
 banned-block-place: "&7&l« &c&lSH &8&l» &7Le bloc &c%type% &7ne peut pas être placé."
@@ -74,7 +74,7 @@ stick-given: "&7&l« &a&lSH &8&l» &a%player% &7reçoit &a%amount% × %stick% &7
 usage-gift: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]"
 gift-waiting: "&7&l« &e&lSH &8&l» &e%player% &7n'est pas là : &e%amount% × %stick% &7(%blocks% blocs) l'attend à sa prochaine connexion."
 gift-unknown: "&7&l« &c&lSH &8&l» &c%player% &7n'a jamais joué ici."
-gift-received: "&7&l« &a&lSH &8&l» &aCadeau de l'équipe &8• &d+%amount% BuildStick &7(&a%blocks% blocs&7, /buildstick)"
+gift-received: "&7&l« &a&lSH &8&l» &aCadeau &8• &d+%amount% BuildStick &7(&a%blocks% blocs&7, /buildstick)"
 
 # ----------------------------------------------------------------#
 #                 BuildStick (voir buildsticks.yml)               #

@@ -10,17 +10,20 @@
 #                               Remplacer : met son bloc à la place du bloc visé. Enlever : prend le bloc visé.
 #   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Poser n'y remplit que les cases libres, remplacer n'y
 #                               change que les blocs déjà là. La zone attend ensuite un clic, même s'il n'a pas encore les blocs.
-#   Clic droit sur la zone      La remplit (ou la vide). S'il manque des blocs, elle attend la suite.
-#   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur.
+#   Clic droit                  Une zone attend : la remplit (ou la vide), où qu'il regarde. S'il manque des blocs, elle attend la suite.
+#   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur. De face,
+#                               lever les yeux l'enfonce.
 #   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever ». Tant qu'une zone attend, il l'efface.
 #   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois.
 #
 # Où va une zone : son coin est toujours là où le joueur regarde. Un bloc plein arrête son regard, et la zone avec lui.
 #   Il regarde le sol     Elle est à plat. S'il manque des blocs au niveau du bloc cliqué (le vide après un bord, un trou, un cadre), ils
 #                         vont là, d'où qu'elle parte ; sinon, c'est une couche par-dessus.
-#   Il regarde plus haut  Un mur se dresse, face à lui, ou sur la ligne qu'il vient de tracer au sol.
-#   Elle part d'un mur    Elle suit ce mur : ses rangs manquants, ou une épaisseur devant lui. S'il regarde au pied du mur, elle se couche
-#                         devant.
+#   Il regarde plus haut  Un mur se dresse : face à lui, sur la ligne qu'il vient de tracer au sol, ou jusqu'au mur dont il vise le haut
+#                         ou le bout.
+#   Elle part d'un côté   Tant qu'il regarde ce mur, elle le suit : ses rangs manquants, ou une épaisseur devant lui. S'il regarde un autre
+#                         bloc, elle va jusqu'à lui, à plat s'il est à la même hauteur, debout sinon : une poutre, une porte à boucher, un
+#                         plafond vu de l'intérieur, un mur à allonger par son bout.
 # L'herbe, les fleurs et les torches n'arrêtent pas le regard. Tapis et torches vont toujours par-dessus, seulement où ils tiennent.
 #
 # Le bloc se choisit dans la fenêtre, d'un clic sur un bloc de son inventaire, et reste écrit sur l'objet. Tant qu'il n'y en a pas, un

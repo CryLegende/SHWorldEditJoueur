@@ -86,6 +86,8 @@ final class StickSession {
     private static final int CLICK = 4, SLOW_CLICK = 12;
     /** Pendant un clic un peu lent, une main qui tremble de moins de 0,6° (cosinus) n'a pas bougé : à vingt blocs, c'est déjà deux rangées. */
     private static final double STEADY = 0.999945;
+    /** Un regard qui a tourné de plus de 12° (cosinus) entre le clic et son relâchement dessine une zone, si court que soit le geste. */
+    private static final double FLICK = 0.978;
     /** Des clics plus rapprochés que cela (ticks) sont le même élan : ceux qui suivent la fin d'une zone n'y ajoutent rien. */
     private static final int BURST = 6;
     /** Il vient de se vider : pendant tant de ticks, un clic de plus le dit seulement, sans ouvrir de fenêtre au milieu d'une rafale. */
@@ -195,15 +197,16 @@ final class StickSession {
     private int resetAt;
     /** La dernière scène confiée à {@link #sight}. */
     private StickSight.Scene shownIn;
-    /** Il vient de la dessiner : d'où, et vers où il regardait en relâchant. Tant qu'il ne détourne pas les yeux, son clic est pour elle. */
-    private Location drawnFrom;
 
     // le bouton
     private boolean held, onZone, drawing, pulling, moved;
+    /** Une zone attend, et il a cliqué ailleurs : relâché, c'est pour elle ; maintenu, il en dessine une autre. */
+    private boolean waits;
     private int pressedAt;
     private double[] pressedLook;
     /** Ce qu'il tient de sa zone. */
     private Grip grip;
+    /** La zone qu'il dessine, null : il n'y a rien d'où partir. */
     private WorkZone trace;
     private int[] traceFrom;
     /** Ce qu'il a cliqué, null : le vide à côté d'un bord, où un simple clic ne fait rien. */
@@ -640,7 +643,6 @@ final class StickSession {
     }
 
     private void hideZone() {
-        drawnFrom = null;
         cells = null;
         ready = null;
         whenRead = null;
@@ -725,15 +727,14 @@ final class StickSession {
         return StickSight.aim(player.getWorld(), eyes, reach == null ? StickItems.HAND : reach.getValue());
     }
 
+    /** Sa zone est là, sous ses yeux ou non : elle attend son clic. */
+    private boolean waiting() {
+        return visible && plan != null && curtain == null;
+    }
+
     /** Ce qu'il prendrait de sa zone en regardant là, null : il regarde à côté, ou un bloc la cache. */
     private Grip zoneGrip(Location eyes, Aim a) {
-        if (!visible || plan == null || curtain != null) {
-            return null;
-        }
-        if (drawnFrom != null && (sight.turned(shownIn) || !StickSight.stillThere(drawnFrom, eyes))) {
-            drawnFrom = null;
-        }
-        return StickSight.grip(plan.zone, drawnFrom != null, eyes, a, config.getSticks().reach);
+        return waiting() ? StickSight.grip(plan.zone, eyes, a, config.getSticks().reach) : null;
     }
 
     /** Bouton relâché : ce qu'un clic ferait se montre et suit son regard, sans passer par ici. On dit seulement ce qui doit se montrer, et on lit ce qu'il voit. */
@@ -748,11 +749,7 @@ final class StickSession {
             stale = false;
             watching = true;
             resetAt = tick + RESET;
-            boolean zone = visible && plan != null && curtain == null;
-            if (sight.turned(shownIn)) {
-                drawnFrom = null;
-            }
-            shownIn = new StickSight.Scene(player.getWorld(), mode, stick.block(), zone ? plan.zone.frozen() : null, zone ? drawnFrom : null, editor.area(player, player.getWorld()), config.getSticks().reach);
+            shownIn = new StickSight.Scene(player.getWorld(), mode, stick.block(), waiting() ? plan.zone.frozen() : null, editor.area(player, player.getWorld()), config.getSticks().reach);
             sight.show(shownIn);
         } else if ((tick + phase) % REREAD == 0) {
             sight.refresh();
@@ -867,19 +864,23 @@ final class StickSession {
         }
         grip = zoneGrip(now, a);
         onZone = grip != null;
+        waits = !onZone && waiting();
         // il clique plus vite que la zone ne se referme : un bloc de plus, là, serait de trop. Maintenu, il en dessine quand même une autre
-        burst = !onZone && tick < burstUntil;
+        burst = !onZone && !waits && tick < burstUntil;
         if (burst) {
             burstUntil = tick + BURST;
         }
         if (!onZone) {
             around = new Surroundings(player.getWorld());
             Aim start = a == null ? around.brink(now, config.getSticks().reach) : a;
-            if (start == null) {
+            trace = null;
+            pressed = null;
+            step = null;
+            if (start == null && !waits) {
                 tell(Moment.STOP);
                 return;
             }
-            if (!begin(a, start, now)) {
+            if (start != null && !begin(a, start, now)) {
                 return;
             }
         }
@@ -889,7 +890,7 @@ final class StickSession {
         drawing = pulling = moved = false;
         pressedAt = tick;
         pressedLook = WorkZone.look(now);
-        if (onZone && known() && cells.length > 0) {
+        if ((onZone || waits) && known() && cells.length > 0) {
             ready = new Ready(edit(world(), cells, plan.block, plan.same(begun)), cells, plan.block, stick.left());
             ready.edit.prepare();
         }
@@ -947,7 +948,8 @@ final class StickSession {
         from = a == null ? start : around.behind(a, now, reach);
         Placed near = a != null && mode == Mode.SET ? manager.shapes().against(player, stick.block(), a) : null;
         alone = from == a || mode != Mode.SET ? near : manager.shapes().against(player, stick.block(), from);
-        step = a == null ? null : plan(a);
+        // une zone attend : un simple clic n'est pas pour ce bloc
+        step = a == null || waits ? null : plan(a);
         if (step == null) {
             stopWatching();
         } else {
@@ -987,27 +989,49 @@ final class StickSession {
         }
         Location now = player.getEyeLocation();
         double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
-        boolean steady = tick - pressedAt <= SLOW_CLICK && look[0] * pressedLook[0] + look[1] * pressedLook[1] + look[2] * pressedLook[2] > STEADY;
-        if (onZone) {
-            if (!pulling) {
-                pulling = true;
-                around = new Surroundings(player.getWorld());
-                plan.zone.take(grip, eye, look);
-                hint(tick);
-            }
-            if (steady && !moved) {
-                // d'où il partira vraiment : elle ne saute pas quand il se met à tirer
-                plan.zone.take(grip, eye, look);
-                return;
-            }
-            boolean changed = plan.zone.pull(eye, look, around);
-            moved |= changed;
-            if (changed) {
-                resized();
+        boolean steady = tick - pressedAt <= SLOW_CLICK && kept(look) > STEADY;
+        if (!onZone) {
+            if (trace != null) {
+                draw(eye, look, 1, steady);
             }
             return;
         }
-        boolean changed = trace.draw(eye, look, around);
+        if (!pulling) {
+            pulling = true;
+            around = new Surroundings(player.getWorld());
+            plan.zone.take(grip, eye, look);
+            hint(tick);
+        }
+        if (moved || !steady) {
+            pull(eye, look);
+        } else {
+            // d'où il partira vraiment : elle ne saute pas quand il se met à tirer
+            plan.zone.take(grip, eye, look);
+        }
+    }
+
+    /** De combien son regard a tourné depuis le clic (cosinus). */
+    private double kept(double[] look) {
+        return look[0] * pressedLook[0] + look[1] * pressedLook[1] + look[2] * pressedLook[2];
+    }
+
+    private void pull(double[] eye, double[] look) {
+        // tant qu'il n'a pas bougé, rien ne bouge : pris par son arête, un bord n'est pas là où ce regard touche le sol
+        if (!moved && kept(look) > STEADY) {
+            return;
+        }
+        if (plan.zone.pull(eye, look, around)) {
+            moved = true;
+            resized();
+        }
+    }
+
+    /** Le coin suit son regard. {@code times} : comme si tant de ticks passaient. {@code steady} : pour l'instant, il n'a fait que cliquer. */
+    private void draw(double[] eye, double[] look, int times, boolean steady) {
+        boolean changed = false;
+        for (int i = 0; i < times; i++) {
+            changed |= trace.draw(eye, look, around);
+        }
         if (!drawing) {
             // tant qu'il regarde la même case, il n'a fait que cliquer
             if (steady || Arrays.equals(trace.end(), traceFrom) && !trace.stands()) {
@@ -1015,14 +1039,29 @@ final class StickSession {
             }
             // celle d'avant laisse sa place
             hideZone();
-            drawing = true;
+            drawing = changed = true;
             stopWatching();
             plan = plan(trace, from, alone, side);
-            hint(tick);
-            changed = true;
+            hint(Bukkit.getCurrentTick());
         }
         if (changed) {
             resized();
+        }
+    }
+
+    /**
+     * Le regard au moment où il relâche : il a pu filer depuis le dernier tick, et un geste plus court qu'un clic dessine quand même sa zone. Ce qui demande
+     * quelques ticks (se dresser, se retourner) se décide là, tout de suite.
+     */
+    private void catchUp() {
+        Location now = player.getEyeLocation();
+        double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
+        if (onZone) {
+            if (pulling) {
+                pull(eye, look);
+            }
+        } else if (trace != null && (drawing || kept(look) < FLICK)) {
+            draw(eye, look, 4, false);
         }
     }
 
@@ -1051,6 +1090,7 @@ final class StickSession {
 
     /** Le bouton est relâché. Ce qui s'était préparé en l'enfonçant a servi, ou ne servira plus. */
     private void letGo() {
+        catchUp();
         released();
         ready = null;
     }
@@ -1070,7 +1110,11 @@ final class StickSession {
                     return;
                 }
             }
-            if (onZone) {
+            if (waits && tick - pressedAt > SLOW_CLICK) {
+                // il a tenu le bouton sans rien dessiner
+                again();
+                tell(Moment.STOP);
+            } else if (onZone || waits) {
                 launchZone();
             } else if (burst || pressed == null) {
                 again();
@@ -1083,7 +1127,6 @@ final class StickSession {
         drawing = pulling = false;
         plan.zone.drop();
         tell(Moment.STOP);
-        drawnFrom = player.getEyeLocation();
         if (known()) {
             drawn();
         } else {
@@ -1107,7 +1150,7 @@ final class StickSession {
             return;
         }
         int tick = Bukkit.getCurrentTick();
-        if (visible && plan != null && curtain == null) {
+        if (waiting()) {
             forget();
             erasedUntil = tick + BURST;
             sound("minecraft:ui.button.click", 0.25f, 0.8f);
@@ -1436,7 +1479,6 @@ final class StickSession {
             failed(w.last, w.item);
             return;
         }
-        drawnFrom = null;
         int rest = waits ? Math.max(0, w.wanted - w.changed) : 0;
         Stop stop = w.last.stop();
         if (w.zone != null) {

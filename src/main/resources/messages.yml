@@ -109,16 +109,16 @@ stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic ga
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
 stick-pull-hold: "&fMaintenir &7: tirer un bord"
 stick-pull-tap: "&fAccroupi + clic &7: tirer un bord"
-# C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer.
+# C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer. %s% : un « s » quand %amount% est plus grand que 1.
 stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
-stick-bar-done-remove: "&#ffb066%amount% blocs enlevés &8• &7encore &f%left% &7dans ce BuildStick"
-stick-bar-undone: "&7Défait : &a%amount% blocs &7sont comme avant"
+stick-bar-done-remove: "&#ffb066%amount% bloc%s% enlevé%s% &8• &7encore &f%left% &7dans ce BuildStick"
+stick-bar-undone: "&7Défait : &a%amount% bloc%s% &7comme avant"
 # Il n'a plus les objets des autres : ceux-là attendent encore.
-stick-bar-undone-part: "&#ffcf5cDéfait : %amount% blocs &8• &7il vous manque les objets des autres"
+stick-bar-undone-part: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7il vous manque les objets des autres"
 stick-bar-chosen: "&7Vous posez maintenant &d%type%"
 # Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
 stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
-stick-bar-more: "&#ffcf5cEncore %amount% blocs &8• &7cliquez pour continuer"
+stick-bar-more: "&#ffcf5cEncore %amount% bloc%s% &8• &7cliquez pour continuer"
 stick-bar-full: "&#ffcf5cVotre inventaire est plein"
 stick-bar-worn: "&#ffcf5cCe BuildStick n'a plus assez de blocs pour ça"
 # Il ne peut pas.
@@ -145,11 +145,11 @@ stick-label-set:
   - "%next%"
 stick-label-replace:
   - "&#6ec1ff&l%sizes%"
-  - "&fRemplacer %amount% blocs par %type%"
+  - "&fRemplacer %amount% bloc%s% par %type%"
   - "%next%"
 stick-label-remove:
   - "&#ffb066&l%sizes%"
-  - "&fEnlever %amount% blocs"
+  - "&fEnlever %amount% bloc%s%"
   - "%next%"
 stick-label-click-set: "&7Clic droit : poser"
 stick-label-click-replace: "&7Clic droit : remplacer"

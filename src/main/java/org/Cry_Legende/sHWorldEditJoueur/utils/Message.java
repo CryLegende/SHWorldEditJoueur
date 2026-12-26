@@ -42,9 +42,13 @@ public final class Message {
         return new Message(config, config.getText(key));
     }
 
-    /** Écrit une valeur à la place de {@code %name%}. */
+    /** Écrit une valeur à la place de {@code %name%}. Avec {@code amount}, {@code %s%} met les mots qui suivent au pluriel : « 1 bloc », « 2 blocs ». */
     public Message with(String name, Object value) {
-        values.put('%' + name + '%', String.valueOf(value));
+        String written = String.valueOf(value);
+        values.put('%' + name + '%', written);
+        if (name.equals("amount")) {
+            values.put("%s%", written.equals("0") || written.equals("1") ? "" : "s");
+        }
         return this;
     }
 

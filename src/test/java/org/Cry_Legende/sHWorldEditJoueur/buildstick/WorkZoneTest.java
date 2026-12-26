@@ -407,10 +407,110 @@ class WorkZoneTest {
         for (double at : new double[] {4.9, 5.25}) {
             double[] eye = {.5, 2.62, at};
             WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 0, 4}, 2, 1, 5, false, true, Place.FILL, OPEN);
-            z.draw(eye, to(eye, .5, 0, 11.5), platform());
+            for (int i = 0; i < 2; i++) z.draw(eye, to(eye, .5, 1, 11.5), platform());
             is(z, 0, 0, 5, 0, 0, 11);
             assertFalse(z.draw(eye, to(eye, .5, 6, 11.5), platform()), "au-dessus de l'horizon, elle l'attend");
         }
+    }
+
+    // ------------------------------------------------------------------ sortir d'un côté
+
+    /** Deux poteaux de quatre blocs, à sept cases l'un de l'autre. */
+    private static World posts() {
+        return floor().with(-4, 1, 7, -4, 4, 7).with(4, 1, 7, 4, 4, 7);
+    }
+
+    @Test
+    void unePoutreVaDUnPoteauALAutre() {
+        new Player(posts(), .5, 1, .5).press(-3.0, 4.5, 7.5).look(4.0, 4.5, 7.5).is(-3, 4, 7, 3, 4, 7);
+        // du bas de l'un au haut de l'autre : tout l'espace entre eux ; et l'inverse
+        new Player(posts(), .5, 1, .5).press(-3.0, 1.5, 7.5).look(4.0, 4.5, 7.5).is(-3, 1, 7, 3, 4, 7);
+        new Player(posts(), .5, 1, .5).press(-3.0, 4.5, 7.5).look(4.0, 1.5, 7.5).is(-3, 1, 7, 3, 4, 7);
+        // depuis le sol, entre les poteaux
+        new Player(posts(), .5, 1, .5).press(-2.5, 1, 7.5).look(4.0, 4.5, 7.5).is(-3, 1, 7, 3, 4, 7);
+        // vers le milieu, au-dessus du vide : elle s'arrête sous le viseur
+        new Player(posts(), .5, 1, .5).press(-3.0, 3.5, 7.5).look(1.5, 3.5, 7.5).is(-3, 3, 7, 1, 3, 7);
+    }
+
+    @Test
+    void unePorteSeBoucheDUneTrancheALAutre() {
+        World w = floor().with(-5, 1, 7, 5, 4, 7).without(-1, 1, 7, 1, 3, 7);
+        for (int ticks : new int[] {2, 5, 9, 20}) new Player(w, .5, 1, .5).press(-1.0, 1.5, 7.4).look(ticks, 2, 3.5, 7.4).is(-1, 1, 7, 1, 3, 7);
+        new Player(w, .5, 1, .5).press(-.5, 1, 7.5).look(1.5, 3.5, 7.5).is(-1, 1, 7, 1, 3, 7);
+    }
+
+    @Test
+    void unMurSAllongeParSonBout() {
+        World w = floor().with(-5, 1, 7, 0, 4, 7);
+        new Player(w, 4.5, 1, 1.5).press(1.0, 1.5, 7.5).look(5.5, 4.5, 7.5).is(1, 1, 7, 5, 4, 7);
+        new Player(w, 4.5, 1, 1.5).press(1.0, 4.5, 7.5).look(5.5, 1, 7.5).is(1, 1, 7, 5, 4, 7);
+        // le même geste avec une montagne derrière
+        new Player(w.with(-14, 1, 20, 14, 12, 20), 4.5, 1, 1.5).press(1.0, 1.5, 7.5).look(5.5, 4.5, 7.5).is(1, 1, 7, 5, 4, 7);
+    }
+
+    /** Une pièce de 8 sur 5, des murs de quatre, ouverte au ciel. */
+    private static World room() {
+        return floor().with(-4, 1, 4, 5, 4, 10).without(-3, 1, 5, 4, 4, 9);
+    }
+
+    @Test
+    void unPlafondDepuisLInterieur() {
+        new Player(room(), .5, 1, 7.5).press(-3.0, 4.5, 5.5).look(5.0, 4.5, 9.5).is(-3, 4, 5, 4, 4, 9);
+        new Player(room(), .5, 1, 7.5).press(4.5, 4.5, 10).look(-3.0, 4.5, 5.5).is(-3, 4, 5, 4, 4, 9);
+        // une rangée trop bas au bout : c'est encore un plafond
+        new Player(room(), .5, 1, 7.5).press(-3.0, 4.5, 5.5).look(5.0, 3.6, 9.5).is(-3, 4, 5, 4, 4, 9);
+        // et le sol, du pied d'un mur au pied de l'autre
+        new Player(room(), .5, 1, 7.5).press(-3.0, 1.5, 5.5).look(5.0, 1.5, 9.5).is(-3, 1, 5, 4, 1, 9);
+    }
+
+    @Test
+    void contreUnMurElleYResteMemeAuCoin() {
+        World w = floor().with(-5, 1, 7, 5, 5, 7).with(5, 1, -2, 5, 5, 7);
+        new Player(w, .5, 1, .5).press(-3.5, 1.5, 7).look(3.5, 4.5, 7).is(-4, 1, 6, 3, 4, 6);
+        // le regard dépasse un peu le coin, sur le mur d'à côté
+        new Player(w, .5, 1, .5).press(-3.5, 1.5, 7).look(5.0, 4.5, 5.5).is(-4, 1, 6, 4, 4, 6);
+        new Player(w, .5, 1, .5).press(-3.5, 2.5, 7).look(5.0, 2.5, 5.6).is(-4, 2, 6, 4, 2, 6);
+    }
+
+    @Test
+    void enleverUnMurVuParSonBoutOuUnSolParSaTranche() {
+        World w = floor().with(-5, 1, 7, 0, 4, 7);
+        new Player(w, 3.5, 1, 2.5).mode(Place.IN).press(1.0, 1.5, 7.5).look(-4.5, 3.5, 7).is(-5, 1, 7, 0, 3, 7);
+        new Player(w, 3.5, 1, 2.5).mode(Place.IN).press(-.5, 1.5, 7).look(-4.5, 3.5, 7).is(-5, 1, 7, -1, 3, 7);
+    }
+
+    /** Le mur du fond est fait : ceux des côtés le rejoignent, du pied près du joueur au haut de ce mur. */
+    @Test
+    void unMurQuiSEloigneRejointCeluiQuIlVise() {
+        World back = floor().with(-4, 1, 10, 5, 4, 10);
+        for (double[] at : new double[][] {{.5, .5}, {.5, -2.5}, {3.5, .5}}) {
+            new Player(back, at[0], 1, at[1]).press(-3.5, 1, 4.5).look(-3.5, 4.5, 10).is(-4, 1, 4, -4, 4, 9);
+        }
+        new Player(floor().with(-8, 1, 16, 8, 4, 16), 3.5, 1, -1.5).press(-.5, 1, .5).look(-.5, 4.5, 16).is(-1, 1, 0, -1, 4, 15);
+        // en longeant d'abord son pied
+        new Player(back, .5, 1, .5).press(-3.5, 1, 4.5).look(-3.5, 1, 9.5).look(-3.5, 4.5, 9.8).is(-4, 1, 4, -4, 4, 9);
+        // un pilier juste devant lui, dans l'axe d'un mur plus haut au loin
+        new Player(floor().with(-8, 1, 16, 8, 9, 16), .5, 1, .5).press(.5, 1, 6.5).look(.5, 4.5, 6.5).is(0, 1, 6, 0, 4, 6);
+        // une tour sans rien derrière
+        new Player(floor(), .5, 1, .5).press(.5, 1, 6.5).look(.5, 7.5, 6.5).is(0, 1, 6, 0, 7, 6);
+    }
+
+    /** Penché au bord d'une plateforme, il a cliqué son côté : un pont, que le terrain soit loin dessous ou absent. */
+    @Test
+    void unPontPasseAuDessusDuTerrain() {
+        for (int below : new int[] {-3, -8, -12, -60}) {
+            World w = platform().with(-14, below, 5, 14, below, 34);
+            double[] eye = {.5, 2.62, 5.25};
+            for (double[] to : new double[][] {{.5, 1, 9.5}, {3.5, 1, 11.5}, {-2.5, 1, 7.5}}) {
+                WorkZone z = new WorkZone(new UUID(0, 1), new int[] {0, 0, 4}, 2, 1, 5, false, true, Place.FILL, OPEN);
+                for (int i = 0; i < 3; i++) z.draw(eye, to(eye, to), w);
+                is(z, (int) Math.min(0, Math.floor(to[0])), 0, 5, (int) Math.max(0, Math.floor(to[0])), 0, (int) to[2]);
+            }
+        }
+        // d'une île à l'autre, à la même hauteur : du côté de l'une au dessus de l'autre, et l'inverse
+        World two = platform().with(-4, 0, 13, 4, 0, 18);
+        new Player(two, .5, 1, .5).press(.5, .5, 13).look(.5, 1, 4.5).is(0, 0, 4, 0, 0, 12);
+        new Player(two, .5, 1, 2.5).press(.5, 1, 4.5).look(.5, .5, 13).is(0, 0, 5, 0, 0, 12);
     }
 
     // ------------------------------------------------------------------ ce qui la borne
@@ -521,24 +621,45 @@ class WorkZoneTest {
         q.is(-7, 1, 5, -4, 1, 5);
     }
 
+    /** Une couche posée sur le sol : le regard suit le sol au-delà de son bord, à travers elle, comme quand il l'a dessinée. */
+    @Test
+    void leBordDUneCouchePoseeParTerre() {
+        for (double far : new double[] {9.5, 7.5}) {
+            Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 4.5).look(4.5, 1, far);
+            p.pull(new double[] {.5, 2, far + .4}, new double[] {.5, 1, far + 3});
+            p.is(-4, 1, 4, 4, 1, (int) far + 3);
+        }
+        // relâché trop tôt : il reprend au même endroit et continue
+        Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 4.5).look(4.5, 1, 9.5);
+        assertEquals(new Grip(3, 1, 1), p.pull(new double[] {4.5, 1, 9.5}, new double[] {4.5, 1, 12.5}));
+        p.is(-4, 1, 4, 4, 1, 12);
+        p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 4.5).look(3.5, 1, 7.5);
+        p.pull(new double[] {3.5, 1, 7.5}, new double[] {5.5, 1, 9.5});
+        p.is(-4, 1, 4, 5, 1, 9);
+    }
+
+    /** Un tas de terre vu de face : lever les yeux enfonce la zone, jusqu'où il y a quelque chose à enlever. */
+    @Test
+    void leverLesYeuxCreuse() {
+        World w = floor().with(-4, 1, 4, 4, 3, 9);
+        Player p = new Player(w, .5, 1, .5).mode(Place.IN).press(-3.5, 1.5, 4).look(4.5, 3.5, 4);
+        p.is(-4, 1, 4, 4, 3, 4);
+        p.pull(new double[] {.5, 2.5, 4}, new double[] {.5, 3, 4});
+        assertTrue(p.zone.max[2] > 4 && p.zone.max[2] < 9, Arrays.toString(p.zone.max));
+        p.pull(new double[] {.5, 2.5, 4}, new double[] {.5, 8, 4});
+        p.is(-4, 1, 4, 4, 3, 9);
+    }
+
     @Test
     void auMilieuCEstLEpaisseur() {
         Player p = new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 11.5);
         p.is(-5, 1, 3, 5, 1, 11);
-        assertTrue(p.pull(new double[] {.5, 2, 7.5}, new double[] {.5, 6, 7.5}).middle());
-        p.is(-5, 1, 3, 5, 5, 11);
+        assertTrue(p.pull(new double[] {.5, 1, 7.5}, new double[] {.5, 5.2, 7.5}).middle());
+        p.is(-5, 1, 3, 5, 4, 11);
         // un mur de face vient où le joueur montre le sol
         Player q = new Player(floor(), .5, 1, .5).press(-3.5, 1, 9.5).look(4.5, 6.5, 9.5);
         assertTrue(q.pull(new double[] {.5, 3, 9}, new double[] {.5, 1, 6}).middle());
         q.is(-4, 1, 6, 4, 6, 9);
-    }
-
-    @Test
-    void elleEstSousSesYeuxOuPas() {
-        Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 1, 9.5);
-        assertTrue(p.zone.seen(p.eye, p.at));
-        assertFalse(p.zone.seen(p.eye, new double[] {0, 0, -1}));
-        assertFalse(p.zone.seen(p.eye, new double[] {0, 1, 0}));
     }
 
     // ------------------------------------------------------------------ n'importe quoi

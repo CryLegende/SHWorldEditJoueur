@@ -50,10 +50,10 @@ final class StickSight {
      * Ce dont dépend l'image, en plus du regard.
      *
      * @param chosen le bloc choisi ; peut manquer s'il enlève
-     * @param zone   sa zone, si elle est montrée ; {@code drawn} : d'où et vers où il regardait en la finissant, tant que son clic est pour elle
+     * @param zone   sa zone, si elle est montrée : un clic est alors pour elle, et aucun bloc ne se montre ailleurs
      * @param area   les bords de son île, null s'il n'en a pas dans ce monde
      */
-    record Scene(World world, Mode mode, Material chosen, WorkZone zone, Location drawn, int[] area, double reach) {
+    record Scene(World world, Mode mode, Material chosen, WorkZone zone, int[] area, double reach) {
     }
 
     /** Où se tient le joueur et où il regarde, comme son jeu vient de le dire. */
@@ -78,9 +78,6 @@ final class StickSight {
 
     private record Unsure(Scene in, Aim aim) {
     }
-
-    /** La scène où il a détourné les yeux de la zone qu'il venait de finir. */
-    private volatile Scene turned;
 
     // à ce fil seulement
     private final List<PacketWrapper<?>> batch = new ArrayList<>();
@@ -177,11 +174,6 @@ final class StickSight {
         }
         unsure = null;
         return u.in == in ? u.aim : null;
-    }
-
-    /** Dans cette scène, il a détourné les yeux de la zone qu'il venait de finir. */
-    boolean turned(Scene s) {
-        return s != null && turned == s;
     }
 
     // ------------------------------------------------------------------ sa zone
@@ -321,12 +313,11 @@ final class StickSight {
         Location feet = player.isInsideVehicle() ? player.getLocation() : new Location(s.world, v.x, v.y, v.z);
         Location eyes = new Location(s.world, feet.getX(), feet.getY() + player.getEyeHeight(), feet.getZ(), v.yaw, v.pitch);
         Aim a = aim(s.world, eyes, s.reach);
-        Grip g = grip(s, eyes, a);
-        if (g != null) {
+        if (s.zone != null) {
+            display.light(grip(s.zone, eyes, a, s.reach), batch);
             a = null;
         }
         long now = System.nanoTime();
-        display.light(g, batch);
         int side = Math.round(v.yaw / 90) & 3;
         if (s == seenIn && (a == null ? seen == null : a.same(seen) && side == seenSide) && now - readAt < 900_000_000L) {
             return;
@@ -352,27 +343,10 @@ final class StickSight {
         return r == null || r.getHitBlock() == null || r.getHitBlockFace() == null ? null : new Aim(r.getHitBlock(), r.getHitBlockFace(), r.getHitPosition());
     }
 
-    private Grip grip(Scene s, Location eyes, Aim a) {
-        if (s.zone == null) {
-            return null;
-        }
-        boolean fresh = s.drawn != null && turned != s;
-        if (fresh && !stillThere(s.drawn, eyes)) {
-            turned = s;
-            fresh = false;
-        }
-        return grip(s.zone, fresh, eyes, a, s.reach);
-    }
-
-    /**
-     * Ce qu'il prendrait de cette zone en regardant là, null : il regarde ailleurs, ou un bloc la cache. De l'herbe devant elle ne la cache pas.
-     *
-     * @param fresh il vient de la dessiner et n'a pas détourné les yeux : même à côté, son clic est pour elle, tant qu'il la voit
-     */
-    static Grip grip(WorkZone zone, boolean fresh, Location eyes, Aim a, double reach) {
-        double[] eye = WorkZone.eye(eyes), look = WorkZone.look(eyes);
+    /** Ce qu'il prendrait de cette zone en regardant là, null : il regarde ailleurs, ou un bloc la cache. De l'herbe devant elle ne la cache pas. */
+    static Grip grip(WorkZone zone, Location eyes, Aim a, double reach) {
         double before = Double.POSITIVE_INFINITY;
-        if (!fresh && a != null) {
+        if (a != null) {
             Vector hit = a.point();
             if (a.block().isPassable()) {
                 RayTraceResult r = eyes.getWorld().rayTraceBlocks(eyes, eyes.getDirection(), reach, FluidCollisionMode.NEVER, true);
@@ -380,13 +354,7 @@ final class StickSight {
             }
             before = hit == null ? before : hit.distance(eyes.toVector()) + 0.2;
         }
-        Grip g = zone.grip(eye, look, before);
-        return g == null && fresh && zone.seen(eye, look) ? new Grip(zone.front(eye), 0, 0) : g;
-    }
-
-    /** Il n'a presque pas bougé, et regarde toujours par là. */
-    static boolean stillThere(Location then, Location now) {
-        return then.getWorld() == now.getWorld() && then.distanceSquared(now) < 4 && then.getDirection().dot(now.getDirection()) > 0.9945;
+        return zone.grip(WorkZone.eye(eyes), WorkZone.look(eyes), before);
     }
 
     /** Ce qu'un clic ferait là ; null : rien, ou bien un bloc à contenu que seul le fil principal peut ouvrir ({@link #unsure}). */

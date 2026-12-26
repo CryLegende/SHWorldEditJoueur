@@ -10,8 +10,9 @@ import java.util.UUID;
  * Une zone que le joueur dessine du regard : un rectangle, du bloc cliqué jusqu'où il regarde, dont il tire ensuite les bords et les faces.
  *
  * <p>Une seule règle : son coin est sous le viseur. S'il regarde le sol, elle est couchée ; plus haut, elle se dresse en mur, dans le plan qu'il voit le plus de
- * face. Un bloc plein arrête son regard, et la zone avec : elle ne passe ni derrière un mur, ni hors d'une pièce. Partie d'un mur, elle suit ce mur, ou se couche
- * devant lui quand il regarde à son pied.
+ * face, ou jusqu'au mur qu'il vise s'il est dans l'alignement. Un bloc plein arrête son regard, et la zone avec : elle ne passe ni derrière un mur, ni hors d'une
+ * pièce. Partie d'un côté, elle suit ce mur tant qu'il le regarde ; sinon elle en sort et va jusqu'au bloc qu'il vise, couchée s'il est à la même hauteur, debout
+ * sinon : une poutre, une porte, un plafond vu de l'intérieur.
  *
  * <p>Elle est à la place du bloc cliqué, ou contre sa face. Contre sa face, elle redescend dans le plan de ce bloc dès qu'il y manque des blocs : une plateforme
  * s'agrandit, un trou se bouche, un mur monte, d'où qu'il soit parti.
@@ -34,6 +35,10 @@ final class WorkZone {
     private static final int CALM = 4, LATELY = 20;
     /** La part de cases libres qui la fait descendre dans le plan du bloc cliqué, et celle où elle y reste ; si le coin visé est libre, bien moins suffit. */
     private static final double HOLES = 0.12, STILL_HOLES = 0.09, CORNER = 0.03, STILL_CORNER = 0.02;
+    /** Viser un bloc à une case près de l'alignement compte plus que passer dans le vide : entre 1 et 2. */
+    private static final double AIR = 1.2;
+    /** De face, lever les yeux enfonce la face tenue : d'une rangée tous les tant de radians, passé les premiers. */
+    private static final double DEEPER = Math.toRadians(2.5), LIFTS = Math.toRadians(2);
     /** Cases lues au plus pour en juger. */
     private static final int SAMPLE = 256;
     /** Un bord se prend jusqu'à tant de blocs vers l'intérieur, ou à cet angle près (radians) quand il est loin. */
@@ -124,21 +129,22 @@ final class WorkZone {
     /** La case devant cette face, comptée depuis le bloc cliqué : l'herbe qu'on enlève est elle-même devant le sol qui la porte. */
     private final int ahead;
     private final Place place;
-    /** Un mur dressé depuis un sol, et l'axe qu'il coupe ; {@code turning} : depuis combien de ticks le regard demande l'inverse. */
-    private boolean wall;
-    private int wallAxis = -1, turning;
+    /** L'axe que coupe son plan : elle est couchée (1), ou debout. {@code turning} : depuis combien de ticks le regard en demande un autre. */
+    private int cuts, turning;
+    /** Où est ce plan le long de cet axe : le coin y suit le regard, et ses bords s'y tirent ensuite. */
+    private double plane;
     /** La dernière ligne ou le dernier rectangle resté immobile au sol, et depuis combien de ticks. Si un mur s'y dresse : son axe et son bout. */
     private int[] rest;
     private int calm, since, line = -1, lineEnd;
-    /** Contre un côté, regarder plus bas que la première rangée la couche ; faux quand le mur visé continue dessous : le regard le suit. */
+    /** D'un côté, passer sous la première rangée la couche ; faux quand le mur visé continue dessous : le regard le suit. */
     private final boolean lies;
-    /** Couchée devant le côté cliqué. */
-    private boolean out;
     /** Contre la face, mais redescendue dans le plan du bloc cliqué. */
     private boolean continues;
     /** Où il regardait au tick d'avant (hauteur), pour savoir s'il lève les yeux. */
     private double seen = Double.NaN;
     private Cut cut;
+    /** L'axe de la face du bloc qui vient d'arrêter le regard, -1 : aucun. */
+    private int stoppedBy = -1;
     /** La première case, et celle d'en face. */
     private final int[] start, end;
     final int[] min = new int[3], max = new int[3];
@@ -168,6 +174,8 @@ final class WorkZone {
         start = clicked.clone();
         if (place.front()) start[axis] += ahead;
         end = start.clone();
+        cuts = axis;
+        plane = surface;
         box();
     }
 
@@ -178,6 +186,8 @@ final class WorkZone {
         System.arraycopy(end, 0, z.end, 0, 3);
         System.arraycopy(min, 0, z.min, 0, 3);
         System.arraycopy(max, 0, z.max, 0, 3);
+        z.cuts = cuts;
+        z.plane = plane;
         return z;
     }
 
@@ -244,13 +254,6 @@ final class WorkZone {
         return c;
     }
 
-    /** Elle est devant ses yeux : ni derrière lui, ni hors de son écran. */
-    boolean seen(double[] eye, double[] look) {
-        double[] near = new double[3], c = corner();
-        for (int i = 0; i < 3; i++) near[i] = (min[i] + max[i] + 1) / 2.0;
-        return toward(eye, look, c) > 0.86 || toward(eye, look, near) > 0.86;
-    }
-
     /** Le cosinus de l'angle entre son regard et ce point. */
     private static double toward(double[] eye, double[] look, double[] p) {
         double dot = 0, n = 0;
@@ -269,7 +272,7 @@ final class WorkZone {
 
     /** C'est un mur dressé depuis un sol. */
     boolean stands() {
-        return wall;
+        return axis == 1 && cuts != 1;
     }
 
     /** Ce qui l'a arrêtée avant le point qu'il regarde, null : rien. */
@@ -306,20 +309,20 @@ final class WorkZone {
     /** Partie d'un sol (ou d'un plafond) : couchée, ou dressée en mur. Rend faux tant que le regard ne dit rien de net : elle reste comme elle est. */
     private boolean fromFloor(double[] eye, double[] look, Hit hit, View view) {
         int says = says(eye, look, hit, view);
-        boolean climbs = (look[1] - seen) * sign > CLIMBS && look[1] * sign > NEAR_HORIZON;
+        boolean wall = cuts != 1, climbs = (look[1] - seen) * sign > CLIMBS && look[1] * sign > NEAR_HORIZON;
         seen = look[1];
         since++;
         if (says != 0 && says > 0 != wall) {
             if (++turning < (wall ? TO_FLOOR : TO_WALL)) return false;
-            wall = !wall;
-            if (wall) stand();
+            if (!wall) stand();
         } else if (!wall && climbs) {
             // il lève les yeux vers un mur : le sol l'attend où il en était, sans filer jusqu'à l'horizon
             turning = 0;
             return false;
         }
+        if (says == 0 ? wall : says > 0) return raise(eye, look, hit, view, !wall);
         turning = 0;
-        return wall ? raise(eye, look, hit) : spread(eye, look, hit);
+        return spread(eye, look, hit);
     }
 
     /** Ce que demande son regard : 1, un mur ; -1, un sol ; 0, l'un comme l'autre. */
@@ -353,11 +356,15 @@ final class WorkZone {
     /** Couchée sur le sol. */
     private boolean spread(double[] eye, double[] look, Hit hit) {
         begin(place.front());
+        cuts = 1;
+        plane = surface;
         int x = end[0], z = end[2];
-        double[] p = meet(eye, look, 1, surface, hit);
+        // la tranche d'une autre plateforme à la même hauteur : le pont va jusqu'à elle
+        boolean across = place.fills() && hit != null && hit.axis != 1 && cell(eye, look, hit, 1)[1] == clicked[1];
+        double[] p = across ? touched(eye, look, hit, hit.far) : meet(eye, look, 1, surface, hit);
         end[1] = start[1];
-        end[0] = follow(0, p, hit);
-        end[2] = follow(2, p, hit);
+        end[0] = follow(0, p);
+        end[2] = follow(2, p);
         calm = x == end[0] && z == end[2] ? calm + 1 : 0;
         if (calm >= CALM) {
             rest = end.clone();
@@ -374,7 +381,7 @@ final class WorkZone {
 
     /** Il lève les yeux : la ligne qu'il vient de tracer au sol portera le mur. Sinon il fera face au joueur. */
     private void stand() {
-        wallAxis = line = -1;
+        line = -1;
         if (rest == null || since > LATELY) return;
         int dx = Math.abs(rest[0] - clicked[0]), dz = Math.abs(rest[2] - clicked[2]);
         if (Math.min(dx, dz) > 0 || Math.max(dx, dz) < 2) return;
@@ -382,37 +389,70 @@ final class WorkZone {
         lineEnd = rest[line];
     }
 
-    /** Dressée en mur sur le sol. Rend faux s'il regarde là où aucun mur ne passe. */
-    private boolean raise(double[] eye, double[] look, Hit hit) {
-        int cuts = line >= 0 ? 2 - line : facing(eye, look, hit), along = 2 - cuts;
-        if (cuts < 0) return false;
-        wallAxis = cuts;
-        // il se dresse sur son sol ; la dalle qu'il complète en est la première rangée
+    /** Dressée en mur sur le sol. Rend faux s'il regarde là où aucun mur ne passe. {@code rises} : elle était couchée. */
+    private boolean raise(double[] eye, double[] look, Hit hit, View view, boolean rises) {
+        int wants = line >= 0 ? 2 - line : facing(eye, look, hit, view);
+        if (wants < 0) return false;
+        // elle ne se retourne pas pour un regard qui ne fait que passer
+        if (!rises && wants != cuts && ++turning < TO_FLOOR) return false;
+        turning = 0;
+        cuts = wants;
+        plane = clicked[cuts] + 0.5;
+        int along = 2 - cuts;
+        // elle se dresse sur son sol ; la dalle qu'elle complète en est la première rangée
         begin(place != Place.ADD);
         end[cuts] = start[cuts];
-        double plane = clicked[cuts] + 0.5, t = (plane - eye[cuts]) / look[cuts];
+        double t = (plane - eye[cuts]) / look[cuts];
         double[] p;
         if (line >= 0 && (!(t > 0) || t > limits.reach || Math.abs(look[cuts]) < 0.08 * Math.hypot(look[0], look[2]))) {
             // vue par la tranche : sa longueur ne bouge plus, sa hauteur suit au-dessus de son bout
             double far = Math.hypot(plane - eye[cuts], lineEnd + 0.5 - eye[along]) / Math.max(1e-6, Math.hypot(look[0], look[2]));
+            stoppedBy = -1;
             p = new double[] {0, eye[1] + look[1] * Math.min(far, hit == null ? limits.reach : hit.far), 0};
             p[along] = lineEnd + 0.5;
         } else {
             p = meet(eye, look, cuts, plane, hit);
         }
-        end[along] = follow(along, p, hit);
-        end[1] = follow(1, p, hit);
+        end[along] = follow(along, p);
+        end[1] = follow(1, p);
         if ((end[1] - start[1]) * sign < 0) end[1] = start[1];
         return true;
     }
 
     /** L'axe que coupe le mur : de ceux que son regard traverse devant lui, celui qu'il voit le plus de face. -1 : aucun. */
-    private int facing(double[] eye, double[] look, Hit hit) {
+    private int facing(double[] eye, double[] look, Hit hit, View view) {
+        int joined = joined(eye, look, hit, view);
+        if (joined >= 0) return joined;
         double x = faced(eye, look, 0, hit), z = faced(eye, look, 2, hit);
-        // il ne change de sens que nettement
-        if (wallAxis == 0) x *= 1.25;
-        if (wallAxis == 2) z *= 1.25;
+        // elle ne change de sens que nettement
+        if (cuts == 0) x *= 1.25;
+        if (cuts == 2) z *= 1.25;
         return x == 0 && z == 0 ? -1 : x > z ? 0 : 2;
+    }
+
+    /**
+     * Il vise le haut ou le bout d'un mur qui est dans l'alignement du bloc cliqué : le sien va le rejoindre, même s'il s'éloigne de lui. Au milieu d'un mur, rien
+     * ne le dit : il monte peut-être un pilier devant.
+     *
+     * @return l'axe que coupe ce mur, -1 : il ne vise rien de tel
+     */
+    private int joined(double[] eye, double[] look, Hit hit, View view) {
+        if (hit == null || hit.axis == 1) return -1;
+        int[] near = cell(eye, look, hit, 1), wall = cell(eye, look, hit, -1);
+        int i = 2 - hit.axis;
+        if (near[i] != clicked[i] || Math.abs(near[hit.axis] - clicked[hit.axis]) < 2) return -1;
+        return free(view, wall, 1, sign) || !free(view, near, 1, sign) || free(view, wall, i, 1) || free(view, wall, i, -1) ? i : -1;
+    }
+
+    private static boolean free(View view, int[] c, int i, int by) {
+        return view.free(c[0] + (i == 0 ? by : 0), c[1] + (i == 1 ? by : 0), c[2] + (i == 2 ? by : 0));
+    }
+
+    /** La case libre devant la face que touche ce regard (1), ou le bloc touché (-1). */
+    private static int[] cell(double[] eye, double[] look, Hit hit, int side) {
+        int[] c = new int[3];
+        for (int i = 0; i < 3; i++) c[i] = (int) Math.floor(eye[i] + look[i] * hit.far + (i == hit.axis ? side * hit.sign * 0.01 : 0));
+        return c;
     }
 
     private double faced(double[] eye, double[] look, int i, Hit hit) {
@@ -420,34 +460,88 @@ final class WorkZone {
         return !(t > 0) || t > limits.reach ? 0 : hit != null && hit.far < t - 0.6 ? Math.abs(look[i]) / 2 : Math.abs(look[i]);
     }
 
-    /** Partie d'un côté : dans le plan de ce mur, ou couchée devant lui. */
+    /** Partie d'un côté : dans le plan de ce mur, ou sortie de lui. Rend faux tant que le regard ne dit rien de net. */
     private boolean fromSide(double[] eye, double[] look, Hit hit) {
-        boolean before = out;
-        out = place.front() && lies && below(eye, look);
         begin(place.front());
-        if (out && !before) System.arraycopy(start, 0, end, 0, 3);
-        if (!out) {
-            double[] p = meet(eye, look, axis, surface, hit);
-            for (int i = 0; i < 3; i++) end[i] = i == axis ? start[i] : follow(i, p, hit);
-            return true;
+        int wants = leaves(eye, look, hit);
+        if (wants < 0) return false;
+        if (wants != cuts) {
+            // elle ne se retourne pas pour un regard qui ne fait que passer
+            if (++turning < TO_FLOOR) return false;
+            cuts = wants;
+            System.arraycopy(start, 0, end, 0, 3);
         }
-        end[1] = start[1];
-        // le regard ne descend plus jusque là : le coin l'attend où il en était
-        if (!((clicked[1] - eye[1]) / look[1] > 0)) return true;
-        double[] p = meet(eye, look, 1, clicked[1], hit);
-        end[0] = follow(0, p, hit);
-        end[2] = follow(2, p, hit);
-        if ((end[axis] - start[axis]) * sign < 0) end[axis] = start[axis];
+        turning = 0;
+        boolean above = eye[1] > start[1] + 0.5;
+        plane = cuts == axis ? surface : cuts == 1 ? start[1] + (above ? 1 : 0) : start[cuts] + 0.5;
+        double[] p;
+        if (cuts != axis && hit != null && (off(eye, look, hit, cuts) <= 1 || !crosses(eye, look, cuts, start[cuts] + 0.5, hit.far))) {
+            // jusqu'au bloc qu'il vise
+            p = touched(eye, look, hit, hit.far);
+            if (cuts == 1 && hit.axis == 1) plane = Math.round(p[1]);
+        } else {
+            p = meet(eye, look, cuts, plane, hit);
+        }
+        for (int i = 0; i < 3; i++) end[i] = i == cuts ? start[i] : follow(i, p);
+        // sortie de cette face, elle ne passe pas derrière ; à la place des blocs, si
+        if (place.front() && cuts != axis && (end[axis] - start[axis]) * sign < 0) end[axis] = start[axis];
         return true;
     }
 
-    /** Vu d'en haut, son regard passe sous la première rangée du côté cliqué, ou ne le croise plus : il regarde devant ce côté. */
-    private boolean below(double[] eye, double[] look) {
-        if (eye[1] < clicked[1]) return false;
-        // il a avancé jusque derrière cette face
-        if ((eye[axis] - surface) * sign <= 0) return true;
-        double t = (surface - eye[axis]) / look[axis];
-        return !(t > 0) || eye[1] + look[1] * t < clicked[1] - 0.05;
+    /**
+     * L'axe que coupe une zone partie d'un côté. Tant qu'il regarde vers ce mur, le sien : une épaisseur contre lui, ses rangs manquants. S'il regarde ailleurs, la
+     * zone sort de la face jusqu'au bloc qu'il vise, ou là où son regard passe : couchée si c'est à la même hauteur, debout sinon.
+     *
+     * @return -1 : son regard ne dit rien
+     */
+    private int leaves(double[] eye, double[] look, Hit hit) {
+        int beside = 2 - axis;
+        boolean toward = (eye[axis] - surface) * sign > 0 && look[axis] * sign < -1e-6;
+        double t = toward ? (surface - eye[axis]) / look[axis] : Double.POSITIVE_INFINITY;
+        if (!place.front() && hit != null) {
+            // à la place des blocs : ceux du même mur, du même sol que le bloc cliqué
+            int[] block = cell(eye, look, hit, -1);
+            if (hit.axis != axis && block[hit.axis] == start[hit.axis]) return hit.axis;
+            if (toward) return axis;
+        }
+        if (hit == null || hit.far > t - 0.05) {
+            if (!toward) return drifts(eye, look, beside);
+            return lies && place.front() && eye[1] >= clicked[1] && eye[1] + look[1] * t < clicked[1] - 0.05 ? 1 : axis;
+        }
+        double up = off(eye, look, hit, 1), aside = off(eye, look, hit, beside);
+        if (hit.axis == 1 && toward) return up == 0 ? 1 : axis;
+        boolean over = crosses(eye, look, 1, start[1] + 0.5, hit.far), past = crosses(eye, look, beside, start[beside] + 0.5, hit.far);
+        if (toward) {
+            double along = Math.max(0, off(eye, look, hit, axis) - 1);
+            if (along <= up && along <= aside) return axis;
+        }
+        // penché au-dessus du vide, il voit un sol bien plus bas : c'est un pont qu'il lance
+        if (over && up > 1 && eye[1] > start[1] + 0.5) return 1;
+        // il vise plus loin que ces deux plans, à travers le vide
+        if (over && past && up > 1 && aside > 1) return drifts(eye, look, beside);
+        up = over ? Math.min(up, AIR) : up;
+        aside = past ? Math.min(aside, AIR) : aside;
+        return up <= aside ? 1 : beside;
+    }
+
+    /** Dans le vide : couchée s'il regarde plus bas qu'elle, sinon dans le plan qu'il voit le plus de face. */
+    private int drifts(double[] eye, double[] look, int beside) {
+        boolean flat = crosses(eye, look, 1, start[1] + 0.5, limits.reach), across = crosses(eye, look, beside, start[beside] + 0.5, limits.reach);
+        if (eye[1] > start[1] + 0.5 && (flat || look[1] < -DOWN)) return 1;
+        if (flat && across) return Math.abs(look[1]) > Math.abs(look[beside]) ? 1 : beside;
+        return flat ? 1 : across ? beside : -1;
+    }
+
+    /** De combien de cases ce qu'il vise s'écarte de la première, le long de cet axe. Un sol à la même hauteur que le bloc cliqué est dans son plan. */
+    private int off(double[] eye, double[] look, Hit hit, int i) {
+        int near = Math.abs(cell(eye, look, hit, 1)[i] - start[i]);
+        return i == 1 && hit.axis == 1 || !place.front() ? Math.min(near, Math.abs(cell(eye, look, hit, -1)[i] - start[i])) : near;
+    }
+
+    /** Son regard traverse ce plan devant lui, avant cette distance. */
+    private static boolean crosses(double[] eye, double[] look, int i, double plane, double before) {
+        double t = (plane - eye[i]) / look[i];
+        return t > 0 && t < before;
     }
 
     /** Où son regard arrive dans ce plan ; devant le bloc plein qui l'arrête avant ; au plus loin de ce côté s'il n'y arrive pas. */
@@ -455,12 +549,17 @@ final class WorkZone {
         double t = (plane - eye[axis]) / look[axis];
         boolean beyond = !(t > 0) || t > limits.reach;
         if (beyond) t = limits.reach;
-        boolean stopped = hit != null && hit.far < t - 0.02;
-        if (stopped) t = hit.far;
-        else if (beyond) cut = Cut.FAR;
-        double[] p = {eye[0] + look[0] * t, eye[1] + look[1] * t, eye[2] + look[2] * t};
-        // du côté libre de la face touchée
-        if (stopped) p[hit.axis] += hit.sign * 0.01;
+        if (hit != null && hit.far < t + 0.02) return touched(eye, look, hit, Math.min(t, hit.far));
+        if (beyond) cut = Cut.FAR;
+        stoppedBy = -1;
+        return new double[] {eye[0] + look[0] * t, eye[1] + look[1] * t, eye[2] + look[2] * t};
+    }
+
+    /** Là où un bloc l'arrête, du côté libre de la face touchée. */
+    private double[] touched(double[] eye, double[] look, Hit hit, double far) {
+        stoppedBy = hit.axis;
+        double[] p = {eye[0] + look[0] * far, eye[1] + look[1] * far, eye[2] + look[2] * far};
+        p[hit.axis] += hit.sign * 0.01;
         return p;
     }
 
@@ -471,9 +570,10 @@ final class WorkZone {
     private void level(View view) {
         boolean was = continues;
         continues = false;
-        if (!place.fills() || out) return;
-        int u = wall ? 2 - wallAxis : axis == 0 ? 1 : 0, v = wall ? wallAxis : axis == 2 ? 1 : 2;
-        double free = free(view, u, v);
+        boolean wall = stands();
+        if (!place.fills() || cuts != axis && !wall) return;
+        int u = wall ? 2 - cuts : axis == 0 ? 1 : 0, v = wall ? cuts : axis == 2 ? 1 : 2;
+        double free = share(view, u, v, wall);
         int[] c = end.clone();
         c[axis] = clicked[axis];
         boolean corner = view.free(c[0], c[1], c[2]);
@@ -487,7 +587,7 @@ final class WorkZone {
     }
 
     /** La part de cases libres du rectangle, au niveau du bloc cliqué : toutes s'il est petit, sinon assez, bien réparties. */
-    private double free(View view, int u, int v) {
+    private double share(View view, int u, int v, boolean wall) {
         int lowU = Math.min(start[u], end[u]), lowV = Math.min(start[v], end[v]), wide = Math.abs(end[u] - start[u]) + 1, deep = wall ? 1 : Math.abs(end[v] - start[v]) + 1;
         int all = wide * deep, read = Math.min(all, SAMPLE), free = 0;
         int[] c = clicked.clone();
@@ -518,10 +618,9 @@ final class WorkZone {
     }
 
     /** La case où est ce point, le long de cet axe. Une case n'est quittée que lorsque le regard a nettement franchi son bord, ou touche un bloc plein. */
-    private int follow(int i, double[] p, Hit hit) {
+    private int follow(int i, double[] p) {
         int from = Math.clamp(end[i], start[i] - limits.side + 1, start[i] + limits.side - 1);
-        boolean stopped = hit != null && hit.axis == i;
-        int n = !stopped && p[i] > from - 0.10 && p[i] < from + 1.10 ? from : Math.clamp((int) Math.floor(p[i]), start[i] - limits.side + 1, start[i] + limits.side - 1);
+        int n = stoppedBy != i && p[i] > from - 0.10 && p[i] < from + 1.10 ? from : Math.clamp((int) Math.floor(p[i]), start[i] - limits.side + 1, start[i] + limits.side - 1);
         return bound(i, n, start[i]);
     }
 
@@ -544,27 +643,53 @@ final class WorkZone {
      */
     Grip grip(double[] eye, double[] look, double before) {
         int f = face(eye, look, before);
+        // une seule rangée posée devant lui se tient par la face qu'il voit ; plus large, par la ligne où il l'a dessinée
+        if (side(cuts) == 1 && !(f >= 0 && cuts == 1 && f / 2 != 1 && side(f / 2) == 1)) {
+            Grip g = around(cuts, plane, eye, look, before, f >= 0);
+            if (g != null) return g;
+        }
         if (f >= 0) return on(f, eye, look);
         Grip best = null;
         double closest = -1;
         for (int i = 0; i < 3; i++) {
-            boolean high = eye[i] > max[i] + 1;
-            double t = ((high ? max[i] + 1 : min[i]) - eye[i]) / look[i];
-            if (!high && eye[i] >= min[i] || !(t > 0) || t > before) continue;
-            double beside = 0;
-            double[] near = new double[3];
-            for (int k = 0; k < 3; k++) {
-                double p = eye[k] + look[k] * t;
-                near[k] = Math.clamp(p, min[k], max[k] + 1);
-                if (k != i) beside = Math.max(beside, Math.abs(p - near[k]));
-            }
-            double angle = toward(eye, look, near);
-            if (angle > closest && (beside <= BESIDE || angle > OVER_VOID && (Double.isInfinite(before) || beside <= OVER_SOLID))) {
+            if (eye[i] >= min[i] && eye[i] <= max[i] + 1) continue;
+            Grip g = around(i, eye[i] > max[i] + 1 ? max[i] + 1 : min[i], eye, look, before, false);
+            double angle = g == null ? -1 : toward(eye, look, nearest(i, eye[i] > max[i] + 1 ? max[i] + 1 : min[i], eye, look));
+            if (angle > closest) {
                 closest = angle;
-                best = on(i * 2 + (high ? 0 : 1), eye, look);
+                best = g;
             }
         }
         return best;
+    }
+
+    /** Le point de la zone, dans ce plan, le plus proche de là où son regard le traverse. */
+    private double[] nearest(int i, double plane, double[] eye, double[] look) {
+        double t = (plane - eye[i]) / look[i];
+        double[] p = new double[3];
+        for (int k = 0; k < 3; k++) p[k] = k == i ? plane : Math.clamp(eye[k] + look[k] * t, min[k], max[k] + 1);
+        return p;
+    }
+
+    /** Ce qu'il prend de la zone dans ce plan ; null : son regard ne le traverse pas, ou trop loin d'elle. {@code touches} : il passe par la zone elle-même. */
+    private Grip around(int i, double plane, double[] eye, double[] look, double before, boolean touches) {
+        double t = (plane - eye[i]) / look[i];
+        if (!(t > 0) || t > before && !touches) return null;
+        double[] near = nearest(i, plane, eye, look);
+        double beside = 0;
+        for (int k = 0; k < 3; k++) if (k != i) beside = Math.max(beside, Math.abs(eye[k] + look[k] * t - near[k]));
+        if (!touches && beside > BESIDE && (toward(eye, look, near) < OVER_VOID || !Double.isInfinite(before) && beside > OVER_SOLID)) return null;
+        Grip g = new Grip(i * 2 + (eye[i] > plane ? 0 : 1), 0, 0);
+        int a = near(g.first(), eye, look, t), b = near(g.second(), eye, look, t);
+        // il passe par la zone : une seule rangée n'a pas de bord sur sa largeur
+        if (touches && side(g.first()) == 1) a = 0;
+        if (touches && side(g.second()) == 1) b = 0;
+        return new Grip(a == 0 && b == 0 ? g.face : edgeFace(i, plane, g.face), a, b);
+    }
+
+    /** La face de la zone qui est dans ce plan : c'est là que le bord tenu se voit. */
+    private int edgeFace(int i, double plane, int face) {
+        return plane >= max[i] + 0.99 ? i * 2 : plane <= min[i] + 0.01 ? i * 2 + 1 : face;
     }
 
     /** Ce qui compte d'un déplacement le long de cet axe, vu par lui : presque rien quand il regarde dans ce sens. */
@@ -585,20 +710,6 @@ final class WorkZone {
         int n = side(k);
         double m = n < 2 ? 0 : n < 5 ? 0.3 * n : Math.clamp(AIMED * t / across(look[k]), EDGE, Math.max(EDGE, n / 3.0));
         return p < min[k] + m ? -1 : p > max[k] + 1 - m ? 1 : 0;
-    }
-
-    /** La plus grande des faces tournées vers lui. */
-    int front(double[] eye) {
-        int best = 2, area = 0;
-        for (int i = 0; i < 3; i++) {
-            int a = cells() / side(i);
-            boolean high = eye[i] > max[i] + 1;
-            if (a > area && (high || eye[i] < min[i])) {
-                area = a;
-                best = i * 2 + (high ? 0 : 1);
-            }
-        }
-        return best;
     }
 
     /** La face par où entre son regard (par où il sort, s'il est dedans), avant cette distance ; -1 : il regarde à côté. */
@@ -629,9 +740,12 @@ final class WorkZone {
     void take(Grip g, double[] eye, double[] look) {
         held = g;
         int i = g.face / 2;
-        double[] p = meet(eye, look, i, g.face % 2 == 0 ? max[i] + 1 : min[i], null);
+        // une seule épaisseur se prend là où elle a été dessinée : le sol qu'il voit à travers elle
+        pullAt = i == cuts && side(i) == 1 ? plane : g.face % 2 == 0 ? max[i] + 1 : min[i];
+        double[] p = meet(eye, look, i, pullAt, null);
         for (int k = 0; k < 3; k++) p[k] = Math.clamp(p[k], min[k], max[k] + 1);
         grip = p;
+        heldLook = look[1];
         heldMin = min.clone();
         heldMax = max.clone();
         heldAt = new int[3];
@@ -641,15 +755,15 @@ final class WorkZone {
         cut = null;
     }
 
-    /** La case de la face que montre son regard, pendant qu'il en tire un bord. */
+    /** La case de la face que montre son regard, pendant qu'il en tire un bord ; le plan où il le tire ; la hauteur de son regard quand il l'a prise. */
     private int[] at;
+    private double pullAt, heldLook;
 
     /** Ce qu'il tient suit son regard. À appeler à chaque tick ; rend vrai si la zone a changé. */
     boolean pull(double[] eye, double[] look, View view) {
         cut = null;
-        if (held.middle()) return thicken(eye, look);
-        int i = held.face / 2;
-        double[] p = meet(eye, look, i, held.face % 2 == 0 ? heldMax[i] + 1 : heldMin[i], view.hit(eye, look, limits.reach));
+        if (held.middle()) return thicken(eye, look, view);
+        double[] p = meet(eye, look, held.face / 2, pullAt, view.hit(eye, look, limits.reach));
         boolean changed = slide(held.first(), held.a, p) | slide(held.second(), held.b, p);
         grip = p;
         return changed;
@@ -678,9 +792,16 @@ final class WorkZone {
     }
 
     /** La face tenue suit le regard, le long de son axe. Passée de l'autre côté, elle creuse au lieu de monter : la rangée d'en face reste toujours dans la zone. */
-    private boolean thicken(double[] eye, double[] look) {
+    private boolean thicken(double[] eye, double[] look, View view) {
         int i = held.face / 2;
         boolean high = held.face % 2 == 0;
+        double lifted = facing ? Math.asin(Math.clamp(look[1], -1, 1)) - Math.asin(Math.clamp(heldLook, -1, 1)) - LIFTS : 0;
+        if (lifted > 0) {
+            // un mur bien en face de lui ne dit pas jusqu'où aller derrière : lever les yeux l'enfonce, rangée par rangée
+            int far = high ? heldMin[i] : heldMax[i], way = high ? -1 : 1, more = (int) Math.ceil(lifted / DEEPER);
+            for (int k = 1; !place.front() && k <= more; k++) if (empty(view, i, far + way * k)) more = k - 1;
+            return reach(i, high ? heldMax[i] : heldMin[i], way * (heldMax[i] - heldMin[i] + more));
+        }
         double v = target(eye, look, i, high);
         if (Double.isNaN(v)) return false;
         double from = high ? heldMax[i] + 1 : heldMin[i];
@@ -693,10 +814,23 @@ final class WorkZone {
         return reach(i, base, Math.abs(wants - now) < 0.62 ? now : (int) Math.rint(wants));
     }
 
+    /** Il n'y a rien à enlever dans cette rangée-là. */
+    private boolean empty(View view, int i, int at) {
+        int u = i == 0 ? 1 : 0, v = i == 2 ? 1 : 2, read = 0;
+        int[] c = new int[3];
+        c[i] = at;
+        for (c[u] = min[u]; c[u] <= max[u]; c[u]++) {
+            for (c[v] = min[v]; c[v] <= max[v]; c[v]++) {
+                if (!view.free(c[0], c[1], c[2]) || ++read > SAMPLE) return false;
+            }
+        }
+        return true;
+    }
+
     /** Où le regard veut cette face, le long de son axe. NaN : il ne le dit pas. */
     private double target(double[] eye, double[] look, int i, boolean high) {
         double from = high ? heldMax[i] + 1 : heldMin[i];
-        // de face, un regard ne dit pas de combien un mur s'avance : le joueur montre le sol où il doit venir
+        // de face, un regard ne dit pas de combien un mur s'avance : le joueur montre le sol où il doit venir ; vers le fond, voir {@link #thicken}
         if (facing) {
             if (look[1] > -0.02) return from;
             double p = eye[i] + look[i] * (heldMin[1] - eye[1]) / look[1];

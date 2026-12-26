@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 import com.github.retrooper.packetevents.PacketEvents;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
+import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
@@ -27,6 +28,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayDeque;
@@ -62,6 +64,7 @@ public final class StickManager implements Listener, BuildSticks {
     /** Les zones des joueurs partis, et jusqu'à quand. */
     private final Map<UUID, Kept> kept = new ConcurrentHashMap<>();
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
+    private final boolean vault = Bukkit.getPluginManager().getPlugin("Vault") != null;
     private final StickPackets packets = new StickPackets(this);
     private BukkitTask task;
     /** Le fil des aperçus ({@link StickSight}). */
@@ -119,7 +122,7 @@ public final class StickManager implements Listener, BuildSticks {
             Thread.currentThread().interrupt();
         }
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof StickMenu) {
+            if (StickMenu.ours(player.getOpenInventory().getTopInventory())) {
                 player.closeInventory();
             }
         }
@@ -129,6 +132,12 @@ public final class StickManager implements Listener, BuildSticks {
     public void reload() {
         items.convert();
         sessions.values().forEach(StickSession::dirty);
+        // une recharge ouverte montrerait les anciens prix
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (StickMenu.ours(player.getOpenInventory().getTopInventory())) {
+                player.closeInventory();
+            }
+        }
     }
 
     SHWorldEditJoueur plugin() {
@@ -141,6 +150,15 @@ public final class StickManager implements Listener, BuildSticks {
 
     ZoneEditor editor() {
         return editor;
+    }
+
+    /** Les SHCoins des joueurs, null sans Vault ou sans plugin d'argent : la recharge n'est alors pas proposée. */
+    Economy money() {
+        if (!vault) {
+            return null;
+        }
+        RegisteredServiceProvider<Economy> found = plugin.getServer().getServicesManager().getRegistration(Economy.class);
+        return found == null ? null : found.getProvider();
     }
 
     StickItems items() {

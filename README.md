@@ -35,6 +35,7 @@ Utilisé sur : **Opale**.
 - Une zone se dessine sans avoir les blocs. Le clic pose ce que le joueur a, et la zone attend la suite. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
 - Marches, dalles et bûches se posent dans le bon sens ; clôtures, murets, vitres et angles d'escalier se relient.
 - L'île et son privilège, le nombre de blocs par clic de chaque groupe, les blocs interdits, les objets rendus et le délai pour défaire se règlent dans `config.yml`. Les blocs viennent aussi des autres pages d'inventaire.
+- Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
 - Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
 - Il ne sert ni d'ingrédient, ni d'outil, ni d'objet à enchanter. De plus loin que d'habitude, il n'ouvre ni coffre ni porte.
 - Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence et se finit alors par un clic, accroupi.

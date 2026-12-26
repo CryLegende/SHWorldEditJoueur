@@ -2,6 +2,7 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
 import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.socle.Voile;
 import org.bukkit.Material;
@@ -10,6 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
@@ -21,12 +23,12 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser, remplacer ou enlever, le bloc à poser, et défaire la dernière fois. Le joueur clique un bloc de son
+ * La fenêtre d'un BuildStick (accroupi + clic gauche) : poser, remplacer ou enlever, le bloc à poser, recharger, et défaire la dernière fois. Le joueur clique un bloc de son
  * propre inventaire pour le choisir ; l'objet ne bouge pas.
  */
 final class StickMenu implements InventoryHolder {
 
-    private static final int SET = 10, REPLACE = 11, REMOVE = 12, BLOCK = 14, UNDO = 16;
+    private static final int SET = 10, REPLACE = 11, REMOVE = 12, BLOCK = 14, REFILL = 15, UNDO = 16;
 
     private final StickManager manager;
     private final ConfigManager config;
@@ -62,13 +64,18 @@ final class StickMenu implements InventoryHolder {
             return false;
         }
         for (int i = 0; i < 27; i++) {
-            inventory.setItem(i, pane(i == 13 || i == 15 ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+            inventory.setItem(i, pane(i == 13 || i == REFILL ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
         }
         inventory.setItem(SET, mode(StickSession.Mode.SET));
         inventory.setItem(REPLACE, mode(StickSession.Mode.REPLACE));
         inventory.setItem(REMOVE, mode(StickSession.Mode.REMOVE));
         inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("aimed"), "stick-menu-aimed", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null));
         inventory.setItem(UNDO, icon(config.getSticks().icon("undo"), "stick-menu-undo", null, session.canUndo() ? "stick-menu-undo-yes" : "stick-menu-undo-no"));
+        StickSettings.Refill refill = config.getSticks().refill;
+        if (refill.on() && manager.money() != null) {
+            inventory.setItem(REFILL, icon(config.getSticks().icon("refill"), Message.icon(config, "stick-menu-refill-name"),
+                Message.icon(config, "stick-menu-refill-lore").with("price", refill.unit()).with("left", Common.number(stick.left()))));
+        }
         return true;
     }
 
@@ -82,21 +89,26 @@ final class StickMenu implements InventoryHolder {
     }
 
     private ItemStack icon(Material material, String key, Material block, String choice) {
-        ItemStack icon = ItemStack.of(material);
         Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice));
         if (block != null) {
             name.block("type", block);
             lore.block("type", block);
         }
+        return icon(material, name, lore);
+    }
+
+    /** {@code lore} null : rien sous le nom. */
+    static ItemStack icon(Material material, Message name, Message lore) {
+        ItemStack icon = ItemStack.of(material);
         icon.editMeta(meta -> {
             meta.displayName(first(name));
-            meta.lore(lore.lore());
+            meta.lore(lore == null ? null : lore.lore());
             meta.addItemFlags(ItemFlag.values());
         });
         return Voile.net(icon);
     }
 
-    private static ItemStack pane(Material material) {
+    static ItemStack pane(Material material) {
         ItemStack pane = ItemStack.of(material);
         pane.editMeta(meta -> {
             meta.displayName(Component.empty());
@@ -105,7 +117,7 @@ final class StickMenu implements InventoryHolder {
         return Voile.net(pane);
     }
 
-    private static Component first(Message message) {
+    static Component first(Message message) {
         List<Component> lines = message.lore();
         return lines.isEmpty() ? Component.empty() : lines.getFirst();
     }
@@ -134,6 +146,16 @@ final class StickMenu implements InventoryHolder {
                     finish(player, () -> session.choose(null, true));
                 }
             }
+            case REFILL -> {
+                if (config.getSticks().refill.on() && manager.money() != null) {
+                    session.ask(player.getInventory().getHeldItemSlot(), () -> {
+                        if (player.getOpenInventory().getTopInventory() == inventory) {
+                            player.playSound(player, "minecraft:item.book.page_turn", 0.8f, 1);
+                            RefillMenu.open(manager, player, session);
+                        }
+                    });
+                }
+            }
             case UNDO -> {
                 if (session.canUndo()) {
                     finish(player, session::undo);
@@ -154,6 +176,12 @@ final class StickMenu implements InventoryHolder {
         });
     }
 
+    /** Une fenêtre du BuildStick, celle-ci ou la recharge. */
+    static boolean ours(Inventory inventory) {
+        InventoryHolder holder = inventory.getHolder(false);
+        return holder instanceof StickMenu || holder instanceof RefillMenu;
+    }
+
     /** L'oreille de toutes ces fenêtres. */
     static final class Clicks implements Listener {
 
@@ -164,12 +192,17 @@ final class StickMenu implements InventoryHolder {
                 if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() != null) {
                     menu.click(event, player);
                 }
+            } else if (event.getView().getTopInventory().getHolder(false) instanceof RefillMenu menu) {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() == event.getView().getTopInventory() && event.getClick() != ClickType.DOUBLE_CLICK) {
+                    menu.click(player, event.getRawSlot());
+                }
             }
         }
 
         @EventHandler(priority = EventPriority.LOW)
         public void onDrag(InventoryDragEvent event) {
-            if (event.getView().getTopInventory().getHolder(false) instanceof StickMenu) {
+            if (ours(event.getView().getTopInventory())) {
                 event.setCancelled(true);
             }
         }

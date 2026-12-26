@@ -14,7 +14,7 @@
 #   Clic droit sur la zone      La remplit (ou la vide). S'il manque des blocs, elle attend la suite.
 #   Maintenu sur la zone        Tire la face qu'il regarde : hauteur, longueur, épaisseur.
 #   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever » ; sur la zone, l'efface.
-#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, défaire la dernière fois.
+#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois.
 #   Clic molette sur un bloc    C'est ce bloc-là qu'il posera.
 #
 # Sans bloc choisi, il pose le même que celui qu'il vise. Le bloc choisi reste écrit sur l'objet.
@@ -41,7 +41,7 @@
 #   name, description   %left% : les blocs qui lui restent, %most% : au plus haut, %block% : le bloc choisi.
 sticks:
   buildstick:
-    blocks: 50000
+    blocks: 100000
     image: GOLDEN_SHOVEL
     name: "&dBuildStick"
     description:
@@ -53,7 +53,7 @@ sticks:
       - "&7• &fClic droit &7: poser contre le bloc visé"
       - "&7• &fMaintenir &7: dessiner une zone"
       - "&7• &fClic gauche &7: poser, remplacer, enlever"
-      - "&7• &fAccroupi + clic gauche &7: choisir, défaire"
+      - "&7• &fAccroupi + clic gauche &7: choisir, recharger, défaire"
       - "&7• &fPosé sur un autre &7: leurs blocs s'additionnent"
       - "&8&m------------------------------"
 
@@ -72,10 +72,24 @@ zone:
   # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
   keep-minutes: 120
 
+# Recharger son BuildStick contre des SHCoins, depuis sa fenêtre. Les blocs achetés s'ajoutent à ceux qui lui restent.
+refill:
+  # SHCoins par bloc (0 : la recharge n'est pas proposée).
+  price: 25
+  # Quantités proposées, sept au plus.
+  amounts:
+    - 1000
+    - 5000
+    - 10000
+    - 25000
+    - 50000
+    - 100000
+
 # Les icônes de la fenêtre. aimed : quand aucun bloc n'est choisi.
 icons:
   set: BRICKS
   replace: BRUSH
   remove: IRON_PICKAXE
   aimed: ENDER_EYE
+  refill: AMETHYST_SHARD
   undo: CLOCK

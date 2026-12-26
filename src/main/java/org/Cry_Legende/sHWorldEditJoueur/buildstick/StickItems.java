@@ -201,6 +201,12 @@ public final class StickItems implements Listener {
         inventory.setItem(slot, left == 0 ? null : create(s.kind, left, Math.max(left, s.most), s.block));
     }
 
+    /** Le même, avec ces blocs en plus. */
+    ItemStack refilled(Stick s, int blocks) {
+        int left = Math.addExact(s.left, blocks);
+        return create(s.kind, left, Math.max(left, s.most), s.block);
+    }
+
     /** Donne des BuildSticks, sur le fil du joueur. */
     void give(Player player, StickSettings.Kind kind, int amount, int left) {
         player.getScheduler().run(plugin, task -> {

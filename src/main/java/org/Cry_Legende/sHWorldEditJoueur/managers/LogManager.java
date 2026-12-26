@@ -50,6 +50,11 @@ public final class LogManager {
         log(String.format("Cadeau pour %s à sa prochaine connexion : %d × %s (%d blocs).", player, amount, kind, blocks));
     }
 
+    /** Un BuildStick rechargé contre des SHCoins. */
+    public void logRefill(Player player, int blocks, double price, int left) {
+        log(String.format("%s a rechargé son BuildStick de %d blocs pour %.0f SHCoins : %d bloc(s) restant(s).", player.getName(), blocks, price, left));
+    }
+
     /** Des BuildSticks réunis en un seul. */
     public void logStickMerge(Player player, int count, String kind, int left) {
         log(String.format("%s a réuni %d BuildSticks en un seul %s : %d bloc(s) restant(s).", player.getName(), count, kind, left));

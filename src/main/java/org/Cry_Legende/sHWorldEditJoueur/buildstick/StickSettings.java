@@ -26,6 +26,46 @@ public final class StickSettings {
     record Kind(String id, int blocks, String name, List<String> description, Material image, int look) {
     }
 
+    /**
+     * La recharge contre des SHCoins.
+     *
+     * @param price   SHCoins par bloc, 0 : pas de recharge
+     * @param amounts quantités proposées, de la plus petite à la plus grande
+     */
+    record Refill(double price, List<Integer> amounts) {
+
+        /** Ce que la fenêtre a de place. */
+        static final int MOST_AMOUNTS = 7;
+
+        boolean on() {
+            return price > 0 && !amounts.isEmpty();
+        }
+
+        /** Le prix de tant de blocs, en SHCoins entiers. */
+        double price(int blocks) {
+            return Math.ceil(price * blocks);
+        }
+
+        /** Le prix d'un bloc, comme on l'écrit : 25 ou 2,5. */
+        String unit() {
+            return java.math.BigDecimal.valueOf(price).stripTrailingZeros().toPlainString().replace('.', ',');
+        }
+
+        static Refill read(YamlConfiguration yaml, Logger logger) {
+            double price = yaml.getDouble("refill.price");
+            if (!Double.isFinite(price) || price < 0) {
+                logger.warning("buildsticks.yml, refill.price : un prix de 0 ou plus est attendu, la recharge est fermée.");
+                price = 0;
+            }
+            List<Integer> amounts = yaml.getIntegerList("refill.amounts").stream().filter(n -> n > 0 && n <= StickItems.MOST).distinct().sorted().toList();
+            if (amounts.size() > MOST_AMOUNTS) {
+                logger.warning("buildsticks.yml, refill.amounts : " + MOST_AMOUNTS + " quantités au plus, les plus grandes sont ignorées.");
+                amounts = amounts.subList(0, MOST_AMOUNTS);
+            }
+            return new Refill(price, List.copyOf(amounts));
+        }
+    }
+
     /** Jusqu'où porte un BuildStick, en blocs : au-delà, le jeu lui-même n'accepte plus de clic. */
     private static final double LONGEST_REACH = 60;
 
@@ -37,15 +77,17 @@ public final class StickSettings {
     final long kept;
     /** Le temps que les blocs changés un par un, pour tous les joueurs, prennent ensemble au serveur, par tick (ns). */
     final long budget;
+    final Refill refill;
     private final Map<String, Material> icons;
 
-    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, long budget, Map<String, Material> icons) {
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, long budget, Refill refill, Map<String, Material> icons) {
         this.kinds = kinds;
         this.reach = reach;
         this.side = side;
         this.visible = visible;
         this.kept = kept;
         this.budget = budget;
+        this.refill = refill;
         this.icons = icons;
     }
 
@@ -72,12 +114,12 @@ public final class StickSettings {
             kinds.put(id, new Kind(id, blocks, name, description, image, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
         }
         Map<String, Material> icons = new HashMap<>();
-        for (String key : List.of("set", "replace", "remove", "aimed", "undo")) {
+        for (String key : List.of("set", "replace", "remove", "aimed", "refill", "undo")) {
             Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
         return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 256), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
-            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), icons);
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), icons);
     }
 
     Material icon(String key) {

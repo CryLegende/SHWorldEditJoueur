@@ -7,6 +7,7 @@ import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerBuildStickEvent;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerBuildStickEvent.Moment;
+import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
@@ -1440,6 +1441,37 @@ final class StickSession {
         stopWatching();
         work = new Work(editor.undo(player), player.getWorld(), null, null, false, true, Material.STONE.createBlockData().getSoundGroup(), null, 0, slot, 0);
         first();
+    }
+
+    /**
+     * Recharge le BuildStick qu'il a en main contre ce prix, s'il est encore celui du fichier. Payé d'abord ; l'objet et l'argent s'enregistrent ensemble,
+     * pour qu'un arrêt brutal ne garde pas l'un sans l'autre.
+     */
+    void refill(RefillMenu.Offer offer) {
+        reread();
+        StickSettings.Refill refill = config.getSticks().refill;
+        Economy money = manager.money();
+        if (stick == null || held || work != null || money == null || !refill.on() || refill.price(offer.blocks()) != offer.price()
+            || (long) stick.left() + offer.blocks() > StickItems.MOST) {
+            return;
+        }
+        if (!money.has(player, offer.price()) || !money.withdrawPlayer(player, offer.price()).transactionSuccess()) {
+            Message.chat(config, "stick-refill-poor").with("missing", Common.number((long) Math.ceil(Math.max(0, offer.price() - money.getBalance(player))))).send(player);
+            player.playSound(player, "minecraft:entity.villager.no", 0.6f, 1);
+            return;
+        }
+        player.getInventory().setItem(slot, manager.items().refilled(stick, offer.blocks()));
+        reread();
+        player.saveData();
+        manager.plugin().getLogManager().logRefill(player, offer.blocks(), offer.price(), stick.left());
+        Message.chat(config, "stick-refilled").with("amount", Common.number(offer.blocks())).with("price", Common.number((long) offer.price()))
+            .with("left", Common.number(stick.left())).send(player);
+        player.playSound(player, "minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
+        stopWatching();
+        again();
+        if (plan != null && visible) {
+            adapt();
+        }
     }
 
     private void undone(Work w) {

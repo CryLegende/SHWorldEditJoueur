@@ -197,6 +197,17 @@ stick-menu-chosen-lore:
   - "&7pour changer &8&l»"
   - ""
   - "&7&o(( &c&oCliquez pour poser de nouveau le bloc visé &7&o))"
+# La recharge contre des SHCoins (buildsticks.yml, refill), absente si elle est fermée. %price% : SHCoins par bloc, %left% : blocs qui restent.
+stick-menu-refill-name: "&eRecharger"
+stick-menu-refill-lore:
+  - ""
+  - "&8&l« &7Ajoutez des blocs à ce BuildStick"
+  - "&7contre des &eSHCoins &8&l»"
+  - ""
+  - "&8• &7Il lui reste &d%left% blocs"
+  - "&8• &7Prix &e%price% SHCoins &7le bloc"
+  - ""
+  - "&7&o(( &e&oCliquez pour ouvrir &7&o))"
 stick-menu-undo-name: "&cDéfaire"
 stick-menu-undo-lore:
   - ""
@@ -208,3 +219,28 @@ stick-menu-undo-yes: "&7&o(( &c&oCliquez pour défaire &7&o))"
 stick-menu-undo-no: "&8&o(( Rien à défaire. ))"
 # Un objet cliqué qui ne se pose pas.
 stick-menu-refused: "&7&l« &c&lSH &8&l» &7Cet objet &cne se pose pas &7avec un BuildStick."
+
+# La fenêtre de recharge. %money% : les SHCoins du joueur, %after% : les blocs du BuildStick une fois rechargé.
+stick-refill-title: "&8&lBuildStick &8| Recharger"
+stick-refill-stick-name: "&dVotre BuildStick"
+stick-refill-stick-lore:
+  - ""
+  - "&8• &7Il lui reste &d%left% blocs"
+  - "&8• &7Prix &e%price% SHCoins &7le bloc"
+  - "&8• &7Vous avez &e%money% SHCoins"
+stick-refill-amount-name: "&d+%amount% blocs"
+stick-refill-amount-lore:
+  - ""
+  - "&7&l« &a&lPrix &8&l»"
+  - "&8&l ▪ &e%price% SHCoins"
+  - ""
+  - "&8&l« &7Il en aura &d%after% &8&l»"
+  - ""
+  - "%choice%"
+stick-refill-buy: "&7&o(( &a&oCliquez pour recharger &7&o))"
+stick-refill-missing: "&7&o(( &c&oIl vous manque %missing% SHCoins &7&o))"
+stick-refill-full: "&8&o(( Un BuildStick ne peut pas en contenir plus. ))"
+stick-refill-back: "&c⤾ Retour &7(Clic)"
+# C'est payé. Puis pas assez d'argent.
+stick-refilled: "&7&l« &a&lSH &8&l» &a+%amount% blocs &7pour &e%price% SHCoins &8• &a%left% &7en tout"
+stick-refill-poor: "&7&l« &c&lSH &8&l» &7Il vous manque &c%missing% SHCoins&7."

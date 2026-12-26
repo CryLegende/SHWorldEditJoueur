@@ -29,7 +29,7 @@ other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
 undo-none: "&7&l« &c&lSH &8&l» &7Vous n'avez &crien à défaire&7."
 undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
 # Pendant un /is level, SuperiorSkyblock2 ne laisse rien changer sur l'île, à la main non plus.
-island-counting: "&7&l« &c&lSH &8&l» &7Le niveau de votre île &cse calcule&7, réessayez dans un instant."
+island-counting: "&7&l« &c&lSH &8&l» &7Niveau de l'île &cen calcul&7, réessayez dans un instant."
 
 # Pas un bloc, ou un bloc en deux parties (porte, lit, grande fleur).
 invalid-block: "&7&l« &c&lSH &8&l» &cCet objet ne peut pas être placé."

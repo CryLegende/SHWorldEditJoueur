@@ -1189,7 +1189,8 @@ final class StickSession {
         // au-dessus de la zone ; en dessous quand il l'a tirée vers le bas et la regarde d'en bas
         boolean under = z.side(1) > 2 && q[1] < (z.min[1] + z.max[1] + 1) / 2.0 && now.getY() <= z.max[1] + 1;
         q[1] = under ? z.min[1] - 0.25 - 0.16 * far : z.max[1] + 1.35;
-        int n = cells.length, limit = editor.limit(player), missing = missing(), left = stick.left(), items = price;
+        // pendant qu'il la dessine, ce qui lui manque ne s'écrit pas : inutile de compter ses blocs à chaque tick
+        int n = cells.length, limit = editor.limit(player), missing = waits ? missing() : 0, left = stick.left(), items = price;
         String key = mode.key, sizes = z.sizes();
         Material item = plan.item;
         WorkZone.Cut cut = z.cut();

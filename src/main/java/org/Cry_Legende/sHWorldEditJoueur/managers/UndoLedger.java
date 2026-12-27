@@ -27,6 +27,9 @@ import java.util.stream.IntStream;
  */
 final class UndoLedger<T> {
 
+    /** Une suite de poses n'en retient pas plus : au-delà, les plus anciennes ne se défont plus. Une tour géante se remplit pendant dix minutes. */
+    static final int LONGEST = 65_536;
+
     /** Une pose encore défaisable. Comparée par identité : deux poses au même endroit restent deux poses. */
     static final class Pose<T> {
         final int id;
@@ -63,17 +66,26 @@ final class UndoLedger<T> {
      * Note une pose qui vient d'être faite, à la place de la précédente du joueur (elle ne pourra plus être défaite).
      *
      * @param positions une position par bloc posé ({@link Positions#pack})
-     * @param more      elle continue la précédente, qui se défera juste après elle
+     * @param more      elle continue la précédente, qui se défera juste après elle, tant que la suite n'est pas trop longue ({@link #LONGEST})
      */
     Pose<T> record(UUID owner, UUID world, long[] positions, T data, boolean more) {
         Pose<T> previous = lastOf.get(owner);
-        Pose<T> pose = new Pose<>(ids.incrementAndGet(), owner, world, positions, data, more && previous != null && previous.world.equals(world) ? previous : null);
+        Pose<T> pose = new Pose<>(ids.incrementAndGet(), owner, world, positions, data, more && previous != null && previous.world.equals(world) && length(previous) < LONGEST ? previous : null);
         previous = lastOf.put(owner, pose);
         follow(pose, positions);
         if (pose.before == null) {
             releaseAll(previous);
         }
         return pose;
+    }
+
+    /** Combien de blocs elle a, avec toutes celles qu'elle continue. */
+    private int length(Pose<T> pose) {
+        int n = 0;
+        for (Pose<T> p = pose; p != null; p = p.before) {
+            n += p.positions.length;
+        }
+        return n;
     }
 
     /** Ni elle ni celles qu'elle continue ne se défont plus. */

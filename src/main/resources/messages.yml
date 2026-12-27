@@ -115,10 +115,12 @@ stick-bar-done-remove: "&#ffb066%amount% bloc%s% enlevé%s% &8• &7encore &f%le
 stick-bar-undone: "&7Défait : &a%amount% bloc%s% &7comme avant"
 # Il n'a plus les objets des autres : ceux-là attendent encore.
 stick-bar-undone-part: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7il vous manque les objets des autres"
+stick-bar-undone-room: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7faites de la place pour défaire la suite"
 stick-bar-chosen: "&7Vous posez maintenant &d%type%"
 # Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
 stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
 stick-bar-more: "&#ffcf5cEncore %amount% bloc%s% &8• &7cliquez pour continuer"
+stick-bar-apart: "&#ffcf5cLe reste est trop loin &8• &7approchez-vous, la zone vous attend"
 stick-bar-full: "&#ffcf5cVotre inventaire est plein"
 stick-bar-worn: "&#ffcf5cCe BuildStick n'a plus assez de blocs pour ça"
 # Il ne peut pas.
@@ -154,9 +156,13 @@ stick-label-remove:
 stick-label-click-set: "&7Clic droit : poser"
 stick-label-click-replace: "&7Clic droit : remplacer"
 stick-label-click-remove: "&7Clic droit : enlever"
-# Pendant qu'il la dessine ou l'étire, ce qui l'arrête avant là où il regarde : le bord de son île, ou la portée du BuildStick.
+# Pendant qu'il la dessine ou l'étire, ce qui l'arrête avant là où il regarde : le bord de son île, la portée du BuildStick, ou les
+# tailles maximum de buildsticks.yml.
 stick-label-island: "&7Bord de votre île"
 stick-label-far: "&7Avancez pour aller plus loin"
+stick-label-full: "&7Taille maximum"
+# Tout ce qui se voit est fait ; le reste d'une zone immense est dans un morceau de monde trop loin de lui.
+stick-label-apart: "&7Le reste est trop loin"
 # La zone reste même quand tout y est déjà : le joueur peut en tirer un bord.
 stick-label-nothing: "&7Rien à changer ici"
 stick-label-missing: "&#ffcf5cIl vous en manque %amount%"

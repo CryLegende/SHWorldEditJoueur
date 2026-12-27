@@ -219,6 +219,11 @@ final class StickSight {
         });
     }
 
+    /** Ses blocs ne se montrent plus d'avance. */
+    void unfill() {
+        run(filled::clear);
+    }
+
     /** Son étiquette, à ce point, vue d'aussi loin. */
     void label(Supplier<Message> text, double[] at, double far) {
         run(() -> display.say(text.get().text(), at[0], at[1], at[2], far, batch));

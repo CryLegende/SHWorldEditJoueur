@@ -71,7 +71,7 @@ public final class StickSettings {
 
     final Map<String, Kind> kinds;
     final double reach;
-    final int side;
+    final int side, cells;
     final double visible;
     /** Combien de temps une zone attend un joueur parti (ms). */
     final long kept;
@@ -82,10 +82,11 @@ public final class StickSettings {
     final boolean breaks;
     private final Map<String, Material> icons;
 
-    private StickSettings(Map<String, Kind> kinds, double reach, int side, double visible, long kept, long budget, Refill refill, boolean breaks, Map<String, Material> icons) {
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, int cells, double visible, long kept, long budget, Refill refill, boolean breaks, Map<String, Material> icons) {
         this.kinds = kinds;
         this.reach = reach;
         this.side = side;
+        this.cells = cells;
         this.visible = visible;
         this.kept = kept;
         this.budget = budget;
@@ -121,7 +122,7 @@ public final class StickSettings {
             Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
-        return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 256), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
+        return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 512), Math.clamp(yaml.getInt("zone.max-cells"), 1, 1_000_000), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
             Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), yaml.getBoolean("break-when-empty"), icons);
     }
 

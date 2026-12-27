@@ -12,8 +12,9 @@
 #                               le suit. Poser n'y remplit que les cases libres, remplacer n'y change que les blocs déjà là. La zone
 #                               attend ensuite un clic, même s'il n'a pas encore les blocs.
 #   Clic droit                  Une zone attend : la remplit (ou la vide), où qu'il regarde. S'il manque des blocs, elle attend la suite.
-#   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur. De face,
-#                               lever les yeux l'enfonce.
+#   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur : elle monte
+#                               jusqu'au ciel s'il lève les yeux, descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce
+#                               quand il lève les yeux.
 #   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever ». Tant qu'une zone attend, il l'efface.
 #   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois.
 #
@@ -82,8 +83,11 @@ zone:
   # Jusqu'où porte un BuildStick, en blocs (60 au plus) : le bloc visé, et la zone qu'on dessine. Un coffre ou une porte ne
   # s'ouvrent pas de plus loin que d'habitude.
   reach: 30
-  # Son plus long côté, en blocs. Une zone a 16 384 cases au plus.
-  max-side: 128
+  # Son plus long côté, en blocs (512 au plus) : une île entière, ou toute la hauteur du monde. La portée ne compte que devant le joueur :
+  # une zone monte aussi haut, et descend aussi bas, qu'il regarde.
+  max-side: 400
+  # Son nombre de cases au plus. Elle se remplit clic après clic, selon la limite du groupe du joueur (config.yml).
+  max-cells: 300000
   # Les blocs ordinaires d'une zone se préparent à côté du serveur et changent tous d'un coup : ils ne le retiennent pas. Ceux qui
   # gardent quelque chose (coffres, panneaux, têtes...) changent un par un : temps, en millisecondes par tick, que ceux de tous les
   # joueurs prennent ensemble au serveur. Un tick en dure 50, à partager avec tout le reste du jeu.

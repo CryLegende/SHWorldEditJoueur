@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WorkZoneTest {
 
-    private static final Limits OPEN = new Limits(128, 30, -64, 319, null);
+    private static final Limits OPEN = new Limits(400, 300_000, 30, -64, 319, null);
 
     /** Des pavés pleins, et des trous. */
     private static final class World implements WorkZone.View {
@@ -566,13 +566,13 @@ class WorkZoneTest {
 
     @Test
     void elleNeSortNiDeLIleNiDuMonde() {
-        Player p = new Player(floor(), .5, 1, .5).limits(new Limits(128, 30, -64, 319, new int[] {-2, -2, 4, 9})).press(.5, 1, 5.5).look(12.5, 1, 14.5);
+        Player p = new Player(floor(), .5, 1, .5).limits(new Limits(128, 16384, 30, -64, 319, new int[] {-2, -2, 4, 9})).press(.5, 1, 5.5).look(12.5, 1, 14.5);
         p.is(0, 1, 5, 4, 1, 9);
         assertEquals(WorkZone.Cut.ISLAND, p.zone.cut());
         p.look(3.5, 1, 7.5);
         assertNull(p.zone.cut());
-        new Player(floor(), .5, 1, .5).limits(new Limits(5, 30, -64, 319, null)).press(.5, 1, 5.5).look(12.5, 1, 14.5).is(0, 1, 5, 4, 1, 9);
-        new Player(floor(), .5, 1, .5).limits(new Limits(128, 30, -64, 3, null)).press(.5, 1, 5.5).look(2.5, 9.5, 5.5).is(0, 1, 5, 2, 3, 5);
+        new Player(floor(), .5, 1, .5).limits(new Limits(5, 16384, 30, -64, 319, null)).press(.5, 1, 5.5).look(12.5, 1, 14.5).is(0, 1, 5, 4, 1, 9);
+        new Player(floor(), .5, 1, .5).limits(new Limits(128, 16384, 30, -64, 3, null)).press(.5, 1, 5.5).look(2.5, 9.5, 5.5).is(0, 1, 5, 2, 3, 5);
     }
 
     @Test
@@ -700,6 +700,59 @@ class WorkZoneTest {
     }
 
     @Test
+    void uneTourMonteJusquAuCiel() {
+        // une base de 17 sur 16 ; il la tient par le milieu et lève les yeux, puis reprend son bord du haut et regarde plus haut encore
+        Player p = new Player(field(), .5, 1, .5).press(-7.5, 1, 4.5).look(8.5, 1, 19.5);
+        p.is(-8, 1, 4, 8, 1, 19);
+        assertTrue(p.pull(new double[] {.5, 1, 12.5}, new double[] {.5, 22, 12.5}).middle());
+        assertTrue(Math.abs(p.zone.side(1) - 21) <= 1, p.zone.sizes());
+        p.pull(new double[] {.5, p.zone.max[1] + 0.6, 4}, new double[] {.5, 100.5, 4});
+        p.is(-8, 1, 4, 8, 100, 19);
+        // tenue par le milieu, droit vers le ciel : jusqu'en haut du monde
+        p = new Player(field(), .5, 1, .5).press(-7.5, 1, 4.5).look(8.5, 1, 19.5);
+        sky(p, 1);
+        assertEquals(319, p.zone.max[1]);
+        assertEquals(1, p.zone.min[1]);
+        // enlever : sous ses pieds, jusqu'au fond
+        Player q = new Player(field(), .5, 1, .5).mode(Place.IN).press(-7.5, 1, 4.5).look(8.5, 1, 19.5);
+        sky(q, -1);
+        assertEquals(-64, q.zone.min[1]);
+        assertEquals(0, q.zone.max[1]);
+        // le bord du haut d'un mur bien en face monte aussi, au-delà de la portée
+        Player r = new Player(field(), .5, 1, .5).press(4.5, 1, 9.5).look(3, -3.5, 4.5, 9.5);
+        r.is(-4, 1, 9, 4, 4, 9);
+        r.pull(new double[] {.5, 4.8, 9.5}, new double[] {.5, 60.5, 9.5});
+        r.is(-4, 1, 9, 4, 60, 9);
+    }
+
+    /** Il tient le milieu de sa zone, puis regarde droit au-dessus de lui (1) ou sous ses pieds (-1). */
+    private static void sky(Player p, int way) {
+        double[] look = to(p.eye, .5, 1, 12.5);
+        Grip g = p.zone.grip(p.eye, look, Double.POSITIVE_INFINITY);
+        assertTrue(g != null && g.middle() && g.face() == 2, String.valueOf(g));
+        p.zone.take(g, p.eye, look);
+        for (int i = 1; i <= 12; i++) {
+            double a = Math.asin(look[1]) + (way * Math.toRadians(89) - Math.asin(look[1])) * i / 12;
+            p.zone.pull(p.eye, new double[] {0, Math.sin(a), Math.cos(a)}, p.world);
+        }
+        p.zone.drop();
+    }
+
+    @Test
+    void uneZoneNeDepasseNiSaTailleNiSonNombreDeCases() {
+        Limits small = new Limits(400, 1000, 30, -64, 319, null);
+        // 40 sur 29 feraient 1 160 cases : le côté le plus long s'arrête avant
+        Player p = new Player(field(), .5, 1, .5).limits(small).press(.5, 1, 1.5).look(24.5, 1, 14.5);
+        assertTrue(p.zone.cells() <= 1000, p.zone.sizes());
+        Player q = new Player(field(), .5, 1, .5).limits(small).press(-4.5, 1, 4.5).look(5.5, 1, 13.5);
+        q.is(-5, 1, 4, 5, 1, 13);
+        q.zone.take(new Grip(2, 0, 0), q.eye, to(q.eye, .5, 2, 9.5));
+        q.zone.pull(q.eye, to(q.eye, .5, 60, 9.5), q.world);
+        assertEquals(9, q.zone.side(1));
+        assertEquals(Cut.FULL, q.zone.cut());
+    }
+
+    @Test
     void auMilieuCEstLEpaisseur() {
         Player p = new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 11.5);
         p.is(-5, 1, 3, 5, 1, 11);
@@ -725,7 +778,7 @@ class WorkZoneTest {
             }
             int axis = h.nextInt(3), sign = h.nextBoolean() ? 1 : -1;
             int[] area = {-20 - h.nextInt(20), -20 - h.nextInt(20), 20 + h.nextInt(20), 20 + h.nextInt(20)};
-            Limits l = new Limits(1 + h.nextInt(64), 5 + h.nextInt(40), 40, 100, h.nextInt(4) == 0 ? null : area);
+            Limits l = new Limits(1 + h.nextInt(64), 1 + h.nextInt(20000), 5 + h.nextInt(40), 40, 100, h.nextInt(4) == 0 ? null : area);
             int[] at = {h.nextInt(31) - 15, 50 + h.nextInt(40), h.nextInt(31) - 15};
             WorkZone z = new WorkZone(new UUID(0, 1), at.clone(), axis, sign, at[axis] + (sign > 0 ? 1 : 0), h.nextInt(5) == 0, axis != 1 && h.nextBoolean(), Place.values()[h.nextInt(4)], l);
             double[] eye = {at[0] + h.nextGaussian() * 8, at[1] + h.nextGaussian() * 5, at[2] + h.nextGaussian() * 8};
@@ -757,7 +810,7 @@ class WorkZoneTest {
             assertTrue(z.min[i] <= z.max[i]);
             assertTrue(z.side(i) <= l.side() + 1, () -> "côté " + Arrays.toString(z.min) + Arrays.toString(z.max));
         }
-        assertTrue(z.cells() <= Math.max(WorkZone.CELLS, 65 * 65));
+        assertTrue(z.cells() <= Math.max(l.cells(), 65 * 65));
         assertTrue(z.min[1] >= 39 && z.max[1] <= 101);
         if (l.area() != null) {
             assertTrue(z.min[0] >= l.area()[0] - 1 && z.max[0] <= l.area()[2] + 1 && z.min[2] >= l.area()[1] - 1 && z.max[2] <= l.area()[3] + 1);

@@ -94,6 +94,21 @@ class UndoLedgerTest {
         assertEquals(0, ledger.trackedBlocks());
     }
 
+    /** Une tour géante se remplit pendant dix minutes : seule la fin se défait, et le reste ne se retient pas. */
+    @Test
+    void aGiantTowerKeepsOnlyItsEnd() {
+        int half = UndoLedger.LONGEST / 2;
+        for (int y = 0; y < 2; y++) {
+            int h = y;
+            ledger.record(ALICE, WORLD, java.util.stream.IntStream.range(0, half).mapToLong(i -> Positions.pack(i % 512, h, i / 512)).toArray(), "pierre", y > 0);
+        }
+        assertEquals(2 * half, ledger.trackedBlocks());
+        UndoLedger.Pose<String> next = goOn(ALICE, 1, 2);
+        assertNull(next.before);
+        assertEquals(2, ledger.trackedBlocks());
+        assertSame(next, goOn(ALICE, 3).before);
+    }
+
     /** Un bloc de la première fois, cassé puis reposé par la seconde, n'est qu'à la seconde. */
     @Test
     void aBlockPutAgainByTheNextClickIsGivenBackOnce() {

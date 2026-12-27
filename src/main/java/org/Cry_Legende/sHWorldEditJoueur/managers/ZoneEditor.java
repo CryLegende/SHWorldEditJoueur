@@ -72,11 +72,13 @@ public interface ZoneEditor {
     /**
      * Ce qu'une lecture a trouvé dans une zone : les cases que l'action changerait, dans l'île du joueur seulement.
      *
-     * @param cells du premier coin vers le second, couche par couche
+     * @param cells les premières, du premier coin vers le second, couche par couche
      * @param over  le numéro de celles qui ont déjà un bloc
+     * @param total combien il y en a en tout : plus que {@code cells} n'en donne si la zone est très grande
      * @param price les objets qu'il faut pour toutes les changer
+     * @param apart une partie de la zone est trop loin de tout joueur pour se lire : elle n'est pas comptée
      */
-    record Scan(long @NotNull [] cells, @NotNull BitSet over, int price) {
+    record Scan(long @NotNull [] cells, @NotNull BitSet over, int total, int price, boolean apart) {
     }
 
     /** Une action en cours. Chaque tranche est juste à elle seule : rien n'est perdu si elle s'arrête au milieu. */
@@ -178,7 +180,7 @@ public interface ZoneEditor {
      * @param first    premier coin (x, y, z), compris dans la zone ; {@code last} : celui d'en face
      * @param wanted   le bloc à poser, dans son état : les cases qui l'ont déjà, et celles où il ne tiendrait pas, ne comptent pas. Null pour
      *                 {@link Action#REMOVE}
-     * @param cap      nombre de cases à rendre au plus
+     * @param cap      nombre de cases à rendre au plus ; les autres sont seulement comptées
      * @param then     reçoit ce qui a été trouvé, sur le fil principal, à l'appel suivant de {@link #deliver}
      */
     void scan(@NotNull Player player, @NotNull Action action, @NotNull World world, int @NotNull [] first, int @NotNull [] last, @Nullable BlockData wanted, int cap,

@@ -88,6 +88,13 @@ final class StickSession {
     private static final double STEPS = 0.5;
     /** Un regard qui a tourné de plus de 12° (cosinus) entre le clic et son relâchement dessine une zone, si court que soit le geste. */
     private static final double FLICK = 0.978;
+    /**
+     * Une zone de plus de tant de cases ne se retient pas en entier, et ne se relit pas à chaque pas : elle attend de s'être arrêtée tant de ticks. Assez pour
+     * trois clics du plus grand groupe.
+     */
+    private static final int LARGE = 16384, STILL = 4;
+    /** Une étiquette plus loin ou plus haut que cela (blocs) ne se lit plus : elle vient devant lui. */
+    private static final double READABLE = 40, TALL = 12;
     /** Des clics plus rapprochés que cela (ticks) sont le même élan : ceux qui suivent la fin d'une zone n'y ajoutent rien. */
     private static final int BURST = 6;
     /** Il vient de se vider : pendant tant de ticks, un clic de plus le dit seulement, sans ouvrir de fenêtre au milieu d'une rafale. */
@@ -221,11 +228,15 @@ final class StickSession {
 
     // la zone
     private Plan plan;
-    /** Ce que la dernière lecture y a trouvé, null : pas encore lue ; celles qui ont déjà un bloc, et combien. */
+    /** Les premières cases que la dernière lecture y a trouvées, null : pas encore lue ; et celles qui ont déjà un bloc. */
     private long[] cells;
     private BitSet over;
-    /** Les objets qu'il faut pour la faire en entier. */
-    private int price;
+    /** Combien de cases en tout, et les objets qu'il faut pour la faire en entier. */
+    private int total, price;
+    /** Une partie est trop loin pour se lire : elle n'est pas finie tant qu'il ne s'en approche pas. */
+    private boolean apart;
+    /** À quel tick lire une zone très grande qui vient de bouger, 0 : rien à lire. */
+    private int readAt;
     /** La lecture qu'on attend : son numéro, quand elle est partie, et quoi faire quand elle arrivera (null : aucune). */
     private int reading, readingSince;
     /** À partir de quel tick regarder de nouveau s'il est près d'elle. */
@@ -653,6 +664,7 @@ final class StickSession {
         ready = null;
         whenRead = null;
         reading++;
+        readAt = 0;
         watchAt = 0;
         curtain = null;
         if (visible) {
@@ -674,7 +686,8 @@ final class StickSession {
         int n = ++reading;
         whenRead = then;
         readingSince = Bukkit.getCurrentTick();
-        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.block, WorkZone.CELLS, found -> manager.guarded(this, () -> {
+        readAt = 0;
+        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.block, LARGE, found -> manager.guarded(this, () -> {
             if (n != reading || plan != p) {
                 return;
             }
@@ -685,7 +698,9 @@ final class StickSession {
             }
             cells = found.cells();
             over = found.over();
+            total = found.total();
             price = found.price();
+            apart = found.apart();
             Runnable next = whenRead;
             whenRead = null;
             next.run();
@@ -699,7 +714,7 @@ final class StickSession {
 
     /** Elle vient d'être lue. S'il n'y reste rien à faire, elle a été finie autrement : l'oublier. */
     private void settleOrForget() {
-        if (cells.length == 0) {
+        if (cells.length == 0 && !apart) {
             forget();
         } else {
             settle();
@@ -715,10 +730,11 @@ final class StickSession {
         again();
     }
 
-    /** Une fois par seconde, ce qui a changé dans la zone ; deux fois, son étiquette. */
+    /** Une fois par seconde, ce qui a changé dans la zone, quatre fois moins souvent si elle est très grande ; deux fois, son étiquette. */
     private void refresh(int tick) {
         int t = (tick + phase) % 20;
-        if (t == 0 && (known() || tick - readingSince > 2 * REREAD)) {
+        boolean turn = plan == null || plan.zone.cells() <= LARGE || (tick + phase) % 80 == 0;
+        if (t == 0 && turn && (known() || tick - readingSince > 2 * REREAD)) {
             boolean busy = cells != null && cells.length > 0;
             read(busy ? this::settleOrForget : this::settle);
         } else if (t == 10 && known()) {
@@ -963,7 +979,7 @@ final class StickSession {
         int axis = Surroundings.axis(from.face);
         trace = new WorkZone(world.getUID(), new int[] {cell.getX(), cell.getY(), cell.getZ()}, axis, Surroundings.sign(from.face),
             axis == 0 ? from.point.getX() : axis == 1 ? from.point.getY() : from.point.getZ(), plant, lies(from), place(from, alone),
-            new WorkZone.Limits(config.getSticks().side, reach, world.getMinHeight(), world.getMaxHeight() - 1, editor.area(player, world)));
+            new WorkZone.Limits(config.getSticks().side, config.getSticks().cells, reach, world.getMinHeight(), world.getMaxHeight() - 1, editor.area(player, world)));
         trace.draw(WorkZone.eye(now), WorkZone.look(now), around);
         traceFrom = trace.end();
         return true;
@@ -992,6 +1008,9 @@ final class StickSession {
         Location now = sight.eyes();
         double[] eye = WorkZone.eye(now), look = WorkZone.look(now);
         boolean steady = tick - pressedAt <= SLOW_CLICK && kept(look) > STEADY;
+        if (readAt != 0 && tick >= readAt && plan != null) {
+            look();
+        }
         if (!onZone) {
             if (trace != null) {
                 draw(eye, look, 1, steady);
@@ -1098,12 +1117,27 @@ final class StickSession {
         visible = true;
         sight.zone(plan.zone, mode.veil, 2, player.getEyeLocation());
         int before = cells == null ? 0 : cells.length, longest = plan.zone.longest();
+        if (plan.zone.cells() > LARGE) {
+            // ses mesures le suivent, ce qu'elle contient s'écrit dès qu'elle s'arrête
+            cells = null;
+            whenRead = null;
+            reading++;
+            readAt = Bukkit.getCurrentTick() + STILL;
+            sight.unfill();
+            label(false);
+        } else {
+            look();
+        }
+        tell(Moment.DRAW, longest);
+        sight.sound("minecraft:block.mud.place", plan.zone.cells() > before ? 0.28f : 0.16f, 1.0f + 0.03f * Math.min(longest, 26));
+    }
+
+    /** Ce qu'elle contient, pendant qu'il la dessine. */
+    private void look() {
         read(() -> {
             ghosts();
             label(false);
         });
-        tell(Moment.DRAW, longest);
-        sight.sound("minecraft:block.mud.place", plan.zone.cells() > before ? 0.28f : 0.16f, 1.0f + 0.03f * Math.min(longest, 26));
     }
 
     /** Le bouton est relâché. Ce qui s'était préparé en l'enfonçant a servi, ou ne servira plus. */
@@ -1147,6 +1181,8 @@ final class StickSession {
         tell(Moment.STOP);
         if (known()) {
             drawn();
+        } else if (readAt != 0) {
+            read(this::drawn);
         } else {
             whenRead = this::drawn;
         }
@@ -1258,21 +1294,29 @@ final class StickSession {
         double[] q = z.corner();
         double far = Math.sqrt(Math.pow(q[0] - now.getX(), 2) + Math.pow(q[1] - now.getY(), 2) + Math.pow(q[2] - now.getZ(), 2));
         // au-dessus de la zone ; en dessous quand il l'a tirée vers le bas et la regarde d'en bas
-        boolean under = z.side(1) > 2 && q[1] < (z.min[1] + z.max[1] + 1) / 2.0 && now.getY() <= z.max[1] + 1;
+        boolean under = z.climbs() < 0 || z.climbs() == 0 && z.side(1) > 2 && q[1] < (z.min[1] + z.max[1] + 1) / 2.0 && now.getY() <= z.max[1] + 1;
         q[1] = under ? z.min[1] - 0.25 - 0.16 * far : z.max[1] + 1.35;
+        if (waits && !under && (far > READABLE || q[1] - now.getY() > TALL)) {
+            q = z.beside(WorkZone.eye(now), WorkZone.look(now));
+            far = Math.sqrt(Math.pow(q[0] - now.getX(), 2) + Math.pow(q[1] - now.getY(), 2) + Math.pow(q[2] - now.getZ(), 2));
+        }
         // pendant qu'il la dessine, ce qui lui manque ne s'écrit pas : inutile de compter ses blocs à chaque tick
-        int n = cells.length, limit = editor.limit(player), missing = waits ? missing() : 0, left = stick.left(), items = price;
+        // très grande et en mouvement, elle n'est pas encore lue : au plus, toutes ses cases
+        int n = cells == null ? z.cells() : total, limit = editor.limit(player), missing = waits ? missing() : 0, left = stick.left(), items = cells == null ? n : price;
         String key = mode.key, sizes = z.sizes();
         Material item = plan.item;
         WorkZone.Cut cut = z.cut();
         told = waits ? null : cut;
+        double[] at = q;
+        double distance = far;
+        boolean elsewhere = apart;
         sight.label(() -> {
             Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n)).with("items", Common.number(items))
-                .with("next", !waits ? cut == null ? "" : config.getText(cut == WorkZone.Cut.ISLAND ? "stick-label-island" : "stick-label-far") : n == 0 ? config.getText("stick-label-nothing") : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
+                .with("next", !waits ? cut == null ? "" : config.getText("stick-label-" + cut.name().toLowerCase(Locale.ROOT)) : n == 0 ? config.getText(elsewhere ? "stick-label-apart" : "stick-label-nothing") : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
                     : n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
                     : n > limit ? config.getText("stick-label-limit").replace("%amount%", Common.number(limit)) : config.getText("stick-label-click-" + key));
             return item == null ? text : text.block("type", item);
-        }, q, far);
+        }, at, distance);
     }
 
     /** Combien de blocs il lui manque pour remplir la zone. */
@@ -1309,7 +1353,7 @@ final class StickSession {
             return;
         }
         if (cells.length == 0) {
-            refuse("stick-bar-nothing-" + mode.key, null);
+            refuse(apart ? "stick-bar-apart" : "stick-bar-nothing-" + mode.key, null);
             return;
         }
         if (plan.item != null && !editor.owns(player, plan.item, Math.min(price, 1))) {
@@ -1337,7 +1381,7 @@ final class StickSession {
         if (!more) {
             begun = null;
         }
-        work = new Work(edit, w, zone, item, removes, false, heard.getSoundGroup(), vanish, wanted.length, slot, stick.left());
+        work = new Work(edit, w, zone, item, removes, false, heard.getSoundGroup(), vanish, zone == null ? wanted.length : total, slot, stick.left());
         first();
     }
 
@@ -1504,7 +1548,8 @@ final class StickSession {
             burstUntil = Bukkit.getCurrentTick() + BURST;
             sound("minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
         }
-        if (waits && rest == 0) {
+        boolean away = waits && rest == 0 && apart;
+        if (waits && rest == 0 && !away) {
             curtain = new Curtain(w.zone.zone, mode.veil, Bukkit.getCurrentTick() + 1);
             plan = null;
             cells = null;
@@ -1522,6 +1567,7 @@ final class StickSession {
         }
         Message text = rest > 0 && stop == Stop.BLOCKS ? Message.icon(config, "stick-bar-missing").with("amount", Common.number(rest))
             : stop == Stop.ROOM ? Message.icon(config, "stick-bar-full")
+            : away ? Message.icon(config, "stick-bar-apart")
             : rest > 0 ? Message.icon(config, "stick-bar-more").with("amount", Common.number(rest))
             : Message.icon(config, "stick-bar-done-" + (w.removes ? Mode.REMOVE : Mode.SET).key).with("amount", Common.number(w.changed)).with("left", Common.number(payer.left()));
         if (w.item != null) {
@@ -1626,7 +1672,9 @@ final class StickSession {
         }
         Result r = w.last;
         if (w.changed > 0) {
-            bar(Message.icon(config, r.stop() == Stop.BLOCKS ? "stick-bar-undone-part" : "stick-bar-undone").with("amount", Common.number(w.changed)));
+            // il en reste : ce qu'elle rendrait ne tenait plus chez lui
+            boolean room = r.stop() == Stop.NONE && editor.canUndo(player);
+            bar(Message.icon(config, room ? "stick-bar-undone-room" : r.stop() == Stop.BLOCKS ? "stick-bar-undone-part" : "stick-bar-undone").with("amount", Common.number(w.changed)));
         } else if (r.stop() == Stop.REFUSED) {
             explain(r.refusal());
         } else {

@@ -47,7 +47,9 @@ final class ZoneDisplay {
     private int litEdges;
     private static final double THICK = 2.4;
     private static final Material PLAIN = Material.WHITE_CONCRETE, LIT = Material.YELLOW_CONCRETE;
+    /** Où sont ses pièces : près de lui, quelle que soit la taille de la zone. Un affichage dans un morceau de monde que son jeu ne montre plus ne se dessine pas. */
     private double x, y, z;
+    private static final double AWAY = 48;
     /** La boîte montrée, vue depuis {@code x, y, z}, et l'épaisseur de ses arêtes. */
     private double x0, y0, z0, lx, ly, lz, edge;
     /** Ce que chaque pièce a reçu : où elle est, sa taille, et le temps de son glissement. Rien ne repart pour ce qui n'a pas changé. */
@@ -120,17 +122,27 @@ final class ZoneDisplay {
 
     /** Montre cette boîte, ou la fait glisser jusqu'à sa nouvelle taille en {@code ticks}. */
     void show(int[] min, int[] max, int argb, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
+        boolean far = shown && Math.abs(eyes.getX() - x) + Math.abs(eyes.getY() - y) + Math.abs(eyes.getZ() - z) > AWAY;
+        if (!shown || far) {
+            x = Math.floor(eyes.getX());
+            y = Math.floor(eyes.getY());
+            z = Math.floor(eyes.getZ());
+            ticks = 0;
+        }
         if (!shown) {
             shown = true;
-            x = min[0];
-            y = min[1];
-            z = min[2];
             color = argb;
-            ticks = 0;
             for (int i = 0; i < ids.length; i++) spawn(i, batch);
         } else if (argb != color) {
             color = argb;
             for (int i = 0; i < VEILS; i++) tint(i, batch);
+        }
+        if (far) {
+            // elles le rejoignent, et se remettent d'un coup là où elles se voyaient
+            for (int i = 0; i < LABEL; i++) {
+                sent[i] = null;
+                batch.add(new WrapperPlayServerEntityTeleport(ids[i], new Vector3d(x, y, z), 0, 0, false));
+            }
         }
         x0 = min[0] - x - GAP;
         y0 = min[1] - y - GAP;
@@ -146,8 +158,8 @@ final class ZoneDisplay {
         veil(4, x0, y1, z1, lx, lz, ticks, batch);
         veil(5, x0, y0, z0, lx, lz, ticks, batch);
         // des arêtes qui restent visibles de loin, au centième près : un pas de côté ne les renvoie pas toutes
-        double far = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2);
-        edge = Math.round(Math.clamp(0.030 + far * 0.0028, 0.05, 0.20) * 100) / 100.0;
+        double most = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2);
+        edge = Math.round(Math.clamp(0.030 + most * 0.0028, 0.05, 0.20) * 100) / 100.0;
         edges(ticks, batch);
     }
 
@@ -173,7 +185,7 @@ final class ZoneDisplay {
     private void spawn(int i, List<PacketWrapper<?>> batch) {
         boolean text = i < VEILS || i == LABEL;
         batch.add(new WrapperPlayServerSpawnEntity(ids[i], Optional.of(UUID.randomUUID()), text ? EntityTypes.TEXT_DISPLAY : EntityTypes.BLOCK_DISPLAY, new Vector3d(x, y, z), 0f, 0f, 0f, 0, Optional.empty()));
-        List<EntityData<?>> d = new ArrayList<>(List.of(new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, 15 << 4 | 15 << 20), new EntityData<>(Numeros.PORTEE, EntityDataTypes.FLOAT, 4f)));
+        List<EntityData<?>> d = new ArrayList<>(List.of(new EntityData<>(Numeros.LUMIERE, EntityDataTypes.INT, 15 << 4 | 15 << 20), new EntityData<>(Numeros.PORTEE, EntityDataTypes.FLOAT, 10f)));
         if (i < LABEL) {
             sent[i] = null;
             slid[i] = 0;
@@ -233,7 +245,7 @@ final class ZoneDisplay {
             said = text;
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, text));
         }
-        float s = (float) Math.clamp(distance * 0.21, 0.7, 12);
+        float s = (float) Math.clamp(distance * 0.21, 0.7, 90);
         if (s != labelSize) {
             labelSize = s;
             d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(s, s, s)));

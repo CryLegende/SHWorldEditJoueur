@@ -70,7 +70,7 @@ import java.util.stream.IntStream;
 public final class ZoneManager implements ZoneEditor {
 
     static final long[] NO_CELLS = {};
-    private static final Scan EMPTY = new Scan(NO_CELLS, new BitSet(), 0);
+    private static final Scan EMPTY = new Scan(NO_CELLS, new BitSet(), 0, 0, false);
     /** Une action plus petite se fait tout de suite, bloc par bloc : la préparer à côté la ferait attendre un tick pour rien. */
     private static final int SWAP = Integer.getInteger("shworldeditjoueur.swap", 32);
     /** Le temps, par tick, passé à regarder si les coffres des zones lues sont vides (ns). */
@@ -499,7 +499,8 @@ public final class ZoneManager implements ZoneEditor {
         /** Ce que coûte chacune, et ce qu'elles coûtent ensemble. */
         private final byte[] costs;
         private final BitSet over = new BitSet(), tiles = new BitSet(), full = new BitSet();
-        private int count, looked, price;
+        private int count, looked, price, total;
+        private boolean apart;
 
         private Found(World world, int most, Consumer<Scan> then) {
             this.world = world;
@@ -508,7 +509,13 @@ public final class ZoneManager implements ZoneEditor {
             costs = new byte[most];
         }
 
+        /** Il y a assez de cases pour bien des clics : les suivantes se comptent seulement. */
+        private boolean enough() {
+            return count == cells.length;
+        }
+
         private void add(int x, int y, int z, Kind kind, int cost) {
+            total++;
             over.set(count, !kind.replaceable);
             tiles.set(count, kind.tile);
             costs[count] = (byte) cost;
@@ -533,7 +540,7 @@ public final class ZoneManager implements ZoneEditor {
         /** Toutes, sauf celles dont le bloc garde quelque chose. */
         private Scan scan() {
             if (full.isEmpty()) {
-                return new Scan(count == cells.length ? cells : Arrays.copyOf(cells, count), over, price);
+                return new Scan(count == cells.length ? cells : Arrays.copyOf(cells, count), over, total, price, apart);
             }
             long[] kept = new long[count - full.cardinality()];
             BitSet keptOver = new BitSet();
@@ -542,7 +549,7 @@ public final class ZoneManager implements ZoneEditor {
                 keptOver.set(n, over.get(i));
                 kept[n++] = cells[i];
             }
-            return new Scan(kept, keptOver, price);
+            return new Scan(kept, keptOver, total - full.cardinality(), price, apart);
         }
     }
 
@@ -557,17 +564,25 @@ public final class ZoneManager implements ZoneEditor {
         }
         int stepX = a[0] <= b[0] ? 1 : -1, stepY = a[1] <= b[1] ? 1 : -1, stepZ = a[2] <= b[2] ? 1 : -1;
         Found found = new Found(world, (int) Math.min(cap, (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1)), then);
+        for (int cx = minX >> 4; cx <= maxX >> 4 && !found.apart; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4 && !found.apart; cz++) {
+                found.apart = !world.isChunkLoaded(cx, cz);
+            }
+        }
         Reader reader = Reader.of(world);
         for (int y = stepY > 0 ? minY : maxY; y >= minY && y <= maxY; y += stepY) {
             for (int z = stepZ > 0 ? minZ : maxZ; z >= minZ && z <= maxZ; z += stepZ) {
                 for (int x = stepX > 0 ? minX : maxX; x >= minX && x <= maxX; x += stepX) {
                     Kind kind = reader.at(x, y, z);
-                    if (matches(fate.action, kind, fate.placed, banned) && !config.isProtected(world, x, y, z) && holds(world, x, y, z, fate.placed)
-                        && (fate.takesDown(kind) || !occupied(bodies, x, y, z))) {
+                    if (!matches(fate.action, kind, fate.placed, banned)) {
+                        continue;
+                    }
+                    if (found.enough()) {
+                        // à peu près : elles se liront vraiment quand leur tour viendra
+                        found.total++;
+                        found.price += fate.cost(kind);
+                    } else if (!config.isProtected(world, x, y, z) && holds(world, x, y, z, fate.placed) && (fate.takesDown(kind) || !occupied(bodies, x, y, z))) {
                         found.add(x, y, z, kind, fate.cost(kind));
-                        if (found.count == found.cells.length) {
-                            return found;
-                        }
                     }
                 }
             }
@@ -1197,7 +1212,10 @@ public final class ZoneManager implements ZoneEditor {
         return Batches.PRESENT && world != null && pose.data.plain && undoable.size(pose) >= SWAP ? new SwapUndo(this, player, pose, world) : new Undo(player, pose);
     }
 
-    /** Une zone remplie en plusieurs fois se défait en entier, de la dernière fois à la première. */
+    /**
+     * Une zone remplie en plusieurs fois se défait en entier, de la dernière fois à la première, tant que ce qu'elles rendent tient chez le joueur : une tour de
+     * cinquante mille blocs ne tombe pas à ses pieds. Le reste se défait la fois d'après.
+     */
     private final class UndoAll implements Edit {
         private final Player player;
         private UndoLedger.Pose<Done> pose;
@@ -1218,12 +1236,17 @@ public final class ZoneManager implements ZoneEditor {
         public Result step(int count) {
             Result r = now.step(count);
             UndoLedger.Pose<Done> before = pose == null ? null : pose.before;
-            if (now.done() && r.stop() == Stop.NONE && before != null && undoable.find(player.getUniqueId(), before.id) == before) {
+            if (now.done() && r.stop() == Stop.NONE && before != null && undoable.find(player.getUniqueId(), before.id) == before && fits(before.data)) {
                 now.end();
                 pose = before;
                 now = undo(player, pose);
             }
             return r;
+        }
+
+        /** Il a la place pour les blocs que rendrait cette fois-là. */
+        private boolean fits(Done made) {
+            return made.template == null || made.price(made.cells) <= pockets.pages.freeSpace(player, made.template);
         }
 
         @Override

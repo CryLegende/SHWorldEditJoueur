@@ -21,8 +21,6 @@ import java.util.UUID;
  */
 final class WorkZone {
 
-    /** Le nombre de cases au plus. */
-    static final int CELLS = 16384;
     /** Un sol devient un mur quand le regard le demande pendant tant de ticks, et un mur redevient un sol. */
     private static final int TO_WALL = 3, TO_FLOOR = 2;
     /** À plus de 3° sous l'horizon (sinus), il regarde le sol, même plus loin que son BuildStick ne porte. */
@@ -43,6 +41,8 @@ final class WorkZone {
     private static final double AIR = 1.2;
     /** De face, lever les yeux enfonce la face tenue : d'une rangée tous les tant de radians, passé les premiers. */
     private static final double DEEPER = Math.toRadians(2.5), LIFTS = Math.toRadians(2);
+    /** À moins de 12° de la verticale (sinus), il regarde le ciel ou ses pieds. */
+    private static final double STEEP = 0.978;
     /** Cases lues au plus pour en juger. */
     private static final int SAMPLE = 256;
     /** Un bord se prend jusqu'à tant de blocs vers l'intérieur, ou à cet angle près (radians) quand il est loin. */
@@ -85,21 +85,22 @@ final class WorkZone {
         }
     }
 
-    /** Ce qui l'a arrêtée avant le point regardé. */
+    /** Ce qui l'a arrêtée avant le point regardé : le bord de l'île, la portée du BuildStick, ou elle est déjà aussi grande que possible. */
     enum Cut {
-        ISLAND, FAR
+        ISLAND, FAR, FULL
     }
 
     /**
      * Ce qui borne une zone.
      *
      * @param side  son plus long côté
-     * @param reach jusqu'où porte le regard, en blocs
+     * @param cells le nombre de cases au plus
+     * @param reach jusqu'où porte le regard devant lui, en blocs ; vers le haut et vers le bas, rien ne l'arrête
      * @param low   la hauteur du monde, comprise
      * @param high  sa limite haute, comprise
      * @param area  les bords de l'île {minX, minZ, maxX, maxZ}, null si l'on n'en connaît pas
      */
-    record Limits(int side, double reach, int low, int high, int[] area) {
+    record Limits(int side, int cells, double reach, int low, int high, int[] area) {
     }
 
     /**
@@ -255,6 +256,35 @@ final class WorkZone {
     double[] corner() {
         double[] c = new double[3];
         for (int i = 0; i < 3; i++) c[i] = Math.clamp(grip == null ? end[i] + 0.5 : grip[i], min[i] + 0.5, max[i] + 0.5);
+        if (held != null && held.middle()) {
+            // l'épaisseur : du côté qui s'éloigne
+            int i = held.face / 2;
+            c[i] = (away() > 0 ? max[i] : min[i]) + 0.5;
+        }
+        return c;
+    }
+
+    /** De quel côté s'éloigne la face tenue : 1 vers le haut de son axe, -1 vers le bas. */
+    private int away() {
+        int i = held.face / 2, base = held.face % 2 == 0 ? heldMin[i] : heldMax[i];
+        return min[i] == base && (max[i] != base || held.face % 2 == 0) ? 1 : -1;
+    }
+
+    /** Il tire sa zone vers le haut (1) ou vers le bas (-1) ; 0 : ni l'un ni l'autre. */
+    int climbs() {
+        return held != null && held.middle() && held.face / 2 == 1 && side(1) > 1 ? away() : 0;
+    }
+
+    /** Où lire l'étiquette quand le coin est trop loin : au bord de la zone le plus proche de lui, ou quelques pas devant lui s'il est contre elle. */
+    double[] beside(double[] eye, double[] look) {
+        double[] c = new double[3];
+        double d = 0, flat = Math.max(1e-6, Math.hypot(look[0], look[2]));
+        for (int i = 0; i < 3; i++) {
+            c[i] = Math.clamp(eye[i], min[i] + 0.5, max[i] + 0.5);
+            d += (c[i] - eye[i]) * (c[i] - eye[i]);
+        }
+        for (int i = 0; d < 9 && i <= 2; i += 2) c[i] = Math.clamp(eye[i] + look[i] / flat * 6, min[i] + 0.5, max[i] + 0.5);
+        c[1] = Math.clamp(eye[1] + 1.2, min[1] + 0.5, max[1] + 1.35);
         return c;
     }
 
@@ -306,8 +336,23 @@ final class WorkZone {
             return false;
         }
         level(view);
+        fit();
         box();
         return !Arrays.equals(a, min) || !Arrays.equals(b, max);
+    }
+
+    /** Pas plus de cases qu'il n'en faut : le coin s'arrête avant, sur son plus long côté. */
+    private void fit() {
+        long all = 1;
+        int longest = 0;
+        for (int i = 0; i < 3; i++) {
+            all *= Math.abs(end[i] - start[i]) + 1;
+            if (Math.abs(end[i] - start[i]) > Math.abs(end[longest] - start[longest])) longest = i;
+        }
+        if (all <= limits.cells) return;
+        int side = Math.abs(end[longest] - start[longest]) + 1, most = (int) Math.max(1, limits.cells / (all / side));
+        end[longest] = start[longest] + Integer.signum(end[longest] - start[longest]) * (most - 1);
+        cut = Cut.FULL;
     }
 
     /** Partie d'un sol (ou d'un plafond) : couchée, ou dressée en mur. Rend faux tant que le regard ne dit rien de net : elle reste comme elle est. */
@@ -429,13 +474,13 @@ final class WorkZone {
         // elle se dresse sur son sol ; la dalle qu'elle complète en est la première rangée
         begin(place != Place.ADD);
         end[cuts] = start[cuts];
-        double t = (plane - eye[cuts]) / look[cuts];
+        double t = (plane - eye[cuts]) / look[cuts], flat = Math.hypot(look[0], look[2]);
         double[] p;
-        if (line >= 0 && (!(t > 0) || t > limits.reach || Math.abs(look[cuts]) < 0.08 * Math.hypot(look[0], look[2]))) {
+        if (line >= 0 && (!(t > 0) || t * flat > limits.reach || Math.abs(look[cuts]) < 0.08 * flat)) {
             // vue par la tranche : sa longueur ne bouge plus, sa hauteur suit au-dessus de son bout
-            double far = Math.hypot(plane - eye[cuts], lineEnd + 0.5 - eye[along]) / Math.max(1e-6, Math.hypot(look[0], look[2]));
+            double far = Math.hypot(plane - eye[cuts], lineEnd + 0.5 - eye[along]) / Math.max(1e-6, flat);
             stoppedBy = -1;
-            p = new double[] {0, eye[1] + look[1] * Math.min(far, hit == null ? limits.reach : hit.far), 0};
+            p = new double[] {0, eye[1] + look[1] * Math.min(far, hit == null ? limits.side : hit.far), 0};
             p[along] = lineEnd + 0.5;
         } else {
             p = meet(eye, look, cuts, plane, hit);
@@ -484,7 +529,7 @@ final class WorkZone {
 
     private double faced(double[] eye, double[] look, int i, Hit hit) {
         double t = (clicked[i] + 0.5 - eye[i]) / look[i];
-        return !(t > 0) || t > limits.reach ? 0 : hit != null && hit.far < t - 0.6 ? Math.abs(look[i]) / 2 : Math.abs(look[i]);
+        return !(t > 0) || t * Math.hypot(look[0], look[2]) > limits.reach ? 0 : hit != null && hit.far < t - 0.6 ? Math.abs(look[i]) / 2 : Math.abs(look[i]);
     }
 
     /** Partie d'un côté : dans le plan de ce mur, ou sortie de lui. Rend faux tant que le regard ne dit rien de net. */
@@ -571,11 +616,16 @@ final class WorkZone {
         return t > 0 && t < before;
     }
 
-    /** Où son regard arrive dans ce plan ; devant le bloc plein qui l'arrête avant ; au plus loin de ce côté s'il n'y arrive pas. */
+    /**
+     * Où son regard arrive dans ce plan ; devant le bloc plein qui l'arrête avant ; au plus loin de ce côté s'il n'y arrive pas. Debout, un plan n'a de limite que
+     * devant lui : il monte aussi haut, et descend aussi bas, qu'il regarde.
+     */
     private double[] meet(double[] eye, double[] look, int axis, double plane, Hit hit) {
-        double t = (plane - eye[axis]) / look[axis];
-        boolean beyond = !(t > 0) || t > limits.reach;
-        if (beyond) t = limits.reach;
+        double t = (plane - eye[axis]) / look[axis], flat = Math.hypot(look[0], look[2]);
+        double most = axis == 1 ? limits.reach : Math.max(limits.reach, Math.min(limits.reach / Math.max(flat, 1e-6), limits.side));
+        // presque à la verticale, il a pu passer de l'autre côté de ce plan : c'est toujours le ciel qu'il montre, ou le fond
+        boolean across = t > 0, beyond = !across || t > most;
+        if (beyond) t = across || axis != 1 && Math.abs(look[1]) > STEEP ? most : limits.reach;
         if (hit != null && hit.far < t + 0.02) return touched(eye, look, hit, Math.min(t, hit.far));
         if (beyond) cut = Cut.FAR;
         stoppedBy = -1;
@@ -810,7 +860,8 @@ final class WorkZone {
 
     /** Cet axe va de {@code base} jusqu'à {@code k} cases plus loin, autant que ses bornes le permettent. */
     private boolean reach(int i, int base, int k) {
-        int flat = cells() / side(i), most = Math.max(0, Math.min(limits.side, CELLS / flat) - 1);
+        int flat = cells() / side(i), room = limits.cells / flat, most = Math.max(0, Math.min(limits.side, room) - 1);
+        if (Math.abs(k) >= room) cut = Cut.FULL;
         int far = bound(i, base + Math.clamp(k, -most, most), base), a = Math.min(base, far), b = Math.max(base, far);
         if (a == min[i] && b == max[i]) return false;
         min[i] = a;
@@ -832,7 +883,9 @@ final class WorkZone {
         double v = target(eye, look, i, high);
         if (Double.isNaN(v)) return false;
         double from = high ? heldMax[i] + 1 : heldMin[i];
-        v = Math.clamp(v, Math.min(from, eye[i] - limits.reach), Math.max(from, eye[i] + limits.reach));
+        // vers le ciel ou sous ses pieds, une hauteur n'a de limite que la sienne
+        double most = i == 1 ? limits.side : limits.reach;
+        v = Math.clamp(v, Math.min(from, eye[i] - most), Math.max(from, eye[i] + most));
         // la rangée qui ne bouge pas, et de combien elle s'épaissit, de quel côté
         int base = high ? heldMin[i] : heldMax[i];
         double up = v - (base + 1), down = base - v;
@@ -865,7 +918,8 @@ final class WorkZone {
         }
         // sinon, le point de l'axe qui passe par la prise le plus proche de son regard
         double b = look[i], denom = 1 - b * b;
-        if (denom < 0.004) return Double.NaN;
+        // droit au-dessus de lui ou sous ses pieds : jusqu'au ciel, ou jusqu'au fond, s'il a levé ou baissé les yeux pour le demander
+        if (denom < 0.004) return i != 1 || Math.abs(heldLook) > 0.99 ? Double.NaN : b > 0 ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
         double dw = 0;
         for (int k = 0; k < 3; k++) dw += look[k] * (grip[k] - eye[k]);
         double s = (b * dw - (grip[i] - eye[i])) / denom;
@@ -883,8 +937,9 @@ final class WorkZone {
         return side == 0 ? 0 : (side > 0 ? heldMin[k] == max[k] : heldMax[k] == min[k]) && min[k] != max[k] ? -side : side;
     }
 
-    /** Il la lâche. */
+    /** Il la lâche. Son étiquette reste du côté qu'il a tiré. */
     void drop() {
+        if (held != null && held.middle()) grip = corner();
         held = null;
     }
 }

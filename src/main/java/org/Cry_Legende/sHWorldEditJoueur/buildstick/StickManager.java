@@ -234,6 +234,12 @@ public final class StickManager implements Listener, BuildSticks {
         return k == null ? kind : k.name();
     }
 
+    /** Ce que lui coûte un bloc de recharge, comme on l'écrit ; null : elle est fermée. */
+    public String refillPrice(Player player) {
+        StickSettings.Refill refill = config().getSticks().refill;
+        return refill.on() && money() != null ? StickSettings.Refill.text(refill.unit(player::hasPermission)) : null;
+    }
+
     /** Donne des BuildSticks de cette sorte. */
     public void give(Player player, String kind, int amount, int left) {
         items.give(player, config().getSticks().kinds.get(kind), amount, Math.clamp(left, 1, StickItems.MOST));

@@ -11,8 +11,8 @@
 # Commandes :
 #   /shworldeditjoueur reload   (alias /shwe, console comprise)   Recharge config.yml, messages.yml et buildsticks.yml. Un fichier
 #                       YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne.
-#   /shworldeditjoueur info [joueur]   Palier que le plugin applique à un joueur : son groupe et sa limite de blocs (console : le
-#                       joueur est obligatoire, en ligne).
+#   /shworldeditjoueur info [joueur]   Ce que coûte la recharge d'un BuildStick à un joueur, selon son grade (console : le joueur est
+#                       obligatoire, en ligne).
 #   /shworldeditjoueur sticks   Les BuildSticks de buildsticks.yml, et ce qu'ils coûtent au serveur.
 #   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs, sans
 #                       rien dire au joueur.
@@ -21,10 +21,9 @@
 #
 # Permissions :
 #   shworldeditjoueur.buildstick         Se servir d'un BuildStick (tous les joueurs par défaut).
-#   shworldeditjoueur.group.<groupe>     Appartenir à un groupe de la section groups : default (tous), vip, vip+, vipelite
-#                                        (op par défaut). Le nœud est construit avec la clé du groupe : un groupe
-#                                        « youtube » ajouté à groups demande shworldeditjoueur.group.youtube, à accorder
-#                                        dans LuckPerms.
+#   shworldeditjoueur.group.<groupe>     Payer sa recharge au prix de ce groupe : vip, vip+ ou vipelite (op par défaut). Les
+#                                        prix sont dans buildsticks.yml, refill.group-prices ; un groupe « youtube » ajouté
+#                                        là-bas demande shworldeditjoueur.group.youtube, à accorder dans LuckPerms.
 #   shworldeditjoueur.admin              Toutes les sous-commandes de /shworldeditjoueur (op par défaut).
 #   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks, give ou gift (op par défaut).
 #
@@ -98,21 +97,3 @@ settings:
   protected-metadata:
     - "elitegenerator"
     - "shcoffres"
-
-# Limite de chaque groupe. Un joueur reçoit le groupe de plus haute priorité dont il a la permission
-# shworldeditjoueur.group.<nom>.
-#   priority      Priorité du groupe (la plus haute est vérifiée en premier).
-#   max-blocks    Nombre de blocs changés au plus en un clic (0 = pas de limite).
-groups:
-  vipelite:
-    priority: 4
-    max-blocks: 5000
-  vip+:
-    priority: 3
-    max-blocks: 3000
-  vip:
-    priority: 2
-    max-blocks: 1000
-  default:
-    priority: 1
-    max-blocks: 500

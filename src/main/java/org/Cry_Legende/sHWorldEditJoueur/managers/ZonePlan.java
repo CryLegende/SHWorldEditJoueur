@@ -53,7 +53,7 @@ record ZonePlan(int count, Stop stop) {
     /**
      * @param blocks   blocs de la liste
      * @param withNext blocs qui ne changent qu'avec le suivant de la liste (les deux moitiés d'une porte)
-     * @param limit    blocs que le joueur peut changer en une action
+     * @param limit    blocs que son outil peut encore changer
      * @param cost     objets pris pour chaque bloc de la liste : 0 quand rien n'est posé, 2 pour une dalle double, 1 pour en compléter une
      * @param drops    objets rendus par chaque bloc de la liste
      */

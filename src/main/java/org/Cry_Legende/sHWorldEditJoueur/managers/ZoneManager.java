@@ -88,12 +88,6 @@ public final class ZoneManager implements ZoneEditor {
     final UndoLedger<Done> undoable = new UndoLedger<>(this::follow);
     /** Ce que coûte un bloc dans cet état, 0 s'il ne se pose pas : demandé pour chaque bloc visé, il ne change qu'avec la config. */
     private final Map<BlockData, Integer> costs = new ConcurrentHashMap<>();
-    /** La limite de chaque joueur, relue toutes les cinq secondes : demander ses permissions à chaque clic coûte plus que de poser le bloc. */
-    private final Map<UUID, Limit> limits = new ConcurrentHashMap<>();
-
-    private record Limit(int blocks, int tick) {
-    }
-
     /** Ce que les actions de tous les joueurs ont changé sur chaque île depuis la dernière fois que son compte a suivi. Fil principal. */
     private final Map<UUID, Blocks.Tally> tallies = new HashMap<>();
     /** Lit les zones et prépare ce qui y change. Deux fils : une très grande ne fait pas attendre les autres. */
@@ -159,16 +153,6 @@ public final class ZoneManager implements ZoneEditor {
     // ------------------------------------------------------------------------------------------------------------
     // Règles
     // ------------------------------------------------------------------------------------------------------------
-
-    @Override
-    public int limit(Player player) {
-        int now = Bukkit.getCurrentTick();
-        Limit known = limits.get(player.getUniqueId());
-        if (known == null || now - known.tick >= 100) {
-            limits.put(player.getUniqueId(), known = new Limit(config.getPlayerGroup(player).limit(), now));
-        }
-        return known.blocks;
-    }
 
     @Override
     public Component refusal(Player player, World world) {
@@ -268,7 +252,6 @@ public final class ZoneManager implements ZoneEditor {
     /** Nouveaux réglages : ce qui se pose, et combien à la fois, a pu changer. */
     public void reload() {
         costs.clear();
-        limits.clear();
     }
 
     @Override
@@ -603,9 +586,8 @@ public final class ZoneManager implements ZoneEditor {
             key = "invalid-block";
         }
         Component invalid = key == null ? null : Message.chat(config, key).block("type", type).text();
-        int limit = Math.min(most, limit(player));
-        return Batches.PRESENT && cells.length >= SWAP && (placed == null || isPlain(placed)) ? new SwapEdit(this, player, action, world, cells, type, placed, invalid, limit, more)
-            : new Change(player, action, world, cells, type, placed, invalid, limit, more);
+        return Batches.PRESENT && cells.length >= SWAP && (placed == null || isPlain(placed)) ? new SwapEdit(this, player, action, world, cells, type, placed, invalid, most, more)
+            : new Change(player, action, world, cells, type, placed, invalid, most, more);
     }
 
     /** Ces cases, une par une : ce qu'un {@link SwapEdit} ne peut pas faire d'un coup. */
@@ -978,7 +960,7 @@ public final class ZoneManager implements ZoneEditor {
 
     /**
      * Les cases données qui peuvent changer, de {@code from} à {@code to}, dans leur ordre, chacune une seule fois : une case donnée deux fois rendrait
-     * deux fois ses objets. S'arrête un peu après la limite.
+     * deux fois ses objets. S'arrête un peu après {@code limit}, ce qui reste à son outil.
      *
      * @param withNext reçoit le numéro des moitiés (porte, lit, grande plante) dont l'autre suit
      */
@@ -1075,7 +1057,7 @@ public final class ZoneManager implements ZoneEditor {
         return drops;
     }
 
-    /** Combien de ces blocs le joueur peut changer avec sa limite, ses objets et sa place. */
+    /** Combien de ces blocs le joueur peut changer avec ce qui reste à son outil, ses objets et sa place. */
     private ZonePlan plan(Job job, Fate fate, Positions targets, BitSet withNext, ItemStack template, int limit) {
         List<ItemStack> kinds = new ArrayList<>();
         Map<Kind, ZonePlan.Drop[]> drops = drops(fate, targets, kinds);
@@ -1188,7 +1170,6 @@ public final class ZoneManager implements ZoneEditor {
 
     /** Le joueur est parti : sa dernière action ne se défait plus. */
     public void forgetUndo(Player player) {
-        limits.remove(player.getUniqueId());
         undoable.forget(player.getUniqueId(), 0);
     }
 
@@ -1236,17 +1217,12 @@ public final class ZoneManager implements ZoneEditor {
         public Result step(int count) {
             Result r = now.step(count);
             UndoLedger.Pose<Done> before = pose == null ? null : pose.before;
-            if (now.done() && r.stop() == Stop.NONE && before != null && undoable.find(player.getUniqueId(), before.id) == before && fits(before.data)) {
+            if (now.done() && r.stop() == Stop.NONE && before != null && undoable.find(player.getUniqueId(), before.id) == before) {
                 now.end();
                 pose = before;
                 now = undo(player, pose);
             }
             return r;
-        }
-
-        /** Il a la place pour les blocs que rendrait cette fois-là. */
-        private boolean fits(Done made) {
-            return made.template == null || made.price(made.cells) <= pockets.pages.freeSpace(player, made.template);
         }
 
         @Override
@@ -1518,6 +1494,24 @@ public final class ZoneManager implements ZoneEditor {
                 return g + 1;
             }
             cost.forEach((item, amount) -> purse.merge(item, -amount, Integer::sum));
+        }
+        return 0;
+    }
+
+    /**
+     * À partir de quel groupe ce que l'action reprendrait à l'île tient chez le joueur, de la fin vers le début.
+     *
+     * @param room combien il peut encore recevoir du bloc posé
+     */
+    static int fitting(Done done, List<int[]> groups, int room) {
+        int left = room;
+        for (int g = groups.size() - 1; g >= 0; g--) {
+            for (int i : groups.get(g)) {
+                left -= done.placed.get(done.cells.kind[i]).cost(done.cells.kind[i]);
+            }
+            if (left < 0) {
+                return g + 1;
+            }
         }
         return 0;
     }

@@ -3,7 +3,6 @@ package org.Cry_Legende.sHWorldEditJoueur.commands;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickManager;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
-import org.Cry_Legende.sHWorldEditJoueur.config.Group;
 import org.Cry_Legende.sHWorldEditJoueur.config.ReloadException;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.bukkit.Bukkit;
@@ -146,7 +145,7 @@ public class AdminCommand implements TabExecutor {
         Common.sendMessage(sender, plugin.getConfigManager().getMessage("reload"));
     }
 
-    /** Palier que le plugin applique à un joueur : son groupe et sa limite de blocs. */
+    /** Ce que coûte la recharge à un joueur, selon son grade. */
     private void info(CommandSender sender, String name) {
         ConfigManager config = plugin.getConfigManager();
         Player target;
@@ -162,9 +161,9 @@ public class AdminCommand implements TabExecutor {
             Common.sendMessage(sender, config.getMessage("player-not-found").replace("%player%", name));
             return;
         }
-        Group group = config.getPlayerGroup(target);
-        Common.sendMessage(sender, config.getMessage("info").replace("%player%", target.getName())
-            .replace("%group%", group.name()).replace("%max%", group.limitText()));
+        StickManager sticks = plugin.getStickManager();
+        String price = sticks == null ? null : sticks.refillPrice(target);
+        Common.sendMessage(sender, config.getMessage(price == null ? "info-closed" : "info").replace("%player%", target.getName()).replace("%price%", String.valueOf(price)));
     }
 
     /** Sous-commandes que l'expéditeur a le droit d'utiliser. */

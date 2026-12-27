@@ -57,10 +57,9 @@ reload-failed: "&7&l« &c&lSH &8&l» &7Rechargement &cimpossible &7: &c%file% &7
 # /shworldeditjoueur info <joueur> : joueur absent ou hors ligne. Placeholders : %player% nom demandé.
 player-not-found: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est &cpas en ligne&7."
 
-# /shworldeditjoueur info. Placeholders : %player% joueur, %group% palier appliqué, %max% blocs au plus par clic.
-info:
-  - "&7&l« &e&lSH &8&l» &7Palier de &e%player% &7: &e%group%"
-  - "&7&l« &e&lSH &8&l» &7Limite : &e%max% blocs &7par clic"
+# /shworldeditjoueur info. Placeholders : %player% joueur, %price% ce que lui coûte un bloc de recharge. Puis si la recharge est fermée.
+info: "&7&l« &e&lSH &8&l» &e%player% &7recharge son BuildStick à &e%price% SHCoins &7le bloc."
+info-closed: "&7&l« &e&lSH &8&l» &7La recharge des BuildSticks est &efermée&7."
 
 # /shworldeditjoueur sticks. Placeholders : %cost% BuildSticks en main et leur coût par tick, puis une ligne par sorte :
 # %stick% son id, %name% son nom, %blocks% ses blocs.
@@ -119,6 +118,8 @@ stick-bar-undone-room: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7faites de la 
 stick-bar-chosen: "&7Vous posez maintenant &d%type%"
 # Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
 stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
+# Une zone immense se remplit par morceaux, sans autre clic.
+stick-bar-going: "&7Encore &f%amount% bloc%s%&7…"
 stick-bar-more: "&#ffcf5cEncore %amount% bloc%s% &8• &7cliquez pour continuer"
 stick-bar-apart: "&#ffcf5cLe reste est trop loin &8• &7approchez-vous, la zone vous attend"
 stick-bar-full: "&#ffcf5cVotre inventaire est plein"
@@ -166,7 +167,6 @@ stick-label-apart: "&7Le reste est trop loin"
 # La zone reste même quand tout y est déjà : le joueur peut en tirer un bord.
 stick-label-nothing: "&7Rien à changer ici"
 stick-label-missing: "&#ffcf5cIl vous en manque %amount%"
-stick-label-limit: "&#ffcf5c%amount% par clic"
 stick-label-worn: "&#ffcf5c%amount% avec ce BuildStick"
 
 # La fenêtre (accroupi + clic gauche, ou clic droit tant qu'aucun bloc n'est choisi). %choice% : stick-menu-on ou stick-menu-choose.
@@ -229,14 +229,18 @@ stick-menu-undo-no: "&8&o(( Rien à défaire. ))"
 # Un objet cliqué qui ne se pose pas.
 stick-menu-refused: "&7&l« &c&lSH &8&l» &7Cet objet &cne se pose pas &7avec un BuildStick."
 
-# La fenêtre de recharge. %money% : les SHCoins du joueur, %after% : les blocs du BuildStick une fois rechargé.
+# La fenêtre de recharge. %money% : les SHCoins du joueur, %after% : les blocs du BuildStick une fois rechargé, %grade% : l'une des deux
+# lignes d'après, si des grades paient moins cher (buildsticks.yml, refill.group-prices).
 stick-refill-title: "&8&lBuildStick &8| Recharger"
 stick-refill-stick-name: "&dVotre BuildStick"
 stick-refill-stick-lore:
   - ""
   - "&8• &7Il lui reste &d%left% blocs"
   - "&8• &7Prix &e%price% SHCoins &7le bloc"
+  - "%grade%"
   - "&8• &7Vous avez &e%money% SHCoins"
+stick-refill-saved: "&8• &7Au lieu de &8&m%full%&7, grâce à votre grade"
+stick-refill-cheaper: "&8• &7Moins cher avec un grade &8(&e/grades&8)"
 stick-refill-amount-name: "&d+%amount% blocs"
 stick-refill-amount-lore:
   - ""

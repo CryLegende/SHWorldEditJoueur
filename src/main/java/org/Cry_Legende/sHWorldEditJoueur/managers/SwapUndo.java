@@ -36,7 +36,8 @@ final class SwapUndo implements ZoneEditor.Edit {
     private ZoneManager.Undo rest;
     private Map<ItemStack, Integer> taken = Map.of(), given = Map.of();
 
-    private record Means(Island island, ZoneManager.Area area, Stock stock) {
+    /** {@code room} : combien il peut encore recevoir du bloc qu'il avait posé. */
+    private record Means(Island island, ZoneManager.Area area, Stock stock, int room) {
     }
 
     /**
@@ -109,7 +110,9 @@ final class SwapUndo implements ZoneEditor.Edit {
     }
 
     private void ask(Island island, Stock.Pages pages) {
-        Means means = new Means(island, ZoneManager.Area.of(island), Stock.of(player, pages));
+        // des blocs remplacés s'échangent contre les siens : la place se fait toute seule
+        int room = action == ZoneEditor.Action.SET && pose.data.template != null ? zones.pockets.pages.freeSpace(player, pose.data.template) : Integer.MAX_VALUE;
+        Means means = new Means(island, ZoneManager.Area.of(island), Stock.of(player, pages), room);
         asked = true;
         if (!zones.aside(() -> {
             try {
@@ -149,19 +152,23 @@ final class SwapUndo implements ZoneEditor.Edit {
         Map<ItemStack, Integer> needed = ZoneManager.needed(made, groups), purse = new HashMap<>(needed);
         purse.replaceAll((item, amount) -> m.stock.owned(item));
         int first = ZoneManager.affordable(made, groups, purse), start = 0;
+        if (first > 0 && m.stock.pages() == null && PagesHook.present()) {
+            return Plan.without(m, null, null, new ArrayList<>(needed.keySet()));
+        }
+        // Ses blocs à lui qui ne tiendraient pas dans ses pages attendent aussi : une tour ne tombe pas à ses pieds
+        int fits = ZoneManager.fitting(made, groups, m.room);
+        ZoneEditor.Stop stop = fits > first ? ZoneEditor.Stop.ROOM : first > 0 ? ZoneEditor.Stop.BLOCKS : ZoneEditor.Stop.NONE;
+        first = Math.max(first, fits);
         if (first > 0) {
-            if (m.stock.pages() == null && PagesHook.present()) {
-                return Plan.without(m, null, null, new ArrayList<>(needed.keySet()));
-            }
             if (first == groups.size()) {
-                return new Plan(m, null, null, null, null, -1, ZoneEditor.Stop.BLOCKS, null, null, null, null, null, null, null, 0);
+                return new Plan(m, null, null, null, null, -1, stop, null, null, null, null, null, null, null, 0);
             }
             int[] before = groups.get(first - 1);
             start = before[before.length - 1] + 1;
             groups = groups.subList(first, groups.size());
             needed = ZoneManager.needed(made, groups);
         }
-        return ready(m, batch, cells.only(groups.stream().flatMapToInt(Arrays::stream).toArray()), start, first > 0 ? ZoneEditor.Stop.BLOCKS : ZoneEditor.Stop.NONE, needed);
+        return ready(m, batch, cells.only(groups.stream().flatMapToInt(Arrays::stream).toArray()), start, stop, needed);
     }
 
     private Plan ready(Means m, BlockBatch batch, Positions wanted, int start, ZoneEditor.Stop stop, Map<ItemStack, Integer> needed) {

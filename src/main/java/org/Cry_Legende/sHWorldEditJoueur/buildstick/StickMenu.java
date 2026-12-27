@@ -44,7 +44,7 @@ final class StickMenu implements InventoryHolder {
 
     static void open(StickManager manager, Player player, StickSession session) {
         StickMenu menu = new StickMenu(manager, session);
-        if (menu.draw()) {
+        if (menu.draw(player)) {
             player.openInventory(menu.inventory);
             // ce que le BuildStick ne pose pas se voile dans l'inventaire du joueur
             if (player.getOpenInventory().getTopInventory().getHolder(false) == menu) {
@@ -58,7 +58,7 @@ final class StickMenu implements InventoryHolder {
         return inventory;
     }
 
-    private boolean draw() {
+    private boolean draw(Player player) {
         StickItems.Stick stick = session.stick();
         if (stick == null) {
             return false;
@@ -74,7 +74,7 @@ final class StickMenu implements InventoryHolder {
         StickSettings.Refill refill = config.getSticks().refill;
         if (refill.on() && manager.money() != null) {
             inventory.setItem(REFILL, icon(config.getSticks().icon("refill"), Message.icon(config, "stick-menu-refill-name"),
-                Message.icon(config, "stick-menu-refill-lore").with("price", refill.unit()).with("left", Common.number(stick.left()))));
+                Message.icon(config, "stick-menu-refill-lore").with("price", StickSettings.Refill.text(refill.unit(player::hasPermission))).with("left", Common.number(stick.left()))));
         }
         return true;
     }

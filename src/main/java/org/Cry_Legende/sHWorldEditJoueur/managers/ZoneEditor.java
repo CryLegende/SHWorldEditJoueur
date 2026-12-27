@@ -14,8 +14,8 @@ import java.util.BitSet;
 import java.util.function.Consumer;
 
 /**
- * Poser ou enlever les blocs d'une zone au nom d'un joueur : son île et son privilège, la limite de blocs de son groupe, les blocs interdits, protégés
- * ou remplis, les objets pris dans toutes ses pages d'inventaire, le compte de l'île, les journaux.
+ * Poser ou enlever les blocs d'une zone au nom d'un joueur : son île et son privilège, les blocs interdits, protégés ou remplis, les objets
+ * pris dans toutes ses pages d'inventaire, le compte de l'île, les journaux.
  *
  * <p>Ce qui est long ne retient pas le serveur : une zone se lit sur un autre fil ({@link #scan}), ce qu'elle devient s'y prépare aussi, et ses blocs changent
  * tous d'un coup ; seuls ceux qui gardent quelque chose changent un par un, quelques-uns par tick ({@link Edit}). Tout s'appelle sur le fil principal, depuis
@@ -49,7 +49,7 @@ public interface ZoneEditor {
         BLOCKS,
         /** Les objets rendus par un bloc de plus ne tiendraient pas chez lui. */
         ROOM,
-        /** Le nombre de blocs demandé au plus, ou la limite de son groupe, est atteint. */
+        /** Le nombre de blocs demandé au plus est atteint. */
         LIMIT,
         /** Rien de plus n'est permis : {@link Result#refusal} dit pourquoi. */
         REFUSED,
@@ -108,9 +108,6 @@ public interface ZoneEditor {
         /** À appeler une fois, quand elle est finie ou abandonnée : elle s'écrit dans le journal. */
         void end();
     }
-
-    /** Blocs que le groupe du joueur peut changer en une action ; {@link Integer#MAX_VALUE} s'il n'a pas de limite. */
-    int limit(@NotNull Player player);
 
     /**
      * Ce qui empêche le joueur de travailler dans ce monde maintenant : autre monde que le sien, pas sur son île, privilège d'île refusé. Le texte est vide
@@ -174,7 +171,7 @@ public interface ZoneEditor {
     @NotNull Guess preview(@NotNull Player player, int @Nullable [] area, @NotNull Action action, @NotNull Block block, @Nullable BlockData wanted);
 
     /**
-     * Lit une zone sur un autre fil. Ni la limite ni les objets du joueur ne sont regardés ; les chunks qui ne sont pas chargés sont passés. La case où se
+     * Lit une zone sur un autre fil. Les objets du joueur ne sont pas regardés ; les chunks qui ne sont pas chargés sont passés. La case où se
      * tient le joueur en fait partie s'il peut monter sur le bloc qui y viendrait ({@link #edit}).
      *
      * @param first    premier coin (x, y, z), compris dans la zone ; {@code last} : celui d'en face

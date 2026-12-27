@@ -47,11 +47,11 @@ Utilisé sur : **Opale**.
 **Le reste.**
 
 - Ce qu'un clic ferait est montré d'avance : le bloc, ou la zone avec ses mesures, le nombre de blocs, ceux qui prennent la place d'un autre et ceux qui manquent.
-- Une zone se dessine sans avoir les blocs, jusqu'à 300 000 cases (`zone.max-cells`). Le clic pose ce que le joueur a, couche par couche, et la zone attend la suite : une tour entière se remplit inventaire après inventaire. Si une partie est dans un morceau de monde trop loin de lui, elle attend qu'il s'approche. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
+- Une zone se dessine sans avoir les blocs, jusqu'à 300 000 cases (`zone.max-cells`). Un seul clic pose tout ce que le joueur a dans ses pages d'inventaire, couche par couche, et la zone attend la suite. Si une partie est dans un morceau de monde trop loin de lui, elle attend qu'il s'approche. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
 - Clôtures, murets, vitres et angles d'escalier se relient.
 - Vide, un BuildStick reste au joueur, à recharger ou à réunir avec un autre (`break-when-empty`).
-- L'île et son privilège, le nombre de blocs par clic de chaque groupe, les blocs interdits, les objets rendus et le délai pour défaire se règlent dans `config.yml`. Les blocs viennent aussi des autres pages d'inventaire.
-- Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
+- L'île et son privilège, les blocs interdits, les objets rendus et le délai pour défaire se règlent dans `config.yml`. Les blocs viennent aussi des autres pages d'inventaire.
+- Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc, moins cher pour certains grades, et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
 - Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
 - Il ne sert ni d'ingrédient, ni d'outil, ni d'objet à enchanter. De plus loin que d'habitude, il n'ouvre ni coffre ni porte.
 - Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence et se finit alors par un clic, accroupi.
@@ -104,7 +104,7 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 | Commande | Alias | Description | Permission |
 |---|---|---|---|
 | `/shworldeditjoueur reload` | `/shwe` | Recharge `config.yml`, `messages.yml` et `buildsticks.yml` (console comprise). Un fichier YAML invalide laisse l'ancienne configuration en place et affiche le fichier et la ligne de l'erreur. | `shworldeditjoueur.admin.reload` |
-| `/shworldeditjoueur info [joueur]` | `/shwe` | Palier appliqué à un joueur : son groupe et sa limite de blocs. | `shworldeditjoueur.admin.info` |
+| `/shworldeditjoueur info [joueur]` | `/shwe` | Ce que coûte la recharge à un joueur, selon son grade. | `shworldeditjoueur.admin.info` |
 | `/shworldeditjoueur sticks` | `/shwe` | Les BuildSticks de `buildsticks.yml`, et ce qu'ils coûtent au serveur. | `shworldeditjoueur.admin.sticks` |
 | `/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | Donne un BuildStick, neuf ou avec ce nombre de blocs, sans rien dire au joueur. | `shworldeditjoueur.admin.give` |
 | `/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | L'offre : le joueur le lit dans le chat, et le reçoit à sa prochaine connexion s'il est absent (`gifts.yml`). | `shworldeditjoueur.admin.gift` |
@@ -114,11 +114,10 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 | Permission | Description | Par défaut |
 |---|---|---|
 | `shworldeditjoueur.buildstick` | Permet de se servir d'un BuildStick. | `true` |
-| `shworldeditjoueur.group.default` | Palier par défaut. | `true` |
-| `shworldeditjoueur.group.vip` | Palier VIP. | `op` |
-| `shworldeditjoueur.group.vip+` | Palier VIP+. | `op` |
-| `shworldeditjoueur.group.vipelite` | Palier VIP Elite. | `op` |
-| `shworldeditjoueur.group.<groupe>` | Un nœud par groupe de la section `groups` de `config.yml` (exemple : un groupe `youtube` demande `shworldeditjoueur.group.youtube`, à accorder dans LuckPerms). Le groupe de plus haute priorité dont le joueur a le nœud s'applique. | `op` (non déclaré) |
+| `shworldeditjoueur.group.vip` | Recharge au prix VIP. | `op` |
+| `shworldeditjoueur.group.vip+` | Recharge au prix VIP+. | `op` |
+| `shworldeditjoueur.group.vipelite` | Recharge au prix VIP Elite. | `op` |
+| `shworldeditjoueur.group.<groupe>` | Un nœud par groupe de `refill.group-prices` (`buildsticks.yml`) : un groupe `youtube` demande `shworldeditjoueur.group.youtube`, à accorder dans LuckPerms. De plusieurs groupes, un joueur paie le moins cher. | `op` |
 | `shworldeditjoueur.admin` | Toutes les sous-commandes de `/shworldeditjoueur`. | `op` |
 | `shworldeditjoueur.admin.reload` | `/shworldeditjoueur reload`. | `op` |
 | `shworldeditjoueur.admin.info` | `/shworldeditjoueur info`. | `op` |

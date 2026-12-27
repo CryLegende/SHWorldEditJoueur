@@ -28,9 +28,6 @@ import java.util.*;
  */
 public class ConfigManager {
 
-    /** Préfixe du nœud de palier : shworldeditjoueur.group.<clé du groupe dans config.yml> (ex. shworldeditjoueur.group.vip). */
-    public static final String GROUP_PERMISSION_PREFIX = "shworldeditjoueur.group.";
-
     private final SHWorldEditJoueur plugin;
 
     // Le reload construit de nouvelles valeurs puis les remplace d'un bloc : les champs sont volatiles et les
@@ -51,9 +48,6 @@ public class ConfigManager {
     private volatile String prefix = "";
     private volatile Map<String, String> messages = new HashMap<>();
 
-    // Groups
-    private volatile Map<String, Group> groups = new HashMap<>();
-
     // BuildSticks
     private volatile StickSettings sticks;
 
@@ -65,11 +59,10 @@ public class ConfigManager {
      * Méthode principale pour charger (ou recharger) l'ensemble de la configuration.
      */
     public void loadConfig() {
-        YamlConfiguration config = read("config.yml", "groups");
+        YamlConfiguration config = read("config.yml");
         loadSettings(config);
         loadMessages();
-        loadGroups(config);
-        sticks = StickSettings.read(read("buildsticks.yml", "sticks"), plugin.getLogger());
+        sticks = StickSettings.read(read("buildsticks.yml", "sticks", "refill.group-prices"), plugin.getLogger());
     }
 
     /**
@@ -196,44 +189,6 @@ public class ConfigManager {
     }
 
     /**
-     * Charge la section 'groups' du config.yml et les transforme en objets Group.
-     */
-    private void loadGroups(YamlConfiguration config) {
-        // Section retirée ou mal nommée : les groupes du jar plutôt qu'aucun
-        ConfigurationSection shipped = config.getDefaults();
-        ConfigurationSection groupSection = config.contains("groups", true) || shipped == null
-            ? config.getConfigurationSection("groups") : shipped.getConfigurationSection("groups");
-        if (groupSection == null) {
-            plugin.getLogger().severe("La section 'groups' est manquante dans config.yml !");
-            return;
-        }
-
-        Map<String, Group> newGroups = new HashMap<>();
-        for (String groupName : groupSection.getKeys(false)) {
-            ConfigurationSection current = groupSection.getConfigurationSection(groupName);
-            if (current != null) {
-                Group group = new Group(
-                    groupName,
-                    (int) number(current, "priority", 1),
-                    (int) number(current, "max-blocks", 500)
-                );
-                newGroups.put(groupName, group);
-            }
-        }
-        groups = newGroups;
-    }
-
-    /** Nombre positif d'un groupe. Absent ou illisible (« 34,5 », texte, négatif) : la valeur de secours, et la console le dit. */
-    private double number(ConfigurationSection group, String key, double fallback) {
-        if (group.get(key) instanceof Number number && Double.isFinite(number.doubleValue()) && number.doubleValue() >= 0) {
-            return number.doubleValue();
-        }
-        plugin.getLogger().warning("config.yml, groups." + group.getName() + "." + key + " : nombre attendu, « " + group.get(key)
-            + " » lu. " + fallback + " s'applique en attendant.");
-        return fallback;
-    }
-
-    /**
      * Analyse une chaîne de caractères pour la convertir en ItemStack.
      */
     private ItemStack parseItemStack(String data) {
@@ -260,16 +215,6 @@ public class ConfigManager {
             plugin.getLogger().warning("Erreur de format pour un item dans 'replace-give': " + data);
             return null;
         }
-    }
-
-    /**
-     * Obtient le groupe le plus prioritaire pour un joueur en fonction de ses permissions.
-     */
-    public Group getPlayerGroup(Player player) {
-        return groups.values().stream()
-            .filter(group -> player.hasPermission(GROUP_PERMISSION_PREFIX + group.name()))
-            .max(Comparator.comparingInt(Group::priority))
-            .orElse(groups.getOrDefault("default", new Group("default", 1, 500)));
     }
 
     /**

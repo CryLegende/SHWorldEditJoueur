@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /** Les réglages de buildsticks.yml, relus d'un bloc. */
@@ -30,9 +31,13 @@ public final class StickSettings {
      * La recharge contre des SHCoins.
      *
      * @param price   SHCoins par bloc, 0 : pas de recharge
+     * @param groups  le prix d'un bloc pour les groupes qui paient moins
      * @param amounts quantités proposées, de la plus petite à la plus grande
      */
-    record Refill(double price, List<Integer> amounts) {
+    record Refill(double price, Map<String, Double> groups, List<Integer> amounts) {
+
+        /** Un joueur est d'un groupe s'il a cette permission, suivie de son nom. */
+        static final String GROUP = "shworldeditjoueur.group.";
 
         /** Ce que la fenêtre a de place. */
         static final int MOST_AMOUNTS = 7;
@@ -41,14 +46,30 @@ public final class StickSettings {
             return price > 0 && !amounts.isEmpty();
         }
 
-        /** Le prix de tant de blocs, en SHCoins entiers. */
-        double price(int blocks) {
-            return Math.ceil(price * blocks);
+        /** Ce que lui coûte un bloc : le plus bas des prix auxquels il a droit. */
+        double unit(Predicate<String> allowed) {
+            double best = price;
+            for (Map.Entry<String, Double> e : groups.entrySet()) {
+                if (e.getValue() < best && allowed.test(GROUP + e.getKey())) {
+                    best = e.getValue();
+                }
+            }
+            return best;
+        }
+
+        /** Le prix de tant de blocs à ce prix-là, en SHCoins entiers. */
+        static double total(double unit, int blocks) {
+            return Math.ceil(unit * blocks);
         }
 
         /** Le prix d'un bloc, comme on l'écrit : 25 ou 2,5. */
-        String unit() {
-            return java.math.BigDecimal.valueOf(price).stripTrailingZeros().toPlainString().replace('.', ',');
+        static String text(double unit) {
+            return java.math.BigDecimal.valueOf(unit).stripTrailingZeros().toPlainString().replace('.', ',');
+        }
+
+        /** Un grade ferait payer moins que ce prix. */
+        boolean cheaper(double unit) {
+            return groups.values().stream().anyMatch(p -> p < unit);
         }
 
         static Refill read(YamlConfiguration yaml, Logger logger) {
@@ -62,7 +83,17 @@ public final class StickSettings {
                 logger.warning("buildsticks.yml, refill.amounts : " + MOST_AMOUNTS + " quantités au plus, les plus grandes sont ignorées.");
                 amounts = amounts.subList(0, MOST_AMOUNTS);
             }
-            return new Refill(price, List.copyOf(amounts));
+            Map<String, Double> groups = new LinkedHashMap<>();
+            ConfigurationSection section = yaml.getConfigurationSection("refill.group-prices");
+            for (String group : section == null ? List.<String>of() : section.getKeys(false)) {
+                if (section.get(group) instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() > 0) {
+                    groups.put(group, n.doubleValue());
+                } else {
+                    // jamais de blocs gratuits pour une faute de frappe
+                    logger.warning("buildsticks.yml, refill.group-prices." + group + " : un prix plus grand que 0 est attendu, ce groupe paie comme les autres.");
+                }
+            }
+            return new Refill(price, groups, List.copyOf(amounts));
         }
     }
 

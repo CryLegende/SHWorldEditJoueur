@@ -40,8 +40,7 @@
 # Une zone n'est jamais perdue : elle attend le joueur s'il change d'objet, de monde ou se déconnecte, et il la revoit dès qu'il
 # revient près d'elle avec un BuildStick en main. Elle est oubliée au redémarrage du serveur.
 #
-# Ce qu'on a le droit d'en faire est dans config.yml : privilège d'île, blocs par clic de chaque groupe, blocs interdits, objets
-# rendus, délai pour défaire. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
+# Ce qu'on a le droit d'en faire est dans config.yml : privilège d'île, blocs interdits, objets rendus, délai pour défaire. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
 #
 # Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
 # Vide, un BuildStick reste au joueur, qui le recharge ou le réunit avec un autre (voir break-when-empty).
@@ -52,7 +51,8 @@
 #   /shworldeditjoueur reload                                     Relit ce fichier. Les BuildSticks déjà donnés suivent : nom,
 #                                                                 description et image changent, leurs blocs restent.
 #
-# Permission : shworldeditjoueur.buildstick, se servir d'un BuildStick (tous les joueurs par défaut).
+# Permissions : shworldeditjoueur.buildstick, se servir d'un BuildStick (tous les joueurs par défaut) ; shworldeditjoueur.group.<groupe>,
+#               payer sa recharge au prix de ce groupe (refill.group-prices).
 
 # La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
 #   blocks       Blocs que change un BuildStick neuf.
@@ -86,7 +86,7 @@ zone:
   # Son plus long côté, en blocs (512 au plus) : une île entière, ou toute la hauteur du monde. La portée ne compte que devant le joueur :
   # une zone monte aussi haut, et descend aussi bas, qu'il regarde.
   max-side: 400
-  # Son nombre de cases au plus. Elle se remplit clic après clic, selon la limite du groupe du joueur (config.yml).
+  # Son nombre de cases au plus. Un clic la remplit avec tout ce que le joueur a dans ses pages d'inventaire.
   max-cells: 300000
   # Les blocs ordinaires d'une zone se préparent à côté du serveur et changent tous d'un coup : ils ne le retiennent pas. Ceux qui
   # gardent quelque chose (coffres, panneaux, têtes...) changent un par un : temps, en millisecondes par tick, que ceux de tous les
@@ -100,7 +100,13 @@ zone:
 # Recharger son BuildStick contre des SHCoins, depuis sa fenêtre. Les blocs achetés s'ajoutent à ceux qui lui restent.
 refill:
   # SHCoins par bloc (0 : la recharge n'est pas proposée).
-  price: 25
+  price: 34
+  # Le prix des groupes qui paient moins cher. Un joueur est d'un groupe s'il a la permission shworldeditjoueur.group.<nom> ; s'il est de
+  # plusieurs, il paie le moins cher. Un groupe ajouté ici demande sa permission dans LuckPerms.
+  group-prices:
+    vip: 32
+    vip+: 30
+    vipelite: 25
   # Quantités proposées, sept au plus.
   amounts:
     - 1000

@@ -60,17 +60,19 @@ final class RefillMenu implements InventoryHolder {
         if (stick == null || !refill.on() || manager.money() == null) {
             return false;
         }
-        double balance = manager.money().getBalance(player);
+        double balance = manager.money().getBalance(player), unit = refill.unit(player::hasPermission);
+        String grade = unit < refill.price() ? config.getText("stick-refill-saved").replace("%full%", StickSettings.Refill.text(refill.price()))
+            : refill.cheaper(unit) ? config.getText("stick-refill-cheaper") : "";
         offers.clear();
         for (int i = 0; i < 27; i++) {
             inventory.setItem(i, StickMenu.pane(i >= FIRST && i < FIRST + ROOM ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
         }
         inventory.setItem(STICK, StickMenu.icon(stick.kind().image(), Message.icon(config, "stick-refill-stick-name"),
-            Message.icon(config, "stick-refill-stick-lore").with("left", Common.number(stick.left())).with("price", refill.unit()).with("money", Common.number((long) balance))));
+            Message.icon(config, "stick-refill-stick-lore").with("left", Common.number(stick.left())).with("price", StickSettings.Refill.text(unit)).with("grade", grade).with("money", Common.number((long) balance))));
         List<Integer> amounts = refill.amounts();
         int slot = FIRST + (ROOM - amounts.size()) / 2;
         for (int blocks : amounts) {
-            Offer offer = new Offer(blocks, refill.price(blocks));
+            Offer offer = new Offer(blocks, StickSettings.Refill.total(unit, blocks));
             boolean room = (long) stick.left() + blocks <= StickItems.MOST, enough = balance >= offer.price;
             String choice = !room ? config.getText("stick-refill-full")
                 : enough ? config.getText("stick-refill-buy") : config.getText("stick-refill-missing").replace("%missing%", Common.number((long) Math.ceil(offer.price - balance)));

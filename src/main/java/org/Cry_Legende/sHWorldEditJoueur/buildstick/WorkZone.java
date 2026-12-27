@@ -9,10 +9,10 @@ import java.util.UUID;
 /**
  * Une zone que le joueur dessine du regard : un rectangle, du bloc cliqué jusqu'où il regarde, dont il tire ensuite les bords et les faces.
  *
- * <p>Une seule règle : son coin est sous le viseur. S'il regarde le sol, elle est couchée ; plus haut, elle se dresse en mur, dans le plan qu'il voit le plus de
- * face, ou jusqu'au mur qu'il vise s'il est dans l'alignement. Un bloc plein arrête son regard, et la zone avec : elle ne passe ni derrière un mur, ni hors d'une
- * pièce. Partie d'un côté, elle suit ce mur tant qu'il le regarde ; sinon elle en sort et va jusqu'au bloc qu'il vise, couchée s'il est à la même hauteur, debout
- * sinon : une poutre, une porte, un plafond vu de l'intérieur.
+ * <p>Une seule règle : son coin est sous le viseur. S'il regarde le sol, elle est couchée, même quand il le regarde plus loin qu'elle ne va ; plus haut, elle se
+ * dresse en mur, dans le plan qu'il voit le plus de face, ou jusqu'au mur qu'il vise s'il est dans l'alignement. Un bloc plein arrête son regard, et la zone avec :
+ * elle ne passe ni derrière un mur, ni hors d'une pièce. Partie d'un côté, elle suit ce mur tant qu'il le regarde ; sinon elle en sort et va jusqu'au bloc qu'il
+ * vise, couchée s'il est à la même hauteur, debout sinon : une poutre, une porte, un plafond vu de l'intérieur.
  *
  * <p>Elle est à la place du bloc cliqué, ou contre sa face. Contre sa face, elle redescend dans le plan de ce bloc dès qu'il y manque des blocs : une plateforme
  * s'agrandit, un trou se bouche, un mur monte, d'où qu'il soit parti.
@@ -29,6 +29,10 @@ final class WorkZone {
     private static final double DOWN = 0.054;
     /** Du bord d'un sol, il le prolonge au-dessus du vide jusqu'à 6° au-dessus de l'horizon (sinus) : rien, là, ne lui montre où est l'horizon. */
     private static final double RAISED = 0.105;
+    /** Jusqu'où l'on cherche ce qu'il regarde au-delà de sa portée, en blocs : un vrai sol, elle reste couchée et s'arrête où elle peut. */
+    private static final double SEES = 64;
+    /** Arrêté au loin sur un rectangle (à plus de cette part de sa portée), il peut passer jusqu'à 1,5° au-dessus de l'horizon (sinus) sans que rien ne se dresse. */
+    private static final double DISTANT = 0.6, PASSES = 0.026;
     /** À moins de 12° sous l'horizon (sinus), un regard qui monte de plus de 1,7° par tick va dresser un mur : il ne montre pas le bout du monde. */
     private static final double NEAR_HORIZON = -0.21, CLIMBS = 0.03;
     /** Immobile tant de ticks, une ligne au sol est voulue ; s'il lève les yeux dans les tant de ticks qui suivent, le mur se dresse sur elle. */
@@ -337,7 +341,34 @@ final class WorkZone {
         }
         if (far <= limits.reach || falls > DOWN) return -1;
         if (brink(look, view)) return falls > -0.85 * RAISED ? -1 : falls < -RAISED ? 1 : 0;
-        return falls > 0.85 * DOWN ? 0 : 1;
+        // un mur déjà dressé le reste
+        if (falls > 0 && !crossing(look) && ground(eye, look, high, view)) return cuts == 1 ? -1 : 0;
+        return falls > 0.85 * DOWN || falls > -PASSES && roams(eye) ? 0 : 1;
+    }
+
+    /** Plus loin que son BuildStick ne porte, c'est encore le sol qu'il regarde, ou le pied de ce qui s'y dresse. */
+    private boolean ground(double[] eye, double[] look, double high, View view) {
+        Hit seen = view.hit(eye, look, SEES);
+        return seen != null && (seen.axis == 1 && seen.sign == sign || high + look[1] * sign * seen.far < 1);
+    }
+
+    /** Il vient de tracer une ligne en travers de son regard : c'est un mur qu'il dresse dessus, pas un sol qui file. */
+    private boolean crossing(double[] look) {
+        int i = traced();
+        return i >= 0 && Math.abs(look[i]) < Math.abs(look[2 - i]);
+    }
+
+    /** L'axe de la ligne au sol où il vient de s'arrêter ; -1 : ce n'en était pas une, ou c'est trop vieux. */
+    private int traced() {
+        if (rest == null || since > LATELY) return -1;
+        int dx = Math.abs(rest[0] - clicked[0]), dz = Math.abs(rest[2] - clicked[2]);
+        return Math.min(dx, dz) > 0 || Math.max(dx, dz) < 2 ? -1 : dx > 0 ? 0 : 2;
+    }
+
+    /** Il vient de s'arrêter au loin sur un vrai rectangle : c'est le bout d'un sol qu'il cherche. */
+    private boolean roams(double[] eye) {
+        return rest != null && since <= LATELY && rest[0] != clicked[0] && rest[2] != clicked[2]
+            && Math.hypot(rest[0] + 0.5 - eye[0], rest[2] + 0.5 - eye[2]) > DISTANT * limits.reach;
     }
 
     /** Le bloc cliqué est au bord, et il regarde de ce côté du vide. */
@@ -381,12 +412,8 @@ final class WorkZone {
 
     /** Il lève les yeux : la ligne qu'il vient de tracer au sol portera le mur. Sinon il fera face au joueur. */
     private void stand() {
-        line = -1;
-        if (rest == null || since > LATELY) return;
-        int dx = Math.abs(rest[0] - clicked[0]), dz = Math.abs(rest[2] - clicked[2]);
-        if (Math.min(dx, dz) > 0 || Math.max(dx, dz) < 2) return;
-        line = dx > 0 ? 0 : 2;
-        lineEnd = rest[line];
+        line = traced();
+        if (line >= 0) lineEnd = rest[line];
     }
 
     /** Dressée en mur sur le sol. Rend faux s'il regarde là où aucun mur ne passe. {@code rises} : elle était couchée. */

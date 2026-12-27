@@ -23,7 +23,7 @@ Utilisé sur : **Opale**.
 | Geste | Effet |
 |---|---|
 | Clic droit | Poser : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Remplacer : à la place du bloc visé. Enlever : reprend le bloc visé |
-| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde |
+| Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher, à pied ou en volant : elle le suit, jusqu'à 128 blocs de côté |
 | Clic droit, une zone attend | La remplit, où que le joueur regarde. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur |
 | Maintenu sur la zone | L'étire : près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur. De face, lever les yeux l'enfonce |
 | Clic gauche | Passe de « poser » à « remplacer », puis « enlever » ; tant qu'une zone attend, il l'efface, où que le joueur regarde |
@@ -31,11 +31,11 @@ Utilisé sur : **Opale**.
 
 **Où va une zone.** Son coin est toujours sous le viseur, et un bloc plein arrête la zone comme il arrête le regard : elle ne sort pas d'une pièce.
 
-- Il regarde le sol : elle est à plat. S'il manque des blocs au niveau du bloc cliqué (le vide après un bord, un trou, l'intérieur d'un cadre), c'est là qu'ils vont, d'où qu'elle parte. Sinon, c'est une couche par-dessus.
+- Il regarde le sol : elle est à plat, même s'il le regarde plus loin qu'elle ne porte. S'il manque des blocs au niveau du bloc cliqué (le vide après un bord, un trou, l'intérieur d'un cadre), c'est là qu'ils vont, d'où qu'elle parte. Sinon, c'est une couche par-dessus.
 - Il regarde plus haut : un mur se dresse, face à lui, sur la ligne qu'il vient de tracer au sol, ou jusqu'au mur dont il vise le haut ou le bout.
 - Elle part du côté d'un bloc : tant qu'il regarde ce mur, elle le suit, pour ses rangs manquants ou une épaisseur devant lui. S'il regarde un autre bloc, elle va jusqu'à lui, à plat s'il est à la même hauteur, debout sinon : une poutre entre deux poteaux, une porte à boucher, un plafond vu de l'intérieur, un mur à allonger par son bout.
 - L'herbe, les fleurs et les torches n'arrêtent pas le regard. Viser le vide juste après un bord compte comme viser ce bord.
-- Quand le bord de l'île ou la portée l'arrête, son étiquette le dit.
+- Quand le bord de l'île ou la portée l'arrête, son étiquette le dit : « Avancez pour aller plus loin ».
 
 **Le bloc posé.**
 

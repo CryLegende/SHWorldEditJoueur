@@ -8,8 +8,9 @@
 # Ce que fait un joueur :
 #   Clic droit                  Poser : met son bloc contre la face visée, comme à la main, jusqu'à « reach » blocs de distance.
 #                               Remplacer : met son bloc à la place du bloc visé. Enlever : prend le bloc visé.
-#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Poser n'y remplit que les cases libres, remplacer n'y
-#                               change que les blocs déjà là. La zone attend ensuite un clic, même s'il n'a pas encore les blocs.
+#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher : elle
+#                               le suit. Poser n'y remplit que les cases libres, remplacer n'y change que les blocs déjà là. La zone
+#                               attend ensuite un clic, même s'il n'a pas encore les blocs.
 #   Clic droit                  Une zone attend : la remplit (ou la vide), où qu'il regarde. S'il manque des blocs, elle attend la suite.
 #   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur. De face,
 #                               lever les yeux l'enfonce.
@@ -17,8 +18,9 @@
 #   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois.
 #
 # Où va une zone : son coin est toujours là où le joueur regarde. Un bloc plein arrête son regard, et la zone avec lui.
-#   Il regarde le sol     Elle est à plat. S'il manque des blocs au niveau du bloc cliqué (le vide après un bord, un trou, un cadre), ils
-#                         vont là, d'où qu'elle parte ; sinon, c'est une couche par-dessus.
+#   Il regarde le sol     Elle est à plat, même s'il regarde plus loin qu'elle ne porte. S'il manque des blocs au niveau du bloc cliqué
+#                         (le vide après un bord, un trou, un cadre), ils vont là, d'où qu'elle parte ; sinon, c'est une couche
+#                         par-dessus.
 #   Il regarde plus haut  Un mur se dresse : face à lui, sur la ligne qu'il vient de tracer au sol, ou jusqu'au mur dont il vise le haut
 #                         ou le bout.
 #   Elle part d'un côté   Tant qu'il regarde ce mur, elle le suit : ses rangs manquants, ou une épaisseur devant lui. S'il regarde un autre

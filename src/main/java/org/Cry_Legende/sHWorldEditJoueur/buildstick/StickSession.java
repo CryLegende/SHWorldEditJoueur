@@ -84,6 +84,8 @@ final class StickSession {
     private static final int CLICK = 4, SLOW_CLICK = 12;
     /** Pendant un clic un peu lent, une main qui tremble de moins de 0,6° (cosinus) n'a pas bougé : à vingt blocs, c'est déjà deux rangées. */
     private static final double STEADY = 0.999945;
+    /** Il garde le bouton et avance sans tourner la tête : passé tant de blocs, le bord qu'il tient le suit. */
+    private static final double STEPS = 0.5;
     /** Un regard qui a tourné de plus de 12° (cosinus) entre le clic et son relâchement dessine une zone, si court que soit le geste. */
     private static final double FLICK = 0.978;
     /** Des clics plus rapprochés que cela (ticks) sont le même élan : ceux qui suivent la fin d'une zone n'y ajoutent rien. */
@@ -201,11 +203,13 @@ final class StickSession {
     /** Une zone attend, et il a cliqué ailleurs : relâché, c'est pour elle ; maintenu, il en dessine une autre. */
     private boolean waits;
     private int pressedAt;
-    private double[] pressedLook;
+    private double[] pressedLook, pressedEye;
     /** Ce qu'il tient de sa zone. */
     private Grip grip;
     /** La zone qu'il dessine, null : il n'y a rien d'où partir. */
     private WorkZone trace;
+    /** Ce que dit son étiquette de ce qui l'arrête. */
+    private WorkZone.Cut told;
     private int[] traceFrom;
     /** Ce qu'il a cliqué, null : le vide à côté d'un bord, où un simple clic ne fait rien. */
     private Aim pressed;
@@ -887,6 +891,7 @@ final class StickSession {
         drawing = pulling = moved = false;
         pressedAt = tick;
         pressedLook = WorkZone.look(now);
+        pressedEye = WorkZone.eye(now);
         if ((onZone || waits) && known() && cells.length > 0) {
             ready = new Ready(edit(world(), cells, plan.block, plan.same(begun)), cells, plan.block, stick.left());
             ready.edit.prepare();
@@ -1012,14 +1017,21 @@ final class StickSession {
         return look[0] * pressedLook[0] + look[1] * pressedLook[1] + look[2] * pressedLook[2];
     }
 
+    /** De combien il s'est déplacé depuis le clic, en blocs. */
+    private double walked(double[] eye) {
+        return Math.sqrt(Math.pow(eye[0] - pressedEye[0], 2) + Math.pow(eye[1] - pressedEye[1], 2) + Math.pow(eye[2] - pressedEye[2], 2));
+    }
+
     private void pull(double[] eye, double[] look) {
         // tant qu'il n'a pas bougé, rien ne bouge : pris par son arête, un bord n'est pas là où ce regard touche le sol
-        if (!moved && kept(look) > STEADY) {
+        if (!moved && kept(look) > STEADY && walked(eye) < STEPS) {
             return;
         }
         if (plan.zone.pull(eye, look, around)) {
             moved = true;
             resized();
+        } else {
+            retell();
         }
     }
 
@@ -1043,6 +1055,15 @@ final class StickSession {
         }
         if (changed) {
             resized();
+        } else {
+            retell();
+        }
+    }
+
+    /** Elle s'arrête maintenant avant ce qu'il regarde, ou n'est plus arrêtée : son étiquette le dit, même si sa taille n'a pas bougé. */
+    private void retell() {
+        if (known() && plan.zone.cut() != told) {
+            label(false);
         }
     }
 
@@ -1244,6 +1265,7 @@ final class StickSession {
         String key = mode.key, sizes = z.sizes();
         Material item = plan.item;
         WorkZone.Cut cut = z.cut();
+        told = waits ? null : cut;
         sight.label(() -> {
             Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n)).with("items", Common.number(items))
                 .with("next", !waits ? cut == null ? "" : config.getText(cut == WorkZone.Cut.ISLAND ? "stick-label-island" : "stick-label-far") : n == 0 ? config.getText("stick-label-nothing") : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))

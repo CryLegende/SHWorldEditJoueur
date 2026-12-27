@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
+import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Cut;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Hit;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Limits;
@@ -56,6 +57,11 @@ class WorkZoneTest {
     /** Un sol, large et profond. */
     private static World floor() {
         return new World().with(-14, 0, -10, 14, 0, 34);
+    }
+
+    /** Un terrain bien plus grand que la portée. */
+    private static World field() {
+        return new World().with(-60, 0, -10, 60, 0, 90);
     }
 
     /** Une plateforme de 9 sur 9. */
@@ -330,6 +336,49 @@ class WorkZoneTest {
     }
 
     /** La base d'abord, en s'éloignant de lui ; puis il lève les yeux au bout : le mur est sur cette ligne, même vu presque par la tranche. */
+    @Test
+    void unSolPlusLoinQueSaPorteeResteUnSol() {
+        World big = field();
+        // le coin d'en face est à 45 blocs : elle va aussi loin qu'elle peut de ce côté, d'un coup d'œil comme d'un regard lent
+        for (int ticks : new int[] {2, 4, 9, 25}) {
+            Player p = new Player(big, .5, 1, .5).press(.5, 1, 3.5).look(ticks, 20.5, 1, 40.5);
+            p.is(0, 1, 3, 13, 1, 27);
+            assertEquals(Cut.FAR, p.zone.cut());
+        }
+        // pareil pour enlever ou remplacer ce sol, et pour un chemin tout droit
+        new Player(big, .5, 1, .5).mode(Place.IN).press(.5, 1, 3.5).look(20.5, 1, 40.5).is(0, 0, 3, 13, 0, 27);
+        new Player(big, .5, 1, .5).press(.5, 1, 3.5).look(.5, 1, 45.5).is(0, 1, 3, 0, 1, 30);
+        // jusqu'au pied d'une maison, à 40 blocs
+        new Player(field().with(-20, 1, 40, 20, 5, 40), .5, 1, .5).press(.5, 1, 3.5).look(10.5, 1.4, 40).is(0, 1, 3, 7, 1, 29);
+    }
+
+    @Test
+    void auBoutDeLIleLeRegardQuiPasseAuDessusNeLaCouchePas() {
+        // l'île finit à 40 blocs : il s'est arrêté sur un vrai rectangle, puis son regard passe juste au-dessus du bord
+        Player p = new Player(new World().with(-60, 0, -10, 60, 0, 40), .5, 1, .5).press(.5, 1, 3.5).look(10.5, 1, 30.5);
+        int[] before = p.zone.max.clone();
+        p.look(10.5, 1.9, 60.5);
+        assertEquals(1, p.zone.side(1), "elle reste couchée");
+        assertTrue(p.zone.max[2] >= before[2] - 2, Arrays.toString(p.zone.max));
+        // il lève vraiment les yeux : un mur
+        p.look(10.5, 12, 30.5);
+        assertTrue(p.zone.stands() && p.zone.side(1) > 2, p.zone.sizes());
+    }
+
+    @Test
+    void surUnGrandTerrainLesMursBasSeDressentToujours() {
+        World big = field();
+        for (int d : new int[] {4, 6, 10, 15, 20}) {
+            for (int h = 2; h <= 6; h++) {
+                new Player(big, .5, 1, .5).press(4.5, 1, d + .5).look(3, -3.5, h + .5, d + .5).is(-4, 1, d, 4, h, d);
+            }
+        }
+        // une ligne en travers, puis les yeux se lèvent un peu : le mur, même si le sol se voit derrière
+        for (int d = 3; d <= 8; d++) {
+            new Player(big, .5, 1, .5).press(-2.5, 1, d + .5).look(2.5, 1, d + .5).look(3, 2.5, 2.5, d + .5).is(-3, 1, d, 2, 2, d);
+        }
+    }
+
     @Test
     void leMurSeDresseSurLaLigneTracee() {
         new Player(floor(), .5, 1, .5).press(-3.5, 1, 2.5).look(-3.5, 1, 12.5).look(12, -3.5, 4.5, 12.5).is(-4, 1, 2, -4, 4, 12);

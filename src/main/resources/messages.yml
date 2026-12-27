@@ -99,8 +99,8 @@ stick-zone-hold: "&fMaintenir &7: une zone"
 # Pour un joueur Bedrock ou un jeu d'avant la 1.21.2, qui ne disent pas quand le bouton est relâché.
 stick-zone-tap: "&fAccroupi + clic &7: une zone"
 # Il dessine sa zone, ou en tire un bord. %end% : stick-end-*
-stick-bar-draw: "&fRegardez &7jusqu'où aller, &fen l'air &7pour un mur &8• %end%"
-stick-bar-pull: "&fRegardez &7jusqu'où l'étirer &8• %end%"
+stick-bar-draw: "&fRegardez &7ou &favancez &7jusqu'au bout, &fen l'air &7pour un mur &8• %end%"
+stick-bar-pull: "&fRegardez &7ou &favancez &7jusqu'où l'étirer &8• %end%"
 stick-end-hold: "&fRelâchez &7pour garder"
 stick-end-tap: "&fCliquez &7pour garder"
 # Une zone attend. %pull% : stick-pull-*

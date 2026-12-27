@@ -75,7 +75,7 @@ final class ZoneDisplay {
     /** Allume ce qu'il tirerait de la zone, et que son clic changerait ; null : il ne la regarde pas. */
     void light(Grip grip, List<PacketWrapper<?>> batch) {
         int veil = grip == null || !grip.middle() ? -1 : VEIL_OF[grip.face()], before = lit;
-        int edges = grip == null ? 0 : bar(grip, grip.first(), grip.a()) | bar(grip, grip.second(), grip.b()), changed = edges ^ litEdges;
+        int edges = grip == null ? 0 : bars(grip, grip.first(), grip.a()) | bars(grip, grip.second(), grip.b()), changed = edges ^ litEdges;
         lit = veil;
         litEdges = edges;
         if (!shown) return;
@@ -94,10 +94,16 @@ final class ZoneDisplay {
         return GhostBlocks.state(((litEdges >> edge & 1) != 0 ? LIT : PLAIN).createBlockData());
     }
 
-    /** L'arête de cette face du côté {@code side} de l'axe {@code k}. Leur ordre est celui de {@link #edges}. */
-    private static int bar(Grip grip, int k, int side) {
+    /** Ce bord de la zone. Épaisse d'un seul bloc, elle le montre par ses deux arêtes : celle du sol se cache derrière les blocs. */
+    private int bars(Grip grip, int k, int side) {
         if (side == 0) return 0;
-        int i = grip.face() / 2, along = 3 - i - k, high = grip.face() % 2 == 0 ? 1 : 0, far = side > 0 ? 1 : 0;
+        int i = grip.face() / 2;
+        return bar(grip.face(), k, side) | ((i == 0 ? lx : i == 1 ? ly : lz) < 1.5 ? bar(grip.face() ^ 1, k, side) : 0);
+    }
+
+    /** L'arête de cette face du côté {@code side} de l'axe {@code k}. Leur ordre est celui de {@link #edges}. */
+    private static int bar(int face, int k, int side) {
+        int i = face / 2, along = 3 - i - k, high = face % 2 == 0 ? 1 : 0, far = side > 0 ? 1 : 0;
         // les deux axes qu'elle ne suit pas, dans l'ordre
         int u = i < k ? high : far, v = i < k ? far : high;
         return 1 << (u | v << 1) * 3 + along;

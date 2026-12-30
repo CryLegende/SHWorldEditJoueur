@@ -93,7 +93,7 @@ settings:
     - "BUDDING_AMETHYST"
 
   # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : un BuildStick n'y touche pas.
-  # « elitegenerator » = bloc d'un générateur EliteGenerator, « shcoffres » = coffre amélioré de SHCoffres.
+  # « shgenerator » = bloc d'un générateur de SHGenerator, « shcoffres » = coffre amélioré de SHCoffres.
   protected-metadata:
-    - "elitegenerator"
+    - "shgenerator"
     - "shcoffres"

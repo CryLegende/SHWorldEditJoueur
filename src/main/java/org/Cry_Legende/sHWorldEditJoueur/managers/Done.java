@@ -7,8 +7,10 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.BitSet;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /** Ce qu'il faut pour défaire une action. Elle grandit à chaque fois qu'il s'en fait un morceau. */
@@ -28,6 +30,13 @@ final class Done {
     final BitSet lost;
     /** Aucun de ses blocs ne garde quoi que ce soit : elle peut se défaire d'un coup ({@link SwapUndo}). */
     boolean plain;
+    /** Pour un modèle ({@link Paste}), où chaque case a son bloc : ce qui a été mis dans chacune. Null pour les autres actions. */
+    final Kind[] after;
+    /** Pour un modèle déplacé : d'où vient chacun de ces blocs, et comment il a tourné en venant. Null s'il a été copié. */
+    final Positions source;
+    final Turn turn;
+    /** Pour un modèle copié : les objets que ses blocs rendraient. */
+    final Set<Material> items;
 
     Done(Action action, Island island, Positions cells, ItemStack template, Map<Kind, Kind> placed, Map<Material, List<ItemStack>> returned, BitSet lost, boolean plain) {
         this.action = action;
@@ -38,6 +47,31 @@ final class Done {
         this.returned = returned;
         this.lost = lost;
         this.plain = plain;
+        after = null;
+        source = null;
+        turn = null;
+        items = Set.of();
+    }
+
+    /** Un modèle va se poser dans ces cases. Tout fil : le compter sur celui du serveur coûterait autant que ses blocs. */
+    Done(Action action, Island island, Positions cells, Kind[] after, Positions source, Turn turn) {
+        this.action = action;
+        this.island = island;
+        this.cells = cells;
+        this.after = after;
+        this.source = source;
+        this.turn = turn;
+        template = null;
+        placed = Map.of();
+        returned = Map.of();
+        lost = new BitSet();
+        plain = true;
+        items = EnumSet.noneOf(Material.class);
+        for (int i = 0; source == null && i < cells.size; i++) {
+            if (after[i].cutItems > 0) {
+                items.add(Copier.paidWith(after[i]));
+            }
+        }
     }
 
     /** Ce bloc-là s'en est allé, et ses objets avec lui. */

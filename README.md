@@ -14,7 +14,7 @@
 
 ## Présentation
 
-Le **BuildStick** change beaucoup de blocs d'un coup, en survie et sur l'île du joueur. Il dessine une zone du regard, un clic la remplit ou la vide. Les blocs viennent de l'inventaire du joueur ou y retournent, et chaque bloc changé use l'outil d'un point.
+Le **BuildStick** change beaucoup de blocs d'un coup, en survie et sur l'île du joueur. Il dessine une zone du regard, un clic la remplit ou la vide. Les blocs viennent de l'inventaire du joueur ou y retournent, et chaque bloc changé use l'outil d'un point. Il sait aussi copier ce qui est bâti, le déplacer, et garder ses copies.
 
 Utilisé sur : **Opale**.
 
@@ -32,6 +32,14 @@ Utilisé sur : **Opale**.
 **La première fois.** Ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, ouvrir la fenêtre. Chaque consigne attend que la précédente soit faite, et ne revient plus ensuite.
 
 **Bâtir à plusieurs.** Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, avec son pseudo et ce qu'il fait. Rien ne s'affiche pour qui a réduit ses effets visuels (`/shworldeditjoueur others off <joueur>`), et la zone d'un membre de l'équipe caché reste cachée comme lui.
+
+**Copier et déplacer.** Deux gestes de plus dans la fenêtre, pour tous (`advanced.open`) ou pour qui a la permission `shworldeditjoueur.advanced`.
+
+1. Le joueur dessine une zone autour de ce qui est bâti. L'étiquette compte les blocs qui partent, et ceux qui restent là.
+2. Un clic droit les met au bout de son BuildStick. Ils se dessinent en entier, un peu plus petits, là où il regarde. Clic gauche : un quart de tour. La fenêtre les retourne comme dans un miroir.
+3. Un clic droit les pose. **Copiés**, ils se paient avec les blocs de son inventaire, et ne vont que dans les cases libres ; s'il en manque, la copie attend la suite sur place, même de loin. **Déplacés**, ils ne coûtent que l'usure de l'outil, et partent tous ou aucun : la place prise se montre en rouge.
+
+« Enregistrer » garde ce qu'il tient dans « Mes modèles » (`advanced.saved`), à reprendre sur n'importe quelle île où il peut bâtir. Portes, escaliers et dalles gardent leur sens. Restent où ils sont : ce qui garde quelque chose (coffres, panneaux, machines, têtes), les blocs interdits de `config.yml` et les blocs protégés. Les cadres et les tableaux d'un mur se décrochent avant de le déplacer : le BuildStick le demande. Il lui faut notre fork de DivineMC : ailleurs, les deux gestes ne sont pas proposés.
 
 **Où va une zone.** Son coin est toujours sous le viseur, et un bloc plein arrête la zone comme il arrête le regard : elle ne sort pas d'une pièce.
 
@@ -74,7 +82,9 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Rien ne se perd ni ne se crée. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et attend la suite.
 - Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Une zone remplie en plusieurs clics se défait en entier, tant que ses blocs tiennent dans l'inventaire ; le reste se défait la fois d'après. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
-- Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur). Les feuilles posées ne tombent pas. Celui qui pose là où il se tient monte sur ses blocs (trois au plus, s'il a la place) ; un autre joueur n'est jamais emmuré, sa case reste vide.
+- Un modèle se pose, se déplace et se défait de la même façon, en un seul échange. Un bloc déplacé quitte sa place et arrive à l'autre dans le même tick : il n'existe jamais deux fois. Ce que le joueur voit au bout de son BuildStick tient en 500 morceaux au plus, les faces cachées ne sont pas envoyées, et un seul message le fait glisser d'une case à l'autre. En tenir un de 8 000 blocs coûte 0,02 à 0,05 ms par tick.
+- Un modèle enregistré est un petit fichier de `models/`, un dossier par joueur : les blocs et leur sens, rien d'autre. Celui qu'une mise à jour du jeu rend illisible est mis de côté sous un nom en `.illisible`, et la console le dit.
+- Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur ; une copie, elle, reprend aussi les portes). Les feuilles posées ne tombent pas. Celui qui pose là où il se tient monte sur ses blocs (trois au plus, s'il a la place) ; un autre joueur n'est jamais emmuré, sa case reste vide.
 - Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux qui gardent quelque chose : conteneur non vide, pupitre avec livre, ruche habitée, bannière à motifs, feu de camp garni, spawner.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
@@ -84,8 +94,8 @@ Ce que montre le BuildStick est envoyé par PacketEvents à ce joueur, et à ceu
 
 | Où | Quoi |
 |---|---|
-| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `Onlookers` (ce qu'en voient les autres), `Lesson` (les premiers pas), `FarChunks` (remplir de loin), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
-| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
+| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `Onlookers` (ce qu'en voient les autres), `Lesson` (les premiers pas), `FarChunks` (remplir de loin), `Cargo` et `Carried` (le modèle qu'il tient et où il se poserait), `ModelDisplay` (ce modèle à l'écran), `Models`, `ModelMenu` et `NameDialog` (ses modèles gardés), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
+| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Copier` (prendre une sélection, dire si elle tient là), `Paste` et `PasteUndo` (la poser, la défaire), `Model`, `Turn` et `ModelFile` (un modèle, ses quarts de tour, son fichier), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
 | `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk), `Batches` (le lien avec `BlockBatch`) |
 
 ## API
@@ -121,6 +131,7 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 |---|---|---|
 | `shworldeditjoueur.buildstick` | Permet de se servir d'un BuildStick. | `true` |
 | `shworldeditjoueur.zones` | Voir les zones que dessinent tous les joueurs (staff). Les membres d'une île voient celles de leur île sans elle. | `op` |
+| `shworldeditjoueur.advanced` | Copier, déplacer et garder des modèles tant que `advanced.open` vaut `false`. | `op` |
 | `shworldeditjoueur.group.vip` | Recharge au prix VIP. | `op` |
 | `shworldeditjoueur.group.vip+` | Recharge au prix VIP+. | `op` |
 | `shworldeditjoueur.group.vipelite` | Recharge au prix VIP Elite. | `op` |

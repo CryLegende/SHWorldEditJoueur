@@ -19,6 +19,14 @@
 #   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois, et remplir
 #                               de loin la zone qui l'attend ailleurs sur son île.
 #
+# Copier et déplacer sont deux gestes de plus dans la fenêtre, pour qui y a droit (voir advanced). Le joueur dessine une zone autour de ce qui est
+# bâti, et un clic droit lui met ces blocs au bout du BuildStick :
+#   Clic droit                  Les pose là où il regarde. Copiés, ils se paient avec les blocs de son inventaire, et s'il en manque la copie attend la
+#                               suite sur place. Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
+#   Clic gauche                 Les tourne d'un quart de tour. La fenêtre les retourne comme dans un miroir, les enregistre dans ses modèles ou les lâche.
+# Coffres, panneaux, machines et blocs interdits (config.yml) restent où ils sont. Les cadres et les tableaux d'un mur se décrochent avant
+# de le déplacer. Tout se défait comme une zone.
+#
 # La première fois, ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, ouvrir la fenêtre.
 #
 # Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, avec son pseudo et ce qu'il fait.
@@ -59,7 +67,9 @@
 #
 # Permissions : shworldeditjoueur.buildstick, se servir d'un BuildStick (tous les joueurs par défaut) ; shworldeditjoueur.group.<groupe>,
 #               payer sa recharge au prix de ce groupe (refill.group-prices) ; shworldeditjoueur.zones, voir les zones de tous les joueurs
-#               (staff).
+#               (staff) ; shworldeditjoueur.advanced, copier et déplacer quand ce n'est pas ouvert à tous (advanced.open).
+#
+# Les modèles des joueurs sont dans models/, un dossier par joueur.
 
 # La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
 #   blocks       Blocs que change un BuildStick neuf.
@@ -104,6 +114,15 @@ zone:
   # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
   keep-minutes: 120
 
+# Copier et déplacer des blocs, et garder ses copies.
+advanced:
+  # true : tous les joueurs. false : seulement ceux qui ont la permission shworldeditjoueur.advanced.
+  open: false
+  # Blocs d'un modèle au plus. Une plus grande zone se dessine, mais ne se prend pas.
+  max-blocks: 30000
+  # Modèles qu'un joueur peut enregistrer (14 au plus, 0 : aucun).
+  saved: 10
+
 # Recharger son BuildStick contre des SHCoins, depuis sa fenêtre. Les blocs achetés s'ajoutent à ceux qui lui restent.
 refill:
   # SHCoins par bloc (0 : la recharge n'est pas proposée).
@@ -123,7 +142,7 @@ refill:
     - 50000
     - 100000
 
-# Les icônes de la fenêtre. zone : remplir de loin celle qui attend. none : quand aucun bloc n'est choisi.
+# Les icônes de la fenêtre. zone : remplir de loin celle qui attend. none : quand aucun bloc n'est choisi. Les six dernières servent à copier et à déplacer.
 icons:
   set: BRICKS
   replace: BRUSH
@@ -132,3 +151,9 @@ icons:
   none: ITEM_FRAME
   refill: AMETHYST_SHARD
   undo: CLOCK
+  copy: WRITABLE_BOOK
+  move: MINECART
+  models: BOOKSHELF
+  mirror: GLASS_PANE
+  save: CHEST
+  drop: BARRIER

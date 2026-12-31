@@ -10,6 +10,7 @@ import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Aim;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Mode;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Step;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Model;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.bukkit.FluidCollisionMode;
@@ -24,6 +25,7 @@ import org.bukkit.util.Vector;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
@@ -87,7 +89,14 @@ final class StickSight {
     /** Le bloc qu'il vise, et ceux d'une petite zone. */
     private final GhostBlocks ghosts = new GhostBlocks(batch), filled = new GhostBlocks(batch);
     private final ZoneDisplay display = new ZoneDisplay(true);
+    private final ModelDisplay model = new ModelDisplay();
     private final Onlookers others = new Onlookers(this);
+    /** Le modèle qu'il tient, null : aucun. */
+    private volatile Carried carried;
+    /** Le coin où il se montre. */
+    private volatile int[] corner;
+    private Carried placed;
+    private Component carriedText = Component.empty();
     private Component hint = Component.empty();
     private Scene seenIn;
     private Aim seen;
@@ -133,7 +142,7 @@ final class StickSight {
 
     /** À regarder de nouveau : le monde a pu changer devant lui. */
     void refresh() {
-        if (scene != null && asked.compareAndSet(false, true)) {
+        if ((scene != null || carried != null) && asked.compareAndSet(false, true)) {
             run(this::see);
         }
     }
@@ -277,6 +286,78 @@ final class StickSight {
         });
     }
 
+    // ------------------------------------------------------------------ le modèle qu'il tient
+
+    /** Il le tient maintenant ainsi : sa boîte suit son regard, ses blocs avec elle dès qu'ils sont là ({@link #pieces}). */
+    void carry(Carried next) {
+        run(() -> {
+            carried = next;
+            // plus aucun côté ne se tire
+            display.light(null, batch);
+            place();
+        });
+    }
+
+    void pieces(List<Model.Piece> pieces, Carried of) {
+        run(() -> {
+            // il l'a lâché ou tourné entre-temps
+            if (carried != null && carried.sx() == of.sx() && carried.sz() == of.sz()) {
+                model.show(pieces, corner, batch);
+            }
+        });
+    }
+
+    /** Son étiquette, et ce que les autres y lisent. */
+    void carriedLabel(Supplier<Message> text, Supplier<Message> seen) {
+        run(() -> {
+            carriedText = text.get().text();
+            others.say(seen);
+            if (carried != null) {
+                sayCarried();
+            }
+        });
+    }
+
+    /** Il ne le tient plus. */
+    void uncarry() {
+        run(() -> {
+            carried = placed = null;
+            corner = null;
+            model.hide(batch);
+            display.hide(batch);
+            others.hide();
+        });
+    }
+
+    /** Où il se montre maintenant, null : pas encore. */
+    int[] corner() {
+        return corner;
+    }
+
+    private void place() {
+        Carried c = carried;
+        Location eyes = eyes();
+        if (eyes.getWorld() != c.world()) {
+            return;
+        }
+        int[] at = c.corner(eyes);
+        if (c != placed || !Arrays.equals(at, corner)) {
+            placed = c;
+            corner = at;
+            int[] end = c.end(at);
+            display.show(at, end, c.veil(), 2, eyes, batch);
+            model.move(at, batch);
+            others.zone(at, end, c.veil());
+        }
+        sayCarried();
+    }
+
+    private void sayCarried() {
+        Location eyes = eyes();
+        double[] p = Onlookers.spot(eyes, corner, carried.end(corner));
+        display.say(carriedText, p[0], p[1], p[2], Math.sqrt(Math.pow(p[0] - eyes.getX(), 2) + Math.pow(p[1] - eyes.getY(), 2) + Math.pow(p[2] - eyes.getZ(), 2)), batch);
+    }
+
     // ------------------------------------------------------------------ ce qu'il lit et entend
 
     /** Un texte au-dessus de sa barre. */
@@ -329,6 +410,7 @@ final class StickSight {
         } catch (RuntimeException | LinkageError e) {
             batch.clear();
             scene = null;
+            carried = null;
             manager.plugin().getLogger().log(Level.WARNING, "BuildStick : quelque chose n'a pas pu se montrer", e);
         }
     }
@@ -365,6 +447,10 @@ final class StickSight {
         asked.set(false);
         Scene s = scene;
         View v = view;
+        if (carried != null && player.isConnected()) {
+            place();
+            return;
+        }
         if (s == null || !player.isConnected()) {
             return;
         }

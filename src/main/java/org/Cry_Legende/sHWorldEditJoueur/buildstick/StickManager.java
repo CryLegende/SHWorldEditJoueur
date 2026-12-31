@@ -6,6 +6,7 @@ import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.Cry_Legende.sHWorldEditJoueur.api.BuildSticks;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Copier;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -44,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.ToDoubleFunction;
 import java.util.logging.Level;
 
 /**
@@ -53,6 +55,8 @@ import java.util.logging.Level;
 public final class StickManager implements Listener, BuildSticks {
 
     public static final String PERMISSION = "shworldeditjoueur.buildstick";
+    /** Copier et déplacer, quand ce n'est pas ouvert à tous (buildsticks.yml, advanced). */
+    static final String ADVANCED = "shworldeditjoueur.advanced";
     /** Le staff : il voit les zones de tout le monde. */
     private static final String ZONES = "shworldeditjoueur.zones";
     /** Un jeu qui vient de tout effacer retrouve son monde avant qu'on ne lui montre une zone (ms). */
@@ -71,6 +75,8 @@ public final class StickManager implements Listener, BuildSticks {
     private final Map<UUID, Kept> kept = new ConcurrentHashMap<>();
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
     private final FarChunks chunks;
+    private final Models models;
+    private NameDialog names;
     /** Ceux dont le jeu vient de tout effacer, et jusqu'à quand attendre. */
     private final Map<UUID, Long> blind = new ConcurrentHashMap<>();
     /** Écrit sur un joueur qui ne veut pas voir les zones des autres. */
@@ -102,9 +108,11 @@ public final class StickManager implements Listener, BuildSticks {
         this.shapes = new BlockShapes(plugin.getLogger());
         this.unseen = new NamespacedKey(plugin, "others_zones_off");
         this.chunks = new FarChunks(plugin);
+        this.models = new Models(plugin);
     }
 
     public void start() {
+        names = new NameDialog(plugin);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getPluginManager().registerEvents(items, plugin);
         plugin.getServer().getPluginManager().registerEvents(new StickMenu.Clicks(), plugin);
@@ -128,6 +136,10 @@ public final class StickManager implements Listener, BuildSticks {
         items.stop();
         sessions.values().forEach(StickSession::close);
         sessions.clear();
+        models.stop();
+        if (names != null) {
+            names.stop();
+        }
         sights.shutdown();
         try {
             // ce qui était montré s'efface chez eux avant que le plugin ne disparaisse
@@ -187,6 +199,23 @@ public final class StickManager implements Listener, BuildSticks {
         return chunks;
     }
 
+    Copier copier() {
+        return plugin.getZoneManager().copier();
+    }
+
+    Models models() {
+        return models;
+    }
+
+    NameDialog names() {
+        return names;
+    }
+
+    /** Il a le droit de copier et de déplacer. */
+    boolean advanced(Player player) {
+        return Copier.PRESENT && (config().getSticks().advanced.open() || player.hasPermission(ADVANCED));
+    }
+
     ScheduledExecutorService sights() {
         return sights;
     }
@@ -213,10 +242,15 @@ public final class StickManager implements Listener, BuildSticks {
 
     /** Ceux qui voient cette zone avec celui qui la dessine : les membres de son île et le staff, s'ils sont assez près d'elle et le voient lui-même. */
     List<Player> onlookers(Player builder, WorkZone zone) {
+        return onlookers(builder, eyes -> zone.distance(WorkZone.eye(eyes)));
+    }
+
+    /** {@code distance} : à combien de blocs de leurs yeux est ce qu'ils verraient. */
+    List<Player> onlookers(Player builder, ToDoubleFunction<Location> distance) {
         List<Player> found = new ArrayList<>();
         double most = config().getSticks().visible;
         for (Player p : builder.getWorld().getPlayers()) {
-            if (p != builder && zone.distance(WorkZone.eye(p.getEyeLocation())) <= most && p.canSee(builder) && !blind.containsKey(p.getUniqueId())
+            if (p != builder && distance.applyAsDouble(p.getEyeLocation()) <= most && p.canSee(builder) && !blind.containsKey(p.getUniqueId())
                 && !p.getPersistentDataContainer().has(unseen) && (p.hasPermission(ZONES) || plugin.getSsbHook().together(builder, p))) {
                 found.add(p);
             }
@@ -487,7 +521,7 @@ public final class StickManager implements Listener, BuildSticks {
     }
 
     /** Une porte, un établi, un coffre gardent leur clic. Un escalier ou une clôture, que le jeu dit « utilisables », n'en font rien. */
-    private static boolean answers(Block block) {
+    static boolean answers(Block block) {
         if (!block.getType().isInteractable()) {
             return false;
         }
@@ -506,8 +540,15 @@ public final class StickManager implements Listener, BuildSticks {
         Player player = event.getPlayer();
         StickSession session = sessions.get(player.getUniqueId());
         boolean refused = event.useInteractedBlock() == Event.Result.DENY;
-        if (session == null || answers(block) && !player.isSneaking()) {
+        if (session == null) {
             return;
+        }
+        if (answers(block) && !player.isSneaking()) {
+            if (!session.chose(block)) {
+                return;
+            }
+            // il copie ou déplace une maison en visant sa porte : elle ne s'ouvre pas
+            event.setUseInteractedBlock(Event.Result.DENY);
         }
         int slot = player.getInventory().getHeldItemSlot();
         if (refused) {

@@ -47,6 +47,8 @@ final class WorkZone {
     private static final int SAMPLE = 256;
     /** Un bord se prend jusqu'à tant de blocs vers l'intérieur, ou à cet angle près (radians) quand il est loin. */
     private static final double EDGE = 1.5, AIMED = 0.026;
+    /** Un mur se regarde souvent un peu sous les yeux, et c'est lui qu'on veut : son pied ne se prend que tout en bas, sur ce tiers de la largeur d'un bord. */
+    private static final double FOOT = 1 / 3.0;
     /** Un côté qui lui apparaît sur plus de cinq degrés (cosinus) se vise lui-même. */
     private static final double SEEN = 0.9962;
     /** À côté d'elle, c'est encore son bord : toujours à tant de blocs, à tant s'il y a un bloc derrière, et à 4° près (cosinus) au-dessus du vide. */
@@ -823,7 +825,7 @@ final class WorkZone {
         double p = eye[k] + look[k] * t;
         int n = side(k);
         double m = n < 2 ? 0 : n < 5 ? 0.3 * n : Math.clamp(AIMED * t / across(look[k]), EDGE, Math.max(EDGE, n / 3.0));
-        return p < min[k] + m ? -1 : p > max[k] + 1 - m ? 1 : 0;
+        return p < min[k] + (k == 1 ? m * FOOT : m) ? -1 : p > max[k] + 1 - m ? 1 : 0;
     }
 
     /** La face par où entre son regard (par où il sort, s'il est dedans), avant cette distance ; -1 : il regarde à côté. */

@@ -52,6 +52,15 @@ final class Blocks {
 
     /** Pourquoi cet objet ne peut pas être posé (clé de message), ou null s'il peut l'être. */
     String placeRefusal(ItemStack item) {
+        return refusal(item, false);
+    }
+
+    /** Pareil pour un bloc copié : ses deux moitiés viennent ensemble, une porte ou une grande fleur tient. */
+    String copyRefusal(ItemStack item) {
+        return refusal(item, true);
+    }
+
+    private String refusal(ItemStack item, boolean halves) {
         Material type = item.getType();
         if (!type.isBlock() || type.isAir()) {
             return "invalid-block";
@@ -65,7 +74,7 @@ final class Blocks {
             return "invalid-block";
         }
         // Porte, lit, grande fleur : une moitié seule ne tiendrait pas
-        if (data instanceof Bed || (data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor))) {
+        if (data instanceof Bed || !halves && data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor)) {
             return "invalid-block";
         }
         // Seuls les blocs ordinaires : un objet nommé, enchanté, rempli (boîte de shulker) ou marqué par un plugin (générateur...) serait retiré de

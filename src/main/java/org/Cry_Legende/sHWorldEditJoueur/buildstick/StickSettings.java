@@ -97,6 +97,23 @@ public final class StickSettings {
         }
     }
 
+    /**
+     * Copier et déplacer.
+     *
+     * @param open  tous les joueurs y ont droit ; sinon, seulement ceux qui ont {@link StickManager#ADVANCED}
+     * @param most  blocs d'un modèle au plus
+     * @param saved modèles gardés par joueur, 0 : aucun
+     */
+    record Advanced(boolean open, int most, int saved) {
+
+        /** Ce que la fenêtre a de place. */
+        static final int MOST_SAVED = 14;
+
+        static Advanced read(YamlConfiguration yaml) {
+            return new Advanced(yaml.getBoolean("advanced.open"), Math.clamp(yaml.getInt("advanced.max-blocks"), 1, 200_000), Math.clamp(yaml.getInt("advanced.saved"), 0, MOST_SAVED));
+        }
+    }
+
     /** Jusqu'où porte un BuildStick, en blocs : au-delà, le jeu lui-même n'accepte plus de clic. */
     private static final double LONGEST_REACH = 60;
 
@@ -111,9 +128,10 @@ public final class StickSettings {
     final Refill refill;
     /** Vide, un BuildStick se casse ; sinon il reste, à recharger ou à réunir avec un autre. */
     final boolean breaks;
+    final Advanced advanced;
     private final Map<String, Material> icons;
 
-    private StickSettings(Map<String, Kind> kinds, double reach, int side, int cells, double visible, long kept, long budget, Refill refill, boolean breaks, Map<String, Material> icons) {
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, int cells, double visible, long kept, long budget, Refill refill, boolean breaks, Advanced advanced, Map<String, Material> icons) {
         this.kinds = kinds;
         this.reach = reach;
         this.side = side;
@@ -123,6 +141,7 @@ public final class StickSettings {
         this.budget = budget;
         this.refill = refill;
         this.breaks = breaks;
+        this.advanced = advanced;
         this.icons = icons;
     }
 
@@ -149,12 +168,12 @@ public final class StickSettings {
             kinds.put(id, new Kind(id, blocks, name, description, image, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
         }
         Map<String, Material> icons = new HashMap<>();
-        for (String key : List.of("set", "replace", "remove", "zone", "none", "refill", "undo")) {
+        for (String key : List.of("set", "replace", "remove", "zone", "none", "refill", "undo", "copy", "move", "models", "mirror", "save", "drop")) {
             Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
         return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 512), Math.clamp(yaml.getInt("zone.max-cells"), 1, 1_000_000), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
-            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), yaml.getBoolean("break-when-empty"), icons);
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), yaml.getBoolean("break-when-empty"), Advanced.read(yaml), icons);
     }
 
     Material icon(String key) {

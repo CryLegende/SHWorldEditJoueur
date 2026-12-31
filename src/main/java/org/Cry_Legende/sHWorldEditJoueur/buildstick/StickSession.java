@@ -12,6 +12,10 @@ import org.Cry_Legende.sHWorldEditJoueur.buildstick.Placement.Placed;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Place;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Copier;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Model;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Paste;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Turn;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Result;
@@ -35,6 +39,7 @@ import org.bukkit.util.Vector;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.UUID;
@@ -61,7 +66,11 @@ final class StickSession {
         SET(Action.SET, 0x4860E07C, null),
         /** Met son bloc à la place de ceux qui y sont. */
         REPLACE(Action.REPLACE, 0x485AB4FF, null),
-        REMOVE(Action.REMOVE, 0x58FF9A3C, Material.ORANGE_STAINED_GLASS);
+        REMOVE(Action.REMOVE, 0x58FF9A3C, Material.ORANGE_STAINED_GLASS),
+        /** Prend un morceau de l'île dans une sélection, et en pose des copies. */
+        COPY(Action.REMOVE, 0x50B57BFF, Material.PURPLE_STAINED_GLASS),
+        /** Le déplace. */
+        MOVE(Action.REMOVE, 0x50FFD24A, Material.YELLOW_STAINED_GLASS);
 
         final Action action;
         /** La couleur du voile sur la zone (transparence, rouge, vert, bleu), et le verre qui l'annonce. */
@@ -76,10 +85,37 @@ final class StickSession {
             this.glass = glass;
         }
 
+        /** Il lui faut un bloc choisi. */
+        boolean needsBlock() {
+            return this == SET || this == REPLACE;
+        }
+
+        /** Sa zone est une sélection : ses blocs se prennent, ils ne changent pas sur place. */
+        boolean selects() {
+            return this == COPY || this == MOVE;
+        }
+
         Mode next() {
-            return values()[(ordinal() + 1) % values().length];
+            return switch (this) {
+                case SET -> REPLACE;
+                case REPLACE -> REMOVE;
+                case COPY -> MOVE;
+                default -> SET;
+            };
         }
     }
+
+    /** Le voile d'un modèle qui ne tient pas là où il regarde, et la transparence de celui qui tient : ses blocs se voient bien. */
+    private static final int BLOCKED = 0x58FF4B4B, CLEAR = 0x20000000;
+    /** Tous les combien de ticks on recompte ce qui lui manque pour poser son modèle. */
+    private static final int COUNT = 10;
+    /** Un jeu qui ne dit pas quand il relâche le bouton redit son clic tant qu'il le tient : il ne pose pas deux modèles en moins de tant de ticks. */
+    private static final int ONE_PUT = 10;
+    /**
+     * Devant un bloc qui répond (une porte, un coffre), le jeu ne dit pas qu'on tient le bouton : il redit le clic tous les 4 ticks. Sans rien depuis tant de
+     * ticks, il est relâché ; une ligne lente peut encore en redire un peu après.
+     */
+    private static final int ECHO = 6, LATE_ECHO = 10;
 
     /** Bouton tenu moins longtemps (ticks), c'est un clic, même un peu lent sur une zone qui n'a pas bougé. */
     private static final int CLICK = 4, SLOW_CLICK = 12;
@@ -189,6 +225,8 @@ final class StickSession {
     long closeAt = swungAt, farAt = swungAt, touchedAt = swungAt, dugAt = swungAt;
 
     private volatile Mode mode = Mode.SET;
+    /** Les blocs qu'il s'apprête à prendre, deux coins à la suite, tant qu'ils attendent son clic ; null sinon. */
+    private volatile int[] chosen;
     /** Celui qu'il a en main, null : aucun. Relu quand sa main change, et de temps en temps. */
     private volatile StickItems.Stick stick;
     private volatile boolean dirty = true;
@@ -267,6 +305,10 @@ final class StickSession {
         int left;
         int changed, owed;
         Result last;
+        /** Il continue ce qu'un autre a commencé : leur usure se rend ensemble. */
+        boolean adds;
+        /** Ce qui vient quand il est fini, à la place de la fin d'une zone. */
+        Runnable then;
 
         Work(ZoneEditor.Edit edit, World world, Plan zone, Material item, boolean removes, boolean undoes, SoundGroup sounds, Consumer<Boolean> vanish, int wanted, int slot, int left) {
             this.edit = edit;
@@ -306,20 +348,29 @@ final class StickSession {
     private Plan begun;
     /** Le morceau de monde de sa zone, quand il la remplit de loin. */
     private FarChunks.Hold chunks;
+    /** Ce que sa sélection contient, quand il copie ou déplace. */
+    private Copier.Taken taken;
+    /** Le modèle qu'il tient, null : aucun. Sa sélection, cachée, l'attend s'il le lâche. */
+    private Cargo cargo;
+    private int putAt = -1000;
+    /** Le dernier clic sur un bloc qui répond, et si le bouton est resté enfoncé depuis : voir {@link #ECHO}. */
+    private int echoAt = -1000;
+    private boolean echoed;
+    private final boolean bedrock;
 
     StickSession(StickManager manager, Player player, Plan kept) {
         this.manager = manager;
         this.config = manager.config();
         this.editor = manager.editor();
         this.player = player;
-        this.plan = kept;
-        if (kept != null) {
+        if (kept != null && (!kept.mode.selects() || manager.advanced(player))) {
+            plan = kept;
             mode = kept.mode;
         }
         user = PacketEvents.getAPI().getPlayerManager().getUser(player);
         // un compte Bedrock lié à un compte Java porte l'identité du second : seule la marque de son jeu le trahit
-        canHold = user != null && player.getUniqueId().getMostSignificantBits() != 0 && !"Geyser".equalsIgnoreCase(player.getClientBrandName())
-            && user.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2);
+        bedrock = player.getUniqueId().getMostSignificantBits() == 0 || "Geyser".equalsIgnoreCase(player.getClientBrandName());
+        canHold = user != null && !bedrock && user.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2);
         phase = player.getEntityId() & 0xFFFF;
         sight = new StickSight(manager, player, user);
         lesson = new Lesson(manager, player, sight, canHold);
@@ -374,6 +425,16 @@ final class StickSession {
     }
 
     /** Le clic droit sur un bloc, avec le BuildStick de cette case. */
+    private static int[] box(WorkZone zone) {
+        return new int[] {zone.min[0], zone.min[1], zone.min[2], zone.max[0], zone.max[1], zone.max[2]};
+    }
+
+    /** Ce bloc fait partie de ce qu'il va prendre : son clic le prend, même si c'est une porte. De n'importe quel fil. */
+    boolean chose(Block b) {
+        int[] c = chosen;
+        return c != null && b.getX() >= c[0] && b.getY() >= c[1] && b.getZ() >= c[2] && b.getX() <= c[3] && b.getY() <= c[4] && b.getZ() <= c[5];
+    }
+
     void press(int slot, Block block, BlockFace face, Vector point) {
         Aim a = new Aim(block, face, point);
         boolean close = !far(point);
@@ -416,7 +477,9 @@ final class StickSession {
     /** Un autre plugin garde ce bloc : hors de son île, ou protégé. */
     void denied(int slot) {
         request(slot, () -> {
-            if (!held && ready() && waiting()) {
+            if (cargo != null) {
+                pressCargo(sight.eyes(), Bukkit.getCurrentTick());
+            } else if (!held && ready() && waiting()) {
                 // sa zone attend : ce clic était pour elle, pas pour ce bloc
                 launchZone();
             } else if (!held) {
@@ -492,6 +555,7 @@ final class StickSession {
         if (wiped) {
             wiped = false;
             hideZone();
+            hideCargo();
             stopWatching();
             again();
             // le temps que son jeu ait de nouveau le monde autour de lui
@@ -507,9 +571,15 @@ final class StickSession {
         if (stick == null) {
             requests.clear();
             putAway();
+            chosen = null;
         } else {
             if (!out) {
                 takeOut(tick);
+            }
+            if (mode.selects() && !held && work == null && (tick + phase) % RESET == 0 && !manager.advanced(player)) {
+                // il vient d'en perdre le droit
+                changedAt = -1000;
+                change(Mode.SET);
             }
             watchZone(tick);
             serve(true);
@@ -517,6 +587,10 @@ final class StickSession {
                 held = false;
             } else if (held) {
                 hold(tick);
+            } else if (work == null && cargo != null) {
+                if (tick >= blindUntil) {
+                    carry(tick);
+                }
             } else if (work == null) {
                 if (visible && curtain == null) {
                     refresh(tick);
@@ -525,8 +599,14 @@ final class StickSession {
                     rest(tick);
                 }
             }
+            chosen = mode.selects() && visible && plan != null && work == null && cargo == null ? box(plan.zone) : null;
             if (visible && plan != null && (tick + phase) % OTHERS == 0) {
                 sight.others(manager.onlookers(player, plan.zone));
+            }
+            if (cargo != null && cargo.shown && cargo.fitted != null && (tick + phase) % OTHERS == 0) {
+                Carried shown = carried(cargo);
+                int[] corner = cargo.fitted;
+                sight.others(manager.onlookers(player, eyes -> shown.distance(corner, eyes)));
             }
             if (hinted && tick % HINT == 0) {
                 if (tick > hintUntil) {
@@ -639,7 +719,10 @@ final class StickSession {
 
     /** Ses premiers pas commencent, continuent, ou lui rappellent qu'il lui faut un bloc. */
     private void learn() {
-        if (stick.left() > 0) {
+        if (mode.selects()) {
+            // elle n'apprend que les gestes simples
+            lesson.stop();
+        } else if (stick.left() > 0) {
             lesson.start(lacksBlock(), plan != null && besideZone(), mode);
         }
     }
@@ -660,6 +743,7 @@ final class StickSession {
             held = drawing = pulling = false;
         }
         hideZone();
+        hideCargo();
         stopWatching();
         again();
         if (hinted) {
@@ -677,7 +761,7 @@ final class StickSession {
 
     /** Il s'est approché de sa zone, ou éloigné. */
     private void watchZone(int tick) {
-        if (plan == null || tick < watchAt || held || work != null || curtain != null || tick < blindUntil) {
+        if (plan == null || cargo != null || tick < watchAt || held || work != null || curtain != null || tick < blindUntil) {
             return;
         }
         watchAt = tick + BESIDE;
@@ -690,7 +774,7 @@ final class StickSession {
         } else if (whenRead != null && tick - readingSince < 2 * REREAD) {
             // elle est en train de se lire
             return;
-        } else if (plan.mode != mode || mode != Mode.REMOVE && plan.item != stick.block()) {
+        } else if (plan.mode != mode || mode.needsBlock() && plan.item != stick.block()) {
             adapt();
         } else {
             read(this::settle);
@@ -725,7 +809,29 @@ final class StickSession {
         whenRead = then;
         readingSince = Bukkit.getCurrentTick();
         readAt = 0;
-        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.block, LARGE, found -> manager.guarded(this, () -> {
+        if (p.mode.selects()) {
+            manager.copier().take(player, world(), p.zone.first(), p.zone.last(), p.mode == Mode.MOVE, config.getSticks().advanced.most(), found -> found(p, n, () -> {
+                taken = found;
+                cells = found.cells();
+                over = new BitSet();
+                total = found.total();
+                price = 0;
+                apart = found.apart();
+            }));
+            return;
+        }
+        editor.scan(player, p.mode.action, world(), p.zone.first(), p.zone.last(), p.block, LARGE, found -> found(p, n, () -> {
+            cells = found.cells();
+            over = found.over();
+            total = found.total();
+            price = found.price();
+            apart = found.apart();
+        }));
+    }
+
+    /** La lecture de ce numéro arrive : {@code keep} retient ce qu'elle a trouvé, si c'est encore celle qu'on attend. */
+    private void found(Plan p, int n, Runnable keep) {
+        manager.guarded(this, () -> {
             if (n != reading || plan != p) {
                 return;
             }
@@ -734,15 +840,11 @@ final class StickSession {
                 whenRead = null;
                 return;
             }
-            cells = found.cells();
-            over = found.over();
-            total = found.total();
-            price = found.price();
-            apart = found.apart();
+            keep.run();
             Runnable next = whenRead;
             whenRead = null;
             next.run();
-        }));
+        });
     }
 
     /** {@link #cells} est ce que la zone contient maintenant. */
@@ -752,7 +854,7 @@ final class StickSession {
 
     /** Elle vient d'être lue. S'il n'y reste rien à faire, elle a été finie autrement : l'oublier. */
     private void settleOrForget() {
-        if (cells.length == 0 && !apart) {
+        if (cells.length == 0 && !apart && !(mode.selects() && total > 0)) {
             forget();
         } else {
             settle();
@@ -835,7 +937,7 @@ final class StickSession {
 
     /** Son bloc est choisi, ou il ne lui en faut pas. */
     private boolean chosen() {
-        return mode == Mode.REMOVE || stick.block() != null;
+        return !mode.needsBlock() || stick.block() != null;
     }
 
     /** Il a de quoi travailler. */
@@ -852,7 +954,7 @@ final class StickSession {
     /** Ce qu'un clic demanderait là, sans regarder s'il est permis. Null : ce bloc ne se pose pas là. Tout fil. */
     static Step step(ZoneEditor editor, BlockShapes shapes, Player player, Aim a, Mode mode, Material chosen) {
         Block b = a.block, at = b;
-        if (mode == Mode.REMOVE) {
+        if (!mode.needsBlock()) {
             return new Step(a, Cell.of(b), true, null, null, 0, mode.glass);
         }
         BlockData block;
@@ -878,7 +980,7 @@ final class StickSession {
     /** Le bloc que cette zone met partout, pour la forme qu'elle a maintenant. Null : elle enlève. {@code alone} et {@code side} : voir {@link Plan}. */
     private BlockData filling(WorkZone zone, Aim from, Placed alone, BlockFace side) {
         Material m = stick.block();
-        if (mode == Mode.REMOVE) {
+        if (!mode.needsBlock()) {
             return null;
         }
         BlockShapes shapes = manager.shapes();
@@ -895,6 +997,7 @@ final class StickSession {
 
     private void press(Aim a, Location now) {
         int tick = Bukkit.getCurrentTick();
+        boolean echoes = canHold && a != null && !player.isSneaking() && StickManager.answers(a.block);
         if (!canHold) {
             // un vieux jeu dit parfois deux fois le même clic, et pas toujours sur le même bloc
             if (tick - clickedAt < 2) {
@@ -903,14 +1006,29 @@ final class StickSession {
             clickedAt = tick;
         }
         if (held) {
+            if (echoes) {
+                echoAt = tick;
+                echoed = true;
+            }
             // le serveur croit parfois à un second clic, sur ce que son propre regard lui dit : le premier est le bon
             if (!canHold) {
                 letGo();
             }
             return;
         }
+        if (tick - echoAt <= LATE_ECHO) {
+            // toujours le même appui, sur une ligne lente
+            if (echoes) {
+                echoAt = tick;
+            }
+            return;
+        }
         if (!ready()) {
             missing(tick);
+            return;
+        }
+        if (cargo != null) {
+            pressCargo(now == null ? sight.eyes() : now, tick);
             return;
         }
         if (now == null) {
@@ -948,10 +1066,14 @@ final class StickSession {
         sight.hold();
         drawing = pulling = moved = false;
         pressedAt = tick;
+        if (echoes) {
+            echoAt = tick;
+            echoed = false;
+        }
         pressedLook = WorkZone.look(now);
         pressedEye = WorkZone.eye(now);
-        if ((onZone || waits) && known() && cells.length > 0) {
-            ready = new Ready(edit(world(), cells, plan.block, plan.same(begun)), cells, plan.block, stick.left());
+        if ((onZone || waits) && known() && cells.length > 0 && !mode.selects()) {
+            ready = new Ready(edit(plan.mode, world(), cells, plan.block, plan.same(begun)), cells, plan.block, stick.left());
             ready.edit.prepare();
         }
         tell(Moment.DRAW);
@@ -996,7 +1118,7 @@ final class StickSession {
             return false;
         }
         // il était permis quand il l'a choisi, il ne l'est peut-être plus
-        if (mode != Mode.REMOVE && !editor.placeable(stick.block())) {
+        if (mode.needsBlock() && !editor.placeable(stick.block())) {
             refuse("stick-bar-not-placeable", stick.block());
             return false;
         }
@@ -1040,8 +1162,14 @@ final class StickSession {
     private void hold(int tick) {
         // son jeu ne tient plus rien : un bloc qui a répondu à sa place, une fenêtre ouverte
         if (canHold && !using && tick - pressedAt >= 2) {
-            letGo();
-            return;
+            if (echoAt < pressedAt || tick - echoAt >= ECHO) {
+                letGo();
+                return;
+            }
+            if (!echoed) {
+                // un clic, ou le début d'un appui : on le saura dans un instant
+                return;
+            }
         }
         if (tick - pressedAt < CLICK) {
             return;
@@ -1212,6 +1340,8 @@ final class StickSession {
             } else if (burst || pressed == null) {
                 again();
                 tell(Moment.STOP);
+            } else if (mode.selects()) {
+                selectOne();
             } else {
                 launchStep();
             }
@@ -1234,8 +1364,419 @@ final class StickSession {
         // rien à y changer pour l'instant : elle reste, il en tirera un côté
         ghosts();
         label(true);
-        lesson.drawn();
+        if (!mode.selects()) {
+            lesson.drawn();
+        }
         hint(Bukkit.getCurrentTick());
+    }
+
+    /** Un simple clic, pour copier ou déplacer : ce bloc-là est sa sélection, il en tirera les côtés. */
+    private void selectOne() {
+        hideZone();
+        stopWatching();
+        plan = plan(trace, from, alone, side);
+        plan.zone.drop();
+        visible = true;
+        sight.zone(plan.zone, mode.veil, 0, player.getEyeLocation());
+        sound("minecraft:block.mud.place", 0.28f, 1.0f);
+        tell(Moment.STOP);
+        read(this::drawn);
+    }
+
+    // ------------------------------------------------------------------ copier, déplacer : le modèle qu'il tient
+
+    /** Un clic sur sa sélection : ses blocs le suivent. */
+    private void pick() {
+        int most = config.getSticks().advanced.most();
+        if (total > most) {
+            hinted = false;
+            bar(Message.icon(config, "stick-bar-big").with("amount", Common.number(most)));
+            tell(Moment.REFUSED);
+            return;
+        }
+        if (cells.length == 0 || apart) {
+            refuse(apart ? "stick-bar-apart-select" : "stick-bar-nothing-" + mode.key, null);
+            return;
+        }
+        boolean moves = mode == Mode.MOVE;
+        if (moves && total > stick.left()) {
+            refuse("stick-bar-worn", null);
+            return;
+        }
+        if (taken.hung() > 0) {
+            // leur mur parti, ils tomberaient par terre
+            hinted = false;
+            bar(Message.icon(config, "stick-bar-hung").with("amount", Common.number(taken.hung())));
+            tell(Moment.REFUSED);
+            return;
+        }
+        // son voile reste, il glisse jusqu'à la place du modèle
+        sight.unfill();
+        visible = false;
+        cells = null;
+        whenRead = null;
+        reading++;
+        readAt = 0;
+        again();
+        Cargo next = new Cargo(taken.model(), moves ? new Copier.From(plan.zone.first(), plan.zone.last(), taken) : null, world(), taken.at()[1]);
+        next.rest(player.getEyeLocation(), taken.at());
+        hold(next);
+    }
+
+    /** Il tient ce modèle à partir de maintenant. */
+    private void hold(Cargo next) {
+        stopWatching();
+        cargo = next;
+        showCargo();
+        sound("minecraft:entity.item.pickup", 0.3f, 0.8f);
+        hint(Bukkit.getCurrentTick());
+    }
+
+    Cargo cargo() {
+        return cargo;
+    }
+
+    /** La suite d'une copie, qui attend des objets : ses mesures, et à combien de blocs de lui elle est. */
+    record Rest(String sizes, double far) {
+    }
+
+    /** Null : aucune copie ne l'attend. */
+    Rest rest() {
+        if (cargo == null || cargo.pinned == null) {
+            return null;
+        }
+        Carried shape = carried(cargo);
+        return new Rest(shape.sizes(), shape.distance(cargo.pinned, player.getEyeLocation()));
+    }
+
+    /** Il reprend un modèle qu'il a gardé. */
+    void take(Model model) {
+        if (held || stick == null || work != null || !manager.advanced(player)) {
+            return;
+        }
+        changedAt = -1000;
+        // la zone qu'il voulait remplir n'est pas sa sélection : elle l'attend
+        hideZone();
+        change(Mode.COPY);
+        if (mode == Mode.COPY && cargo == null) {
+            hideZone();
+            again();
+            hold(new Cargo(model, null, player.getWorld(), player.getLocation().getBlockY()));
+        }
+    }
+
+    /** Il garde ce qu'il tient, dans le sens où il le tient. */
+    void save() {
+        if (cargo == null) {
+            return;
+        }
+        int most = config.getSticks().advanced.saved();
+        manager.models().save(player.getUniqueId(), cargo.model, cargo.turn, config.getText("stick-model-name"), most, kept -> {
+            boolean saved = kept.name() != null;
+            Message.chat(config, saved ? "stick-model-saved" : kept.full() ? "stick-model-full" : "stick-model-failed").with("name", saved ? kept.name() : "").with("amount", most).send(player);
+            player.playSound(player, saved ? "minecraft:entity.experience_orb.pickup" : "minecraft:entity.villager.no", saved ? 0.35f : 0.6f, saved ? 1.2f : 1);
+        });
+    }
+
+    private Carried carried(Cargo c) {
+        return c.carried(player.getWorld(), config.getSticks().reach, c.blocked() ? BLOCKED : (c.moves() ? Mode.MOVE : Mode.COPY).veil & 0xFFFFFF | CLEAR);
+    }
+
+    private void showCargo() {
+        Cargo c = cargo;
+        c.shown = true;
+        c.fitted = null;
+        c.fit = null;
+        Carried now = carried(c);
+        labelCargo();
+        sight.carry(now);
+        // un joueur Bedrock n'en voit que la boîte : son jeu ne sait pas faire glisser des blocs portés par un autre
+        if (!bedrock) {
+            Turn turn = c.turn;
+            manager.copier().outside(c.model, turn, ModelDisplay.MOST, pieces -> manager.guarded(this, () -> {
+                if (cargo == c && c.shown && c.turn.equals(turn)) {
+                    sight.pieces(pieces, now);
+                }
+            }));
+        }
+    }
+
+    private void hideCargo() {
+        if (cargo != null && cargo.shown) {
+            cargo.shown = false;
+            cargo.asking = false;
+            sight.uncarry();
+        }
+    }
+
+    /** Il le lâche : sa sélection revient, s'il ne l'a pas encore posé. */
+    void drop() {
+        if (cargo == null || held || work != null) {
+            return;
+        }
+        hideCargo();
+        cargo = null;
+        watchAt = 0;
+        again();
+        sound("minecraft:ui.button.click", 0.25f, 0.8f);
+        hint(Bukkit.getCurrentTick());
+    }
+
+    /** Un quart de tour vers la droite, ou comme dans un miroir. Celui qui attend des objets se reprend d'abord en main. */
+    private void turn() {
+        if (cargo.pinned != null) {
+            cargo.pinned = null;
+            cargo.begun = false;
+        } else {
+            cargo.turn(cargo.turn.right());
+        }
+        turned();
+    }
+
+    void mirror() {
+        if (cargo == null || held || work != null || cargo.pinned != null) {
+            return;
+        }
+        // retourné de gauche à droite, tel qu'il le voit
+        BlockFace facing = player.getFacing();
+        cargo.turn(cargo.turn.flip(facing == BlockFace.NORTH || facing == BlockFace.SOUTH));
+        turned();
+    }
+
+    private void turned() {
+        showCargo();
+        sound("minecraft:ui.button.click", 0.25f, 1.0f);
+        hint(Bukkit.getCurrentTick());
+    }
+
+    /** À chaque tick : ce que le poser là où il regarde ferait, dès que la réponse d'avant est arrivée. */
+    private void carry(int tick) {
+        Cargo c = cargo;
+        World w = player.getWorld();
+        if (c.moves() && w != c.home) {
+            drop();
+            return;
+        }
+        if (c.pinned != null && carried(c).distance(c.pinned, player.getEyeLocation()) > config.getSticks().visible) {
+            // il est parti chercher ce qui lui manque : la suite l'attend là-bas
+            hideCargo();
+            return;
+        }
+        if (c.wakes(player.getEyeLocation()) && c.shown) {
+            sight.carry(carried(c));
+        }
+        if (c.quiet) {
+            return;
+        }
+        if (!c.shown) {
+            showCargo();
+        }
+        int[] corner = sight.corner();
+        if (corner == null || c.asking || Arrays.equals(corner, c.fitted) && tick - c.askedAt < REREAD) {
+            return;
+        }
+        c.asking = true;
+        c.askedAt = tick;
+        Turn turn = c.turn;
+        manager.copier().fit(player, w, c.model, turn, corner, c.from, fit -> manager.guarded(this, () -> {
+            c.asking = false;
+            if (cargo != c || !c.shown || !c.turn.equals(turn)) {
+                return;
+            }
+            boolean blocked = c.blocked();
+            c.fitted = corner;
+            c.fit = fit;
+            int now = Bukkit.getCurrentTick();
+            if (!c.moves() && now >= c.countAt) {
+                c.countAt = now + COUNT;
+                c.missing = manager.copier().lacks(player, fit.needs());
+            }
+            if (c.blocked() != blocked) {
+                sight.carry(carried(c));
+            }
+            labelCargo();
+        }));
+    }
+
+    /** L'étiquette de son modèle : ses mesures, ce qui se poserait, et ce qui l'en empêche. */
+    private void labelCargo() {
+        Cargo c = cargo;
+        String key = c.moves() ? Mode.MOVE.key : Mode.COPY.key;
+        Copier.Fit fit = c.fit;
+        int left = stick == null ? 0 : stick.left(), others = c.missing.size() < 2 ? 0 : c.missing.values().stream().skip(1).mapToInt(i -> i).sum();
+        Map.Entry<Material, Integer> first = c.missing.isEmpty() ? null : c.missing.entrySet().iterator().next();
+        String next, amount = "";
+        if (fit == null) {
+            next = "stick-label-looking";
+        } else if (c.blocked()) {
+            next = fit.outside() > 0 ? "stick-label-outside" : "stick-label-blocked";
+            amount = Common.number(fit.blocked());
+        } else if (!c.moves() && fit.places() == 0) {
+            next = "stick-label-here";
+        } else if (first != null) {
+            next = others > 0 ? "stick-label-lacks-more" : "stick-label-lacks";
+            amount = Common.number(first.getValue());
+        } else if (!c.moves() && fit.places() > left) {
+            next = "stick-label-worn";
+            amount = Common.number(left);
+        } else {
+            next = c.pinned != null ? "stick-label-click-on" : "stick-label-click-put";
+        }
+        String sizes = carried(c).sizes(), said = config.getText(next).replace("%amount%", amount).replace("%others%", Common.number(others));
+        int blocks = c.model.size();
+        sight.carriedLabel(() -> {
+            Message text = Message.icon(config, "stick-label-carry-" + key).with("sizes", sizes).with("amount", Common.number(blocks)).with("next", said);
+            return first == null ? text : text.block("type", first.getKey());
+        }, () -> Message.icon(config, "stick-label-seen-" + key).with("player", player.getName()).with("sizes", sizes));
+    }
+
+    /** Le bouton droit s'enfonce : il pose ce qu'il tient, une seule fois tant qu'il ne le relâche pas. */
+    private void pressCargo(Location eyes, int tick) {
+        held = canHold;
+        onZone = drawing = pulling = moved = waits = burst = false;
+        trace = null;
+        pressed = null;
+        pressedAt = tick;
+        boolean again = !canHold && tick - putAt < ONE_PUT;
+        putAt = tick;
+        if (again) {
+            return;
+        }
+        Cargo c = cargo;
+        if (c.pinned != null && !c.shown) {
+            refuse("stick-bar-pinned-far", null);
+            return;
+        }
+        put(c.pinned != null ? c.pinned : carried(c).corner(eyes));
+    }
+
+    /** Pose la suite de ce qui attend là-bas, sans y retourner. */
+    void putFromHere() {
+        reread();
+        if (stick == null || held || work != null || cargo == null || cargo.pinned == null) {
+            return;
+        }
+        if (stick.left() == 0) {
+            missing(Bukkit.getCurrentTick());
+            return;
+        }
+        put(cargo.pinned);
+    }
+
+    /** Pose le modèle à ce coin. Les morceaux de monde d'où il part et où il va restent là jusqu'à la fin. */
+    private void put(int[] corner) {
+        Cargo c = cargo;
+        World w = player.getWorld();
+        Component refusal = editor.refusal(player, w);
+        if (refusal != null) {
+            explain(refusal);
+            return;
+        }
+        if (chunks != null) {
+            chunks.release();
+        }
+        int[] end = carried(c).end(corner), low = corner.clone(), high = end;
+        if (c.moves()) {
+            WorkZone from = plan.zone;
+            for (int i = 0; i < 3; i++) {
+                low[i] = Math.min(low[i], from.min[i]);
+                high[i] = Math.max(high[i], from.max[i]);
+            }
+        }
+        chunks = manager.chunks().hold(w, low, high, () -> manager.guarded(this, () -> {
+            reread();
+            if (stick == null || cargo != c || work != null || player.getWorld() != w) {
+                return;
+            }
+            hinted = false;
+            Paste paste = c.moves() ? manager.copier().move(player, w, c.from, c.turn, corner, stick.left())
+                : manager.copier().copy(player, w, c.model, c.turn, corner, stick.left(), c.begun);
+            begun = null;
+            work = new Work(paste, w, null, null, false, false, c.model.main().getSoundGroup(), null, c.model.size(), slot, stick.left());
+            work.adds = c.begun;
+            Work mine = work;
+            work.then = () -> put(c, paste.report(), corner, mine);
+            first();
+        }));
+    }
+
+    /** C'est posé, ou pas : ce qu'il en est. */
+    private void put(Cargo c, Paste.Report r, int[] corner, Work w) {
+        Stop stop = w.last.stop();
+        StickItems.Stick payer = payer(w);
+        if (stop == Stop.REFUSED || stop == Stop.ERROR) {
+            if (stop == Stop.REFUSED) {
+                explain(w.last.refusal());
+            } else {
+                refuse("stick-bar-unavailable", null);
+            }
+            return;
+        }
+        String left = Common.number(payer == null ? 0 : payer.left());
+        c.fitted = null;
+        if (w.changed > 0) {
+            if (plan != null && plan.mode.selects()) {
+                // sa sélection a servi
+                plan = null;
+            }
+            putAt = Bukkit.getCurrentTick();
+            sound("minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
+        }
+        if (!c.moves() && (!r.missing().isEmpty() || r.worn())) {
+            // la suite se posera là, quand il aura de quoi
+            c.pinned = corner;
+            c.begun |= w.changed > 0;
+            c.missing = r.missing();
+            // il a pu ranger l'outil pendant ce temps
+            if (out) {
+                showCargo();
+            }
+            hint(Bukkit.getCurrentTick());
+            if (r.missing().isEmpty()) {
+                refuse(payer == null || payer.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge" : "stick-bar-worn", null);
+                return;
+            }
+            Map.Entry<Material, Integer> first = r.missing().entrySet().iterator().next();
+            int others = r.missing().values().stream().skip(1).mapToInt(i -> i).sum();
+            hinted = false;
+            bar(Message.icon(config, others > 0 ? "stick-bar-lacks-more" : "stick-bar-lacks").with("others", Common.number(others)).with("amount", Common.number(first.getValue())).block("type", first.getKey()));
+            if (w.changed == 0) {
+                tell(Moment.REFUSED);
+            }
+            return;
+        }
+        if (w.changed == 0) {
+            hinted = false;
+            if (c.moves() && r.total() == 0 && !r.far()) {
+                // quelqu'un a tout enlevé là-bas : il ne tient plus rien
+                hideCargo();
+                cargo = null;
+                plan = null;
+                again();
+                refuse("stick-bar-nothing-move", null);
+                return;
+            }
+            bar(Message.icon(config, r.far() ? "stick-bar-apart-select" : r.worn() ? "stick-bar-worn" : r.outside() > 0 ? "stick-bar-outside" : r.blocked() > 0 ? "stick-bar-blocked" : "stick-bar-here")
+                .with("amount", Common.number(r.blocked())));
+            tell(Moment.REFUSED);
+            return;
+        }
+        if (c.moves()) {
+            hideCargo();
+            cargo = null;
+            // un clic de trop ne commence pas une autre sélection
+            burstUntil = Bukkit.getCurrentTick() + BURST;
+            again();
+        } else {
+            c.pinned = null;
+            c.begun = false;
+            hideCargo();
+            c.rest(player.getEyeLocation(), corner);
+            c.quiet = true;
+        }
+        hinted = false;
+        bar(Message.icon(config, c.moves() ? "stick-bar-done-move" : r.blocked() + r.outside() > 0 ? "stick-bar-done-copy-part" : "stick-bar-done-copy")
+            .with("others", Common.number(r.blocked() + r.outside())).with("left", left).with("amount", Common.number(w.changed)));
     }
 
     // ------------------------------------------------------------------ changer de mode ou de bloc
@@ -1246,7 +1787,9 @@ final class StickSession {
             return;
         }
         int tick = Bukkit.getCurrentTick();
-        if (waiting()) {
+        if (cargo != null) {
+            turn();
+        } else if (waiting()) {
             forget();
             erasedUntil = tick + BURST;
             sound("minecraft:ui.button.click", 0.25f, 0.8f);
@@ -1270,8 +1813,13 @@ final class StickSession {
 
     /** Pose, remplace ou enlève. Une zone déjà dessinée le suit. */
     void change(Mode m) {
-        if (m == mode || held || stick == null || tooSoon()) {
+        if (m == mode && cargo == null || held || stick == null || tooSoon()) {
             return;
+        }
+        if (cargo != null) {
+            hideCargo();
+            cargo = null;
+            watchAt = 0;
         }
         mode = m;
         again();
@@ -1279,12 +1827,19 @@ final class StickSession {
         tell(Moment.READY);
         tell(Moment.CHOICE);
         sound("minecraft:ui.button.click", 0.25f, 1.0f);
-        // une zone finie garde son voile encore un instant, mais il n'y a plus rien à y faire
-        if (plan != null && visible) {
-            adapt();
-        }
+        follow();
         learn();
         hint(Bukkit.getCurrentTick());
+    }
+
+    /** Il vient de changer de geste ou de bloc : sa zone le suit. Une zone finie garde son voile encore un instant, mais il n'y a plus rien à y faire. */
+    private void follow() {
+        if (plan != null && visible) {
+            adapt();
+        } else if (plan != null) {
+            // elle se remplissait peut-être de loin : la suite ne serait plus ce qu'il a demandé
+            hideZone();
+        }
     }
 
     /** Deux changements dans le même souffle : personne ne clique si vite, et chacun recompte la zone. */
@@ -1301,20 +1856,22 @@ final class StickSession {
     void choose(Material block) {
         // le bon : il a pu changer de main entre son clic et maintenant
         reread();
-        if (stick == null || held || !editor.placeable(block) || block == stick.block() || tooSoon()) {
+        if (stick == null || held || !editor.placeable(block) || block == stick.block() && !mode.selects() || tooSoon()) {
             return;
         }
         player.getInventory().setItem(slot, manager.items().choosing(stick, block));
         reread();
+        if (mode.selects()) {
+            // il veut poser ce bloc
+            changedAt = -1000;
+            change(Mode.SET);
+        }
         stopWatching();
         again();
         tell(Moment.READY);
         tell(Moment.CHOICE);
         sound("minecraft:entity.item.pickup", 0.25f, 1.3f);
-        // une zone finie garde son voile encore un instant, mais il n'y a plus rien à y faire
-        if (plan != null && visible) {
-            adapt();
-        }
+        follow();
         hinted = false;
         lesson.chosen();
         bar(Message.icon(config, "stick-bar-chosen").block("type", block));
@@ -1365,11 +1922,16 @@ final class StickSession {
         told = waits ? null : cut;
         double[] at = q;
         double distance = far;
-        boolean elsewhere = apart;
+        boolean elsewhere = apart, selects = mode.selects(), wears = mode != Mode.COPY;
+        int most = selects ? config.getSticks().advanced.most() : Integer.MAX_VALUE, stays = !selects || cells == null || taken == null ? 0 : taken.left().values().stream().mapToInt(i -> i).sum();
         sight.label(() -> {
             Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n)).with("items", Common.number(items))
-                .with("next", !waits ? cut == null ? "" : config.getText("stick-label-" + cut.name().toLowerCase(Locale.ROOT)) : n == 0 ? config.getText(elsewhere ? "stick-label-apart" : "stick-label-nothing") : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
-                    : n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
+                .with("stays", stays == 0 ? "" : config.getText("stick-label-stays").replace("%amount%", Common.number(stays)))
+                .with("next", !waits ? cut == null ? "" : config.getText("stick-label-" + cut.name().toLowerCase(Locale.ROOT))
+                    : n == 0 ? config.getText(elsewhere ? "stick-label-apart" : selects ? "stick-label-nothing-select" : "stick-label-nothing")
+                    : n > most ? config.getText("stick-label-big").replace("%amount%", Common.number(most))
+                    : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
+                    : wears && n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
                     : config.getText("stick-label-click-" + key));
             return item == null ? text : text.block("type", item);
         }, at, distance, () -> {
@@ -1411,6 +1973,10 @@ final class StickSession {
             }
             return;
         }
+        if (mode.selects()) {
+            pick();
+            return;
+        }
         if (cells.length == 0) {
             refuse(apart ? "stick-bar-apart" : "stick-bar-nothing-" + mode.key, null);
             return;
@@ -1428,7 +1994,7 @@ final class StickSession {
 
     /** Sa zone, montrée ou non ; null s'il n'en a pas dans ce monde. */
     WorkZone zone() {
-        return plan != null && plan.zone.world.equals(player.getWorld().getUID()) ? plan.zone : null;
+        return plan != null && !mode.selects() && plan.zone.world.equals(player.getWorld().getUID()) ? plan.zone : null;
     }
 
     /**
@@ -1457,12 +2023,15 @@ final class StickSession {
             chunks.release();
         }
         Plan p = plan;
+        Mode wanted = mode;
+        Material block = stick.block();
         hinted = false;
         chunks = manager.chunks().hold(world(), p.zone, () -> manager.guarded(this, () -> {
-            if (stick == null || plan != p || held || visible || work != null || !ready()) {
+            // il a changé d'avis pendant que là-bas se chargeait : ce clic ne compte plus
+            if (stick == null || plan != p || held || visible || work != null || !ready() || mode != wanted || wanted.needsBlock() && stick.block() != block) {
                 return;
             }
-            if (p.mode != mode || mode != Mode.REMOVE && p.item != stick.block()) {
+            if (p.mode != mode || mode.needsBlock() && p.item != stick.block()) {
                 plan = plan(p.zone, p.from, mode == Mode.SET ? manager.shapes().against(player, stick.block(), p.from) : null, p.side);
             }
             read(this::launchZone);
@@ -1481,17 +2050,18 @@ final class StickSession {
         Ready r = ready;
         ready = null;
         boolean more = zone != null && zone.same(begun);
-        ZoneEditor.Edit edit = r != null && r.cells == wanted && r.block == block && r.left == stick.left() ? r.edit : edit(w, wanted, block, more);
+        ZoneEditor.Edit edit = r != null && r.cells == wanted && r.block == block && r.left == stick.left() ? r.edit : edit(zone == null ? mode : zone.mode, w, wanted, block, more);
         if (!more) {
             begun = null;
         }
         work = new Work(edit, w, zone, item, removes, false, heard.getSoundGroup(), vanish, zone == null ? wanted.length : total, slot, stick.left());
         work.part = zone != null && total > wanted.length;
+        work.adds = more;
         first();
     }
 
-    private ZoneEditor.Edit edit(World w, long[] cells, BlockData block, boolean more) {
-        return editor.edit(player, block == null ? Action.REMOVE : mode.action, w, cells, block, stick.left(), more);
+    private ZoneEditor.Edit edit(Mode m, World w, long[] cells, BlockData block, boolean more) {
+        return editor.edit(player, block == null ? Action.REMOVE : m.action, w, cells, block, stick.left(), more);
     }
 
     /** Les premiers blocs viennent de changer : cela s'entend, et les autres plugins l'apprennent. */
@@ -1526,7 +2096,7 @@ final class StickSession {
         if (r.changed() > 0) {
             boolean first = now.changed == 0;
             // la fois d'avant ne se défait plus, sauf si c'est la même zone qui continue : son usure ne se rendra plus
-            if (first && !now.undoes && begun == null) {
+            if (first && !now.undoes && !now.adds) {
                 charged = 0;
             }
             if (first) {
@@ -1630,6 +2200,11 @@ final class StickSession {
         pay();
         work = null;
         w.edit.end();
+        if (w.then != null) {
+            again();
+            w.then.run();
+            return;
+        }
         if (w.vanish != null) {
             w.vanish.accept(w.removes);
         }
@@ -1753,6 +2328,9 @@ final class StickSession {
         }
         hinted = false;
         stopWatching();
+        if (cargo != null) {
+            cargo.fitted = null;
+        }
         work = new Work(editor.undo(player), player.getWorld(), null, null, false, true, Material.STONE.createBlockData().getSoundGroup(), null, 0, slot, 0);
         first();
     }
@@ -1795,6 +2373,10 @@ final class StickSession {
             read(this::settle);
         }
         Result r = w.last;
+        if (cargo != null && r.stop() == Stop.NONE) {
+            // il n'en reste rien là-bas : la suite de cette copie se défera à part
+            cargo.begun = false;
+        }
         if (w.changed > 0) {
             // il en reste : ce qu'elle rendrait ne tenait plus chez lui
             boolean room = r.stop() == Stop.ROOM;
@@ -1817,7 +2399,12 @@ final class StickSession {
         }
         hintUntil = tick + 80;
         String how = canHold ? "hold" : "tap";
+        if (cargo != null) {
+            // tant qu'il le tient
+            hintUntil = Integer.MAX_VALUE;
+        }
         String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
+            : cargo != null ? cargo.pinned != null ? "stick-bar-pinned" : "stick-bar-carry"
             : held ? pulling ? "stick-bar-pull" : "stick-bar-draw"
             : visible && plan != null ? "stick-bar-wait-" + mode.key : "stick-bar-" + mode.key;
         Material block = stick == null ? null : stick.block();

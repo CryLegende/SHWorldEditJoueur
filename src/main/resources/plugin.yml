@@ -19,6 +19,9 @@ permissions:
   shworldeditjoueur.zones:
     description: Voir les zones que dessinent tous les joueurs avec leur BuildStick (staff). Les membres d'une île voient celles de leur île sans elle.
     default: op
+  shworldeditjoueur.advanced:
+    description: Copier et déplacer des blocs avec un BuildStick, quand ce n'est pas ouvert à tous (buildsticks.yml, advanced.open).
+    default: op
   shworldeditjoueur.group.vip:
     description: Recharge du BuildStick au prix du groupe vip (buildsticks.yml, refill.group-prices).
     default: op

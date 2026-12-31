@@ -112,6 +112,8 @@ final class Onlookers {
     void hide() {
         min = null;
         all.values().forEach(this::hide);
+        // celui qui s'est éloigné ou n'a plus le droit de regarder ne doit pas voir la prochaine
+        all.clear();
     }
 
     private boolean hide(Onlooker o) {

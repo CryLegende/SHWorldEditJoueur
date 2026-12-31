@@ -10,6 +10,7 @@ import org.bxteam.divinemc.block.BlockBatch;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.function.IntPredicate;
 import java.util.logging.Logger;
 
 /**
@@ -80,10 +81,15 @@ final class Joints {
 
     /** Pareil dans un lot, avant que ses {@code count} premières cases ne changent dans le monde. */
     static void connect(BlockBatch batch, Positions cells, int count, boolean themselves) {
+        connect(batch, cells, count, i -> themselves);
+    }
+
+    /** {@code themselves} : lesquelles de ces cases se relient elles aussi. */
+    static void connect(BlockBatch batch, Positions cells, int count, IntPredicate themselves) {
         LongSet done = all(cells, count);
         for (int i = 0; i < count; i++) {
             int x = cells.x[i], y = cells.y[i], z = cells.z[i];
-            if (themselves) batch.connect(x, y, z);
+            if (themselves.test(i)) batch.connect(x, y, z);
             for (int[] d : AROUND) {
                 int vx = x + d[0], vy = y + d[1], vz = z + d[2], state = batch.peek(vx, vy, vz);
                 if (state != BlockBatch.UNKNOWN && Kind.of(state).joins && !done.contains(ZoneEditor.pack(vx, vy, vz))) batch.connect(vx, vy, vz);

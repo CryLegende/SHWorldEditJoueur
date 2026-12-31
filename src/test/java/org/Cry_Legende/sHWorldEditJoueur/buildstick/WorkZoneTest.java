@@ -778,6 +778,9 @@ class WorkZoneTest {
         assertEquals(1, seen(p, 3.8, 3, 6));
         assertEquals(1 << 1, seen(p, -1.8, 3, 6));
         assertEquals(1 << 2 | 1, seen(p, 3.8, top + .7, 6));
+        // un peu sous ses yeux, c'est encore la face ; son pied, tout en bas
+        assertEquals(1 << 5, seen(p, .5, 1.7, 6));
+        assertEquals(1 << 3, seen(p, .5, 1.3, 6));
         // d'un coin, le flanc gauche se voit : son bord devient la face visée ; le droit reste caché
         p.eye[0] = -6.5;
         assertEquals(1 << 5, seen(p, -1.8, 3, 6));

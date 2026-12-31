@@ -28,6 +28,10 @@ other-world: "&7&l« &c&lSH &8&l» &7Revenez d'abord &csur votre île&7."
 # Rien à défaire (délai passé, déjà défait), puis blocs trop loin pour être changés.
 undo-none: "&7&l« &c&lSH &8&l» &7Vous n'avez &crien à défaire&7."
 undo-too-far: "&7&l« &c&lSH &8&l» &7Rapprochez-vous d'abord &cde ces blocs&7."
+# Défaire un déplacement : un joueur est là où un bloc doit revenir. Rien ne bouge tant qu'il y est.
+undo-standing: "&7&l« &c&lSH &8&l» &7Quelqu'un est &cà la place des blocs&7, vous peut-être."
+# Une machine, de l'eau ou un autre joueur change les mêmes blocs sans arrêt.
+blocks-moving: "&7&l« &c&lSH &8&l» &7Des blocs &cbougent encore &7ici, réessayez."
 # Pendant un /is level, SuperiorSkyblock2 ne laisse rien changer sur l'île, à la main non plus.
 island-counting: "&7&l« &c&lSH &8&l» &7Niveau de l'île &cen calcul&7, réessayez dans un instant."
 
@@ -107,6 +111,8 @@ stick-lesson-end: "&aC'est tout ! &7Bonne construction"
 stick-bar-set: "&#8fe39a&lPoser &f%type% &8• %zone% &8• &fClic gauche &7: remplacer"
 stick-bar-replace: "&#6ec1ff&lRemplacer &7par &f%type% &8• %zone% &8• &fClic gauche &7: enlever"
 stick-bar-remove: "&#ffb066&lEnlever &7le bloc visé &8• %zone% &8• &fClic gauche &7: poser"
+stick-bar-copy: "&#b57bff&lCopier &8• %zone% &7à copier &8• &fClic gauche &7: déplacer"
+stick-bar-move: "&#ffd24a&lDéplacer &8• %zone% &7à déplacer &8• &fClic gauche &7: poser"
 # Un BuildStick vide, selon que la recharge est ouverte ou non (buildsticks.yml, refill).
 stick-bar-empty: "&#ffcf5cVotre BuildStick est vide &8• &fclic droit &7: le recharger"
 stick-bar-empty-merge: "&#ffcf5cVotre BuildStick est vide &8• &7réunissez-le avec un autre"
@@ -124,11 +130,20 @@ stick-end-tap: "&fCliquez &7pour garder"
 stick-bar-wait-set: "&fClic droit &7: poser &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
+stick-bar-wait-copy: "&fClic droit &7: prendre la copie &8• %pull% &8• &fClic gauche &7: effacer"
+stick-bar-wait-move: "&fClic droit &7: prendre les blocs &8• %pull% &8• &fClic gauche &7: effacer"
+# Il tient un modèle, à copier ou à déplacer, tant qu'il ne l'a pas posé ou lâché. Puis une copie à qui il manque des objets : elle attend là où elle est.
+stick-bar-carry: "&fClic droit &7: poser &8• &fClic gauche &7: tourner &8• &fAccroupi + clic gauche &7: le menu"
+stick-bar-pinned: "&fClic droit &7: continuer la copie &8• &fClic gauche &7: la reprendre en main"
 stick-pull-hold: "&fMaintenir &7: tirer un côté"
 stick-pull-tap: "&fAccroupi + clic &7: tirer un côté"
 # C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer. %s% : un « s » quand %amount% est plus grand que 1.
 stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-done-remove: "&#ffb066%amount% bloc%s% enlevé%s% &8• &7encore &f%left% &7dans ce BuildStick"
+stick-bar-done-copy: "&#b57bff%amount% bloc%s% copié%s% &8• &7encore &f%left% &7dans ce BuildStick"
+# %others% : ceux qui n'avaient pas la place, ou hors de l'île.
+stick-bar-done-copy-part: "&#b57bff%amount% bloc%s% copié%s% &8• &7pas de place pour &f%others% &7de plus"
+stick-bar-done-move: "&#ffd24a%amount% bloc%s% déplacé%s% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-undone: "&7Défait : &a%amount% bloc%s% &7comme avant"
 # Il n'a plus les objets des autres : ceux-là attendent encore.
 stick-bar-undone-part: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7il vous manque les objets des autres"
@@ -136,6 +151,9 @@ stick-bar-undone-room: "&#ffcf5cDéfait : %amount% bloc%s% &8• &7faites de la 
 stick-bar-chosen: "&7Vous posez maintenant &d%type%"
 # Il s'est arrêté avant la fin de la zone. %amount% : ce qu'il reste à faire.
 stick-bar-missing: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la zone vous attend"
+# La même chose pour une copie, qui demande plusieurs sortes de blocs. %others% : combien il en manque des autres sortes.
+stick-bar-lacks: "&#ffcf5cIl vous manque %amount% × %type% &8• &7la copie vous attend ici"
+stick-bar-lacks-more: "&#ffcf5cIl vous manque %amount% × %type% et %others% d'autres sortes &8• &7elle vous attend ici"
 # Une zone immense se remplit par morceaux, sans autre clic.
 stick-bar-going: "&7Encore &f%amount% bloc%s%&7…"
 stick-bar-more: "&#ffcf5cEncore %amount% bloc%s% &8• &7cliquez pour continuer"
@@ -153,6 +171,17 @@ stick-bar-nothing-replace: "&7Il n'y a &crien à remplacer &7ici"
 # Une torche sans mur, un tapis au-dessus du vide.
 stick-bar-no-support: "&c%type% &7ne tiendrait pas ici"
 stick-bar-nothing-remove: "&7Il n'y a &crien à enlever &7ici"
+stick-bar-nothing-copy: "&7Il n'y a &crien à copier &7ici"
+stick-bar-nothing-move: "&7Il n'y a &crien à déplacer &7ici"
+# Copier ou déplacer. %amount% : le plus de blocs d'un modèle, puis ceux qui n'ont pas leur place.
+stick-bar-big: "&7Un modèle a &c%amount% blocs &7au plus"
+stick-bar-apart-select: "&7Une partie est &ctrop loin &8• &7approchez-vous"
+# Ils tomberaient par terre en perdant leur mur.
+stick-bar-hung: "&7Décrochez d'abord &cles cadres et les tableaux &7: il y en a %amount%"
+stick-bar-here: "&7C'est &cdéjà posé &7ici"
+stick-bar-outside: "&7Ça &cdépasse de votre île"
+stick-bar-blocked: "&7La place est &cprise &7: %amount% bloc%s%"
+stick-bar-pinned-far: "&7La copie vous attend plus loin &8• &fAccroupi + clic gauche &7: la continuer d'ici"
 stick-bar-undo-nothing: "&7Il n'y a &crien à défaire"
 stick-bar-undo-missing: "&7Vous n'avez plus &cles blocs à remettre"
 stick-bar-denied: "&7Vous ne pouvez rien changer &cici"
@@ -172,6 +201,39 @@ stick-label-remove:
   - "&#ffb066&l%sizes%"
   - "&fEnlever %amount% bloc%s%"
   - "%next%"
+# %stays% : la ligne stick-label-stays, si des blocs de la sélection ne se prennent pas (coffres, panneaux, blocs interdits).
+stick-label-copy:
+  - "&#b57bff&l%sizes%"
+  - "&fCopier %amount% bloc%s%"
+  - "%stays%"
+  - "%next%"
+stick-label-move:
+  - "&#ffd24a&l%sizes%"
+  - "&fDéplacer %amount% bloc%s%"
+  - "%stays%"
+  - "%next%"
+stick-label-stays: "&7Restent là : %amount%"
+stick-label-click-copy: "&7Clic droit : prendre la copie"
+stick-label-click-move: "&7Clic droit : prendre les blocs"
+stick-label-nothing-select: "&7Rien à prendre ici"
+stick-label-big: "&#ffcf5c%amount% blocs au plus"
+# Le modèle qu'il tient. %next% : l'une des lignes d'après, selon l'endroit qu'il regarde et ce qu'il a sur lui.
+stick-label-carry-copy:
+  - "&#b57bff&l%sizes%"
+  - "&fCopie de %amount% bloc%s%"
+  - "%next%"
+stick-label-carry-move:
+  - "&#ffd24a&l%sizes%"
+  - "&f%amount% bloc%s% à déplacer"
+  - "%next%"
+stick-label-looking: "&7…"
+stick-label-click-put: "&7Clic droit : poser"
+stick-label-click-on: "&7Clic droit : continuer"
+stick-label-here: "&7Déjà posé ici"
+stick-label-blocked: "&#ff7b7bLa place est prise"
+stick-label-outside: "&#ff7b7bÇa dépasse de votre île"
+stick-label-lacks: "&#ffcf5cIl vous manque %amount% × %type%"
+stick-label-lacks-more: "&#ffcf5cIl vous manque %amount% × %type% et %others% d'autres sortes"
 stick-label-click-set: "&7Clic droit : poser"
 stick-label-click-replace: "&7Clic droit : remplacer"
 stick-label-click-remove: "&7Clic droit : enlever"
@@ -196,6 +258,12 @@ stick-label-seen-replace:
 stick-label-seen-remove:
   - "&#ffb066&l%sizes%"
   - "&f%player% &7enlève des blocs"
+stick-label-seen-copy:
+  - "&#b57bff&l%sizes%"
+  - "&f%player% &7copie des blocs"
+stick-label-seen-move:
+  - "&#ffd24a&l%sizes%"
+  - "&f%player% &7déplace des blocs"
 
 # La fenêtre (accroupi + clic gauche, ou n'importe quel clic tant qu'aucun bloc n'est choisi : son titre dit alors quoi faire). %choice% : stick-menu-on ou
 # stick-menu-choose.
@@ -222,6 +290,51 @@ stick-menu-remove-lore:
   - "&8&l« &7Reprend les blocs &6dans votre inventaire &8&l»"
   - ""
   - "%choice%"
+# La rangée de qui a le droit de copier et de déplacer (buildsticks.yml, advanced).
+stick-menu-copy-name: "&dCopier"
+stick-menu-copy-lore:
+  - ""
+  - "&8&l« &7Dessinez une zone autour de ce qui est bâti,"
+  - "&7puis &dposez-en des copies &7où vous regardez."
+  - "&7Les blocs viennent de votre inventaire &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-move-name: "&eDéplacer"
+stick-menu-move-lore:
+  - ""
+  - "&8&l« &7Dessinez une zone autour de ce qui est bâti,"
+  - "&7puis &eposez-le ailleurs &7sur votre île. Il ne"
+  - "&7vous faut aucun bloc de plus &8&l»"
+  - ""
+  - "%choice%"
+stick-menu-models-name: "&bMes modèles"
+stick-menu-models-lore:
+  - ""
+  - "&8&l« &7Vos copies enregistrées, à &breposer"
+  - "&7&bquand vous voulez &8&l»"
+  - ""
+  - "&7&o(( &b&oCliquez pour ouvrir &7&o))"
+# Seulement tant qu'il tient un modèle.
+stick-menu-mirror-name: "&fRetourner"
+stick-menu-mirror-lore:
+  - ""
+  - "&8&l« &7Échange la &fgauche &7et la &fdroite&7,"
+  - "&7comme dans un miroir &8&l»"
+  - ""
+  - "&7&o(( &f&oCliquez pour retourner &7&o))"
+stick-menu-save-name: "&aEnregistrer"
+stick-menu-save-lore:
+  - ""
+  - "&8&l« &7Garde ce que vous tenez dans &avos modèles &8&l»"
+  - ""
+  - "&7&o(( &a&oCliquez pour enregistrer &7&o))"
+stick-menu-drop-name: "&cLâcher"
+stick-menu-drop-lore:
+  - ""
+  - "&8&l« &7Vous ne tenez &cplus rien&7. Ce qui est"
+  - "&7déjà posé reste en place &8&l»"
+  - ""
+  - "&7&o(( &c&oCliquez pour lâcher &7&o))"
 stick-menu-on: "&a&lACTIVÉ"
 stick-menu-choose: "&7&o(( &e&oCliquez pour choisir &7&o))"
 # Aucun bloc choisi, puis un bloc choisi (%type%).
@@ -243,6 +356,8 @@ stick-menu-zone-replace-name: "&bRemplacer dans votre zone d'ici"
 stick-menu-zone-replace-choice: "&7&o(( &b&oCliquez pour remplacer &7&o))"
 stick-menu-zone-remove-name: "&6Vider votre zone d'ici"
 stick-menu-zone-remove-choice: "&7&o(( &6&oCliquez pour la vider &7&o))"
+stick-menu-zone-carry-name: "&dContinuer la copie d'ici"
+stick-menu-zone-carry-choice: "&7&o(( &d&oCliquez pour la continuer &7&o))"
 stick-menu-zone-lore:
   - ""
   - "&8&l« &7Elle fait &f%sizes%&7, à &f%far% &7blocs de vous."
@@ -272,6 +387,57 @@ stick-menu-undo-yes: "&7&o(( &c&oCliquez pour défaire &7&o))"
 stick-menu-undo-no: "&8&o(( Rien à défaire. ))"
 # Un objet cliqué qui ne se pose pas.
 stick-menu-refused: "&7&l« &c&lSH &8&l» &7Cet objet &cne se pose pas &7avec un BuildStick."
+
+# Les modèles d'un joueur. %name% : le nom du sien, %n% : le premier numéro libre.
+stick-models-title: "&8&lBuildStick &8| Mes modèles"
+stick-model-name: "Modèle %n%"
+stick-models-none-name: "&bAucun modèle"
+stick-models-none-lore:
+  - ""
+  - "&8&l« &7Prenez une copie en main, puis"
+  - "&7choisissez &bEnregistrer &7dans la fenêtre &8&l»"
+stick-model-title: "&b%name%"
+stick-model-lore:
+  - ""
+  - "&8• &7Mesures &b%sizes%"
+  - "&8• &7Il a &b%amount% bloc%s%"
+  - ""
+  - "&7&o(( &b&oClic gauche pour le prendre en main &7&o))"
+  - "&7&o(( &e&oClic droit pour le renommer ou le supprimer &7&o))"
+stick-model-take-lore:
+  - ""
+  - "&8• &7Mesures &b%sizes%"
+  - "&8• &7Il a &b%amount% bloc%s%"
+  - ""
+  - "&7&o(( &b&oCliquez pour le prendre en main &7&o))"
+stick-model-rename-name: "&eRenommer"
+stick-model-rename-lore:
+  - ""
+  - "&7&o(( &e&oCliquez pour écrire son nom &7&o))"
+stick-model-delete-name: "&cSupprimer"
+stick-model-delete-lore:
+  - ""
+  - "&8&l« &7Ce qui est déjà bâti &creste en place &8&l»"
+  - ""
+  - "&7&o(( &c&oCliquez pour le supprimer &7&o))"
+stick-model-delete-sure:
+  - ""
+  - "&8&l« &7Il ne reviendra &cpas &8&l»"
+  - ""
+  - "&7&o(( &c&oCliquez encore pour confirmer &7&o))"
+# Dans le chat. %amount% : combien de modèles il peut garder.
+stick-model-saved: "&7&l« &a&lSH &8&l» &a%name% &7est maintenant dans vos modèles."
+stick-model-full: "&7&l« &c&lSH &8&l» &7Vous avez déjà &c%amount% modèles&7, supprimez-en un."
+stick-model-failed: "&7&l« &c&lSH &8&l» &7Ce modèle est &cindisponible &7pour le moment."
+stick-model-old: "&7&l« &c&lSH &8&l» &7Votre jeu est &ctrop ancien &7pour renommer un modèle."
+# La fenêtre où il écrit son nom.
+stick-name-body:
+  - "&7&l« &b&lSkyHand &8&l»"
+  - "&fLe nom de votre modèle"
+  - "&7&f%amount% &7caractères au plus."
+stick-name-field: "&7Son nom"
+stick-name-yes: "&a&lValider"
+stick-name-no: "&cAnnuler"
 
 # La fenêtre de recharge. %money% : les SHCoins du joueur, %after% : les blocs du BuildStick une fois rechargé, %grade% : l'une des deux
 # lignes d'après, si des grades paient moins cher (buildsticks.yml, refill.group-prices).

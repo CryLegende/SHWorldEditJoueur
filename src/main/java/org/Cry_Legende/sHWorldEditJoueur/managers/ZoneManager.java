@@ -82,6 +82,7 @@ public final class ZoneManager implements ZoneEditor {
     final Blocks blocks;
     final Pockets pockets = new Pockets();
     private final Joints joints;
+    private final Copier copier = new Copier(this);
     /** Suit, dans l'ordre, les blocs qui viennent de changer : à qui ils sont pour {@link #undoable}, et ce qu'en apprennent les autres plugins. */
     private final ExecutorService follower = Executors.newSingleThreadExecutor(named("SHWorldEditJoueur suivi"));
     /** La dernière action de chaque joueur, tant qu'elle peut se défaire. */
@@ -187,6 +188,11 @@ public final class ZoneManager implements ZoneEditor {
 
     Island island(Player player) {
         return islands.getIsland(player);
+    }
+
+    /** Pour copier ou déplacer un morceau d'île ({@link Copier#PRESENT}). */
+    public Copier copier() {
+        return copier;
     }
 
     ConfigManager config() {
@@ -325,7 +331,7 @@ public final class ZoneManager implements ZoneEditor {
         return world.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR).map(Player::getBoundingBox).filter(zone::overlaps).toList();
     }
 
-    private static BoundingBox box(int[] a, int[] b) {
+    static BoundingBox box(int[] a, int[] b) {
         return new BoundingBox(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1, Math.max(a[2], b[2]) + 1);
     }
 
@@ -339,6 +345,27 @@ public final class ZoneManager implements ZoneEditor {
             }
         }
         return bodies;
+    }
+
+    /** Quelqu'un se tient dans une de ces cases, lui compris. */
+    boolean standing(LongSet filled, World world, Island island, Player self) {
+        List<BoundingBox> bodies = bodies(world, island, self);
+        BoundingBox own = body(self);
+        if (own != null) {
+            bodies.add(own);
+        }
+        for (BoundingBox body : bodies) {
+            for (int x = (int) Math.floor(body.getMinX()); x < body.getMaxX(); x++) {
+                for (int y = (int) Math.floor(body.getMinY()); y < body.getMaxY(); y++) {
+                    for (int z = (int) Math.floor(body.getMinZ()); z < body.getMaxZ(); z++) {
+                        if (filled.contains(ZoneEditor.pack(x, y, z))) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** Celui qui pose, s'il peut se trouver sur le chemin de ses propres blocs ; null sinon. */
@@ -441,6 +468,11 @@ public final class ZoneManager implements ZoneEditor {
                 plugin.getLogger().log(Level.SEVERE, "Une zone n'a pas pu être lue", e);
             }
         });
+    }
+
+    /** Ce qu'un fil de lecture a trouvé : sur le fil principal, à la prochaine {@link #deliver}. */
+    void later(Runnable found) {
+        read.add(found);
     }
 
     /** Fait cela sur un fil de lecture. Rend faux si le plugin s'arrête. */
@@ -682,8 +714,18 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     void logUndo(Player player, Action action, int changed, int all, Map<ItemStack, Integer> taken, Map<ItemStack, Integer> given) {
+        logUndo(player, action == Action.REMOVE ? "enlevé" : "posé", changed, all, taken, given);
+    }
+
+    void logUndo(Player player, String did, int changed, int all, Map<ItemStack, Integer> taken, Map<ItemStack, Integer> given) {
         if (changed > 0) {
-            write(() -> plugin.getLogManager().logUndo(player, action, changed, all, Blocks.describe(taken), Blocks.describe(given)));
+            write(() -> plugin.getLogManager().logUndo(player, did, changed, all, Blocks.describe(taken), Blocks.describe(given)));
+        }
+    }
+
+    void logPaste(Player player, int[] from, int[] to, int changed, Map<ItemStack, Integer> paid) {
+        if (changed > 0) {
+            write(() -> plugin.getLogManager().logPaste(player, from, to, changed, Blocks.describe(paid)));
         }
     }
 
@@ -1190,6 +1232,9 @@ public final class ZoneManager implements ZoneEditor {
 
     private Edit undo(Player player, UndoLedger.Pose<Done> pose) {
         World world = pose == null ? null : Bukkit.getWorld(pose.world);
+        if (world != null && pose.data.after != null) {
+            return new PasteUndo(this, player, pose, world);
+        }
         return Batches.PRESENT && world != null && pose.data.plain && undoable.size(pose) >= SWAP ? new SwapUndo(this, player, pose, world) : new Undo(player, pose);
     }
 

@@ -50,7 +50,7 @@ public final class Kind {
      * revient à celle d'un bloc neuf : une verrue du Nether posée mûre, une ruche ou un composteur posés pleins
      * rendraient plus que ce qu'ils ont coûté.
      */
-    private static final Set<String> CHOSEN = Set.of("axis", "facing", "rotation", "half", "shape", "face", "attachment",
+    private static final Set<String> CHOSEN = Set.of("axis", "facing", "rotation", "half", "hinge", "shape", "face", "attachment",
         "orientation", "hanging", "vertical_direction", "open", "north", "south", "east", "west", "up", "down");
 
     /** Les six faces d'un bloc qui s'accroche à ses voisins. */

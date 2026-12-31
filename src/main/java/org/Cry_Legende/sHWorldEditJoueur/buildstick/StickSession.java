@@ -37,6 +37,7 @@ import java.util.BitSet;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -103,8 +104,8 @@ final class StickSession {
     private static final int REREAD = 20, RESET = 100;
     /** Tous les combien de ticks un texte de la barre repart, avant que le jeu ne l'efface (il le montre 60 ticks, les 20 derniers en fondu). */
     private static final int HINT = 30;
-    /** Tous les combien de ticks on regarde s'il s'est approché ou éloigné de sa zone. */
-    private static final int BESIDE = 5;
+    /** Tous les combien de ticks on regarde s'il s'est approché ou éloigné de sa zone, et qui d'autre la voit. */
+    private static final int BESIDE = 5, OTHERS = 10;
     /** Demandes qui attendent au plus, et combien passent par tick : un jeu modifié peut en envoyer des centaines. */
     private static final int WAITING = 16, PER_TICK = 4;
     /** Cases changées à la fois quand elles changent une par une : moins de deux dixièmes de milliseconde. */
@@ -161,6 +162,7 @@ final class StickSession {
 
     /** Tout ce qu'il voit et lit. */
     private final StickSight sight;
+    private final Lesson lesson;
     /** Sa zone est montrée. */
     private boolean visible;
     /** Ce que ses clics demandent, dans l'ordre, et dans quelle case était alors son BuildStick : il a pu changer d'objet juste après, son clic compte. */
@@ -302,6 +304,8 @@ final class StickSession {
     private int charged;
     /** La zone que son dernier clic a commencé à remplir : la suite s'y ajoute, et tout se défait d'un coup. */
     private Plan begun;
+    /** Le morceau de monde de sa zone, quand il la remplit de loin. */
+    private FarChunks.Hold chunks;
 
     StickSession(StickManager manager, Player player, Plan kept) {
         this.manager = manager;
@@ -318,6 +322,7 @@ final class StickSession {
             && user.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2);
         phase = player.getEntityId() & 0xFFFF;
         sight = new StickSight(manager, player, user);
+        lesson = new Lesson(manager, player, sight, canHold);
         hand = player.getInventory().getHeldItemSlot();
     }
 
@@ -444,6 +449,11 @@ final class StickSession {
         wiped = true;
     }
 
+    /** Le jeu de cet autre joueur, qui voyait peut-être sa zone, a tout effacé. */
+    void leave(UUID other) {
+        sight.leave(other);
+    }
+
     Player player() {
         return player;
     }
@@ -490,6 +500,10 @@ final class StickSession {
         if (curtain != null) {
             close(tick);
         }
+        if (chunks != null && work == null && whenRead == null && !chunks.loading()) {
+            chunks.release();
+            chunks = null;
+        }
         if (stick == null) {
             requests.clear();
             putAway();
@@ -511,12 +525,20 @@ final class StickSession {
                     rest(tick);
                 }
             }
+            if (visible && plan != null && (tick + phase) % OTHERS == 0) {
+                sight.others(manager.onlookers(player, plan.zone));
+            }
             if (hinted && tick % HINT == 0) {
                 if (tick > hintUntil) {
                     hinted = false;
                 } else {
                     sight.hintAgain();
                 }
+            }
+            if (stick == null || stick.left() == 0) {
+                lesson.stop();
+            } else {
+                lesson.tick(tick, held || work != null);
             }
         }
     }
@@ -611,7 +633,20 @@ final class StickSession {
         out = true;
         sight.here();
         tell(Moment.READY);
+        learn();
         hint(tick);
+    }
+
+    /** Ses premiers pas commencent, continuent, ou lui rappellent qu'il lui faut un bloc. */
+    private void learn() {
+        if (stick.left() > 0) {
+            lesson.start(lacksBlock(), plan != null && besideZone(), mode);
+        }
+    }
+
+    /** Il a de quoi travailler, mais aucun bloc choisi. */
+    boolean lacksBlock() {
+        return stick != null && stick.left() > 0 && !chosen();
     }
 
     /** Il a autre chose en main : plus rien ne se voit. Sa zone l'attend. */
@@ -631,6 +666,7 @@ final class StickSession {
             sight.silence();
         }
         hinted = false;
+        lesson.stop();
     }
 
     // ------------------------------------------------------------------ montrer, cacher, oublier la zone
@@ -723,8 +759,12 @@ final class StickSession {
         }
     }
 
-    /** La montrer telle quelle, même s'il n'y a rien à y faire pour l'instant. */
+    /** La montrer telle quelle, même s'il n'y a rien à y faire pour l'instant. Remplie de loin, elle l'attend là-bas. */
     private void settle() {
+        if (!besideZone()) {
+            hideZone();
+            return;
+        }
         visible = true;
         sight.zone(plan.zone, mode.veil, 0, player.getEyeLocation());
         ghosts();
@@ -932,7 +972,6 @@ final class StickSession {
     /** Il est vide, ou n'a pas de bloc choisi : son clic ouvre de quoi le recharger ou choisir. */
     private void missing(int tick) {
         if (stick.left() > 0) {
-            tell(Moment.REFUSED);
             StickMenu.open(manager, player, this);
             return;
         }
@@ -1192,15 +1231,16 @@ final class StickSession {
 
     /** Sa zone est dessinée, et lue : elle attend un clic. */
     private void drawn() {
-        // rien à y changer pour l'instant : elle reste, il en tirera une face
+        // rien à y changer pour l'instant : elle reste, il en tirera un côté
         ghosts();
         label(true);
+        lesson.drawn();
         hint(Bukkit.getCurrentTick());
     }
 
     // ------------------------------------------------------------------ changer de mode ou de bloc
 
-    /** Clic gauche : efface la zone qui attend, où qu'il regarde ; sans zone, passe de poser à remplacer, puis enlever. */
+    /** Clic gauche : efface la zone qui attend, où qu'il regarde ; sans zone, passe de poser à remplacer, puis enlever. Sans bloc choisi, il le choisit d'abord. */
     private void eraseOrSwitch() {
         if (held) {
             return;
@@ -1210,11 +1250,21 @@ final class StickSession {
             forget();
             erasedUntil = tick + BURST;
             sound("minecraft:ui.button.click", 0.25f, 0.8f);
+            lesson.erased();
             hint(tick);
         } else if (tick < erasedUntil) {
             erasedUntil = tick + BURST;
+        } else if (lacksBlock()) {
+            StickMenu.open(manager, player, this);
         } else {
             change(mode.next());
+        }
+    }
+
+    /** Il ouvre la fenêtre. */
+    void opened() {
+        if (stick != null && chosen()) {
+            lesson.opened();
         }
     }
 
@@ -1233,6 +1283,7 @@ final class StickSession {
         if (plan != null && visible) {
             adapt();
         }
+        learn();
         hint(Bukkit.getCurrentTick());
     }
 
@@ -1265,6 +1316,7 @@ final class StickSession {
             adapt();
         }
         hinted = false;
+        lesson.chosen();
         bar(Message.icon(config, "stick-bar-chosen").block("type", block));
     }
 
@@ -1286,7 +1338,9 @@ final class StickSession {
 
     /** Quand la zone est petite, montre aussi ses blocs un par un. */
     private void ghosts() {
-        sight.fill(cells, over, plan.block == null ? mode.glass.createBlockData() : plan.block, world());
+        if (visible) {
+            sight.fill(cells, over, plan.block == null ? mode.glass.createBlockData() : plan.block, world());
+        }
     }
 
     /** L'étiquette, là où il regarde : les mesures, ce qui va changer, et quoi faire. */
@@ -1318,7 +1372,10 @@ final class StickSession {
                     : n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
                     : config.getText("stick-label-click-" + key));
             return item == null ? text : text.block("type", item);
-        }, at, distance);
+        }, at, distance, () -> {
+            Message text = Message.icon(config, "stick-label-seen-" + key).with("player", player.getName()).with("sizes", sizes);
+            return item == null ? text : text.block("type", item);
+        });
     }
 
     /** Combien de blocs il lui manque pour remplir la zone. */
@@ -1365,6 +1422,51 @@ final class StickSession {
             return;
         }
         launch(plan, world(), cells, plan.block, plan.item, sight::vanishZone);
+    }
+
+    // ------------------------------------------------------------------ remplir de loin
+
+    /** Sa zone, montrée ou non ; null s'il n'en a pas dans ce monde. */
+    WorkZone zone() {
+        return plan != null && plan.zone.world.equals(player.getWorld().getUID()) ? plan.zone : null;
+    }
+
+    /**
+     * Remplit sa zone d'où il est, avec ce qu'il a sur lui, sans y retourner. Un clic de loin ne la voit pas : il passe par la fenêtre. Les morceaux de monde où
+     * elle est se chargent d'abord, et restent là jusqu'à la fin.
+     */
+    void fillFromHere() {
+        reread();
+        if (stick == null || held || work != null || zone() == null) {
+            return;
+        }
+        if (!ready()) {
+            missing(Bukkit.getCurrentTick());
+            return;
+        }
+        if (waiting()) {
+            launchZone();
+            return;
+        }
+        Component refusal = editor.refusal(player, world());
+        if (refusal != null) {
+            explain(refusal);
+            return;
+        }
+        if (chunks != null) {
+            chunks.release();
+        }
+        Plan p = plan;
+        hinted = false;
+        chunks = manager.chunks().hold(world(), p.zone, () -> manager.guarded(this, () -> {
+            if (stick == null || plan != p || held || visible || work != null || !ready()) {
+                return;
+            }
+            if (p.mode != mode || mode != Mode.REMOVE && p.item != stick.block()) {
+                plan = plan(p.zone, p.from, mode == Mode.SET ? manager.shapes().against(player, stick.block(), p.from) : null, p.side);
+            }
+            read(this::launchZone);
+        }));
     }
 
     /** Commence à changer ces blocs ; la première tranche part dans ce tick. {@code zone} : null pour un simple clic. */
@@ -1551,6 +1653,7 @@ final class StickSession {
         if (w.zone != null && !goesOn) {
             burstUntil = Bukkit.getCurrentTick() + BURST;
             sound("minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
+            lesson.filled();
         }
         boolean away = waits && rest == 0 && apart;
         if (waits && rest == 0 && !away) {
@@ -1705,13 +1808,17 @@ final class StickSession {
 
     // ------------------------------------------------------------------ ce qu'il lit et entend
 
-    /** Quoi faire maintenant, sous ses yeux pendant quelques secondes. */
+    /** Quoi faire maintenant, sous ses yeux pendant quelques secondes. Ses premiers pas le lui disent au viseur : une seule consigne à la fois. */
     private void hint(int tick) {
+        if (lesson.speaks() && !held) {
+            hinted = false;
+            sight.silence();
+            return;
+        }
         hintUntil = tick + 80;
         String how = canHold ? "hold" : "tap";
         String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
             : held ? pulling ? "stick-bar-pull" : "stick-bar-draw"
-            : stick != null && !chosen() ? "stick-bar-choose"
             : visible && plan != null ? "stick-bar-wait-" + mode.key : "stick-bar-" + mode.key;
         Material block = stick == null ? null : stick.block();
         Message text = Message.icon(config, key).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how));
@@ -1783,6 +1890,10 @@ final class StickSession {
         }
         out = true;
         putAway();
+        if (chunks != null) {
+            chunks.release();
+            chunks = null;
+        }
         return plan;
     }
 }

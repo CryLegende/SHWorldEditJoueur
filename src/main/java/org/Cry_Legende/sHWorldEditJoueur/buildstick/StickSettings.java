@@ -149,7 +149,7 @@ public final class StickSettings {
             kinds.put(id, new Kind(id, blocks, name, description, image, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
         }
         Map<String, Material> icons = new HashMap<>();
-        for (String key : List.of("set", "replace", "remove", "none", "refill", "undo")) {
+        for (String key : List.of("set", "replace", "remove", "zone", "none", "refill", "undo")) {
             Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }

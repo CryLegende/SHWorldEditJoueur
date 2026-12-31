@@ -15,14 +15,15 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
- * /shworldeditjoueur : administration du plugin (reload, info, sticks, give, gift), console comprise.
+ * /shworldeditjoueur : administration du plugin (reload, info, sticks, give, gift, others), console comprise.
  */
 public class AdminCommand implements TabExecutor {
 
     private static final String PERMISSION_PREFIX = "shworldeditjoueur.admin.";
-    private static final List<String> SUBCOMMANDS = List.of("reload", "info", "sticks", "give", "gift");
+    private static final List<String> SUBCOMMANDS = List.of("reload", "info", "sticks", "give", "gift", "others");
 
     private final SHWorldEditJoueur plugin;
 
@@ -49,10 +50,28 @@ public class AdminCommand implements TabExecutor {
                 case "info" -> info(sender, args.length > 1 ? args[1] : null);
                 case "sticks" -> sticks(sender);
                 case "gift" -> give(sender, args, true);
+                case "others" -> others(sender, args);
                 default -> give(sender, args, false);
             }
         }
         return true;
+    }
+
+    /** others &lt;on|off&gt; &lt;joueur&gt; : les zones que dessinent les autres se montrent à lui, ou non. Il n'en lit rien, c'est un réglage de ses effets visuels. */
+    private void others(CommandSender sender, String[] args) {
+        ConfigManager config = plugin.getConfigManager();
+        boolean on = args.length > 1 && args[1].equalsIgnoreCase("on");
+        Player target = args.length < 3 ? null : Bukkit.getPlayerExact(args[2]);
+        if (plugin.getStickManager() == null) {
+            Common.sendMessage(sender, config.getMessage("sticks-off"));
+        } else if (args.length < 3 || !on && !args[1].equalsIgnoreCase("off")) {
+            Common.sendMessage(sender, config.getMessage("usage-others"));
+        } else if (target == null) {
+            Common.sendMessage(sender, config.getMessage("player-not-found").replace("%player%", args[2]));
+        } else {
+            plugin.getStickManager().others(target, on);
+            Common.sendMessage(sender, config.getMessage(on ? "others-on" : "others-off").replace("%player%", target.getName()));
+        }
     }
 
     /** Les BuildSticks de buildsticks.yml, et ce qu'ils coûtent au serveur. */
@@ -187,8 +206,11 @@ public class AdminCommand implements TabExecutor {
         } else if (args.length == 3 && List.of("give", "gift").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT)) && plugin.getStickManager() != null) {
             String typed = args[2].toLowerCase(Locale.ROOT);
             plugin.getStickManager().kinds().stream().filter(kind -> kind.toLowerCase(Locale.ROOT).startsWith(typed)).forEach(out::add);
-        } else if (args.length == 2 && List.of("info", "give", "gift").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT))) {
-            String typed = args[1].toLowerCase(Locale.ROOT);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("others") && allowed.contains("others")) {
+            Stream.of("on", "off").filter(s -> s.startsWith(args[1].toLowerCase(Locale.ROOT))).forEach(out::add);
+        } else if (args.length == 2 && List.of("info", "give", "gift").contains(args[0].toLowerCase(Locale.ROOT)) && allowed.contains(args[0].toLowerCase(Locale.ROOT))
+            || args.length == 3 && args[0].equalsIgnoreCase("others") && allowed.contains("others")) {
+            String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
             for (Player online : Bukkit.getOnlinePlayers()) {
                 if (online.getName().toLowerCase(Locale.ROOT).startsWith(typed)) {
                     out.add(online.getName());

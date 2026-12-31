@@ -9,13 +9,16 @@ softdepend: [SuperiorSkyblock2, Vault, SHLogs, SHInventoryPages, packetevents, p
 commands:
   shworldeditjoueur:
     description: Administration de SHWorldEditJoueur.
-    usage: /shworldeditjoueur <reload|info|sticks|give|gift>
+    usage: /shworldeditjoueur <reload|info|sticks|give|gift|others>
     aliases: [shwe]
 
 permissions:
   shworldeditjoueur.buildstick:
     description: Permet de se servir d'un BuildStick.
     default: true
+  shworldeditjoueur.zones:
+    description: Voir les zones que dessinent tous les joueurs avec leur BuildStick (staff). Les membres d'une île voient celles de leur île sans elle.
+    default: op
   shworldeditjoueur.group.vip:
     description: Recharge du BuildStick au prix du groupe vip (buildsticks.yml, refill.group-prices).
     default: op
@@ -34,6 +37,7 @@ permissions:
       shworldeditjoueur.admin.sticks: true
       shworldeditjoueur.admin.give: true
       shworldeditjoueur.admin.gift: true
+      shworldeditjoueur.admin.others: true
   shworldeditjoueur.admin.reload:
     description: /shworldeditjoueur reload (recharger config.yml, messages.yml et buildsticks.yml).
     default: op
@@ -48,4 +52,7 @@ permissions:
     default: op
   shworldeditjoueur.admin.gift:
     description: /shworldeditjoueur gift (offrir un BuildStick, même à un joueur absent).
+    default: op
+  shworldeditjoueur.admin.others:
+    description: /shworldeditjoueur others (montrer ou non à un joueur les zones des autres).
     default: op

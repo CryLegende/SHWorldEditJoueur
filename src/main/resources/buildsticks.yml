@@ -12,11 +12,16 @@
 #                               le suit. Poser n'y remplit que les cases libres, remplacer n'y change que les blocs déjà là. La zone
 #                               attend ensuite un clic, même s'il n'a pas encore les blocs.
 #   Clic droit                  Une zone attend : la remplit (ou la vide), où qu'il regarde. S'il manque des blocs, elle attend la suite.
-#   Maintenu sur la zone        L'étire. Près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur : elle monte
-#                               jusqu'au ciel s'il lève les yeux, descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce
-#                               quand il lève les yeux.
+#   Maintenu sur la zone        L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et
+#                               d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, elle monte jusqu'au ciel s'il lève les yeux,
+#                               descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux.
 #   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever ». Tant qu'une zone attend, il l'efface.
-#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois.
+#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois, et remplir
+#                               de loin la zone qui l'attend ailleurs sur son île.
+#
+# La première fois, ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, ouvrir la fenêtre.
+#
+# Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, avec son pseudo et ce qu'il fait.
 #
 # Où va une zone : son coin est toujours là où le joueur regarde. Un bloc plein arrête son regard, et la zone avec lui.
 #   Il regarde le sol     Elle est à plat, même s'il regarde plus loin qu'elle ne porte. S'il manque des blocs au niveau du bloc cliqué
@@ -29,8 +34,8 @@
 #                         plafond vu de l'intérieur, un mur à allonger par son bout.
 # L'herbe, les fleurs et les torches n'arrêtent pas le regard. Tapis et torches vont toujours par-dessus, seulement où ils tiennent.
 #
-# Le bloc se choisit dans la fenêtre, d'un clic sur un bloc de son inventaire, et reste écrit sur l'objet. Tant qu'il n'y en a pas, un
-# clic droit ouvre cette fenêtre. Il se pose dans le sens où le joueur le poserait à la main ; un escalier ou une bûche continue le sens
+# Le bloc se choisit dans la fenêtre, d'un clic sur un bloc de son inventaire, et reste écrit sur l'objet. Tant qu'il n'y en a pas,
+# n'importe quel clic l'ouvre. Il se pose dans le sens où le joueur le poserait à la main ; un escalier ou une bûche continue le sens
 # de celui qu'il vise, et une rangée d'escaliers ou de fours se tourne en travers de sa longueur. Une dalle complète la même dalle, et une
 # zone haute de plusieurs blocs se remplit de dalles entières.
 #
@@ -48,11 +53,13 @@
 # Commandes :
 #   /shworldeditjoueur sticks                                     Les BuildSticks de ce fichier.
 #   /shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]   Donne un BuildStick, neuf ou avec ce nombre de blocs.
+#   /shworldeditjoueur others <on|off> <joueur>                   Lui montre ou non les zones des autres joueurs.
 #   /shworldeditjoueur reload                                     Relit ce fichier. Les BuildSticks déjà donnés suivent : nom,
 #                                                                 description et image changent, leurs blocs restent.
 #
 # Permissions : shworldeditjoueur.buildstick, se servir d'un BuildStick (tous les joueurs par défaut) ; shworldeditjoueur.group.<groupe>,
-#               payer sa recharge au prix de ce groupe (refill.group-prices).
+#               payer sa recharge au prix de ce groupe (refill.group-prices) ; shworldeditjoueur.zones, voir les zones de tous les joueurs
+#               (staff).
 
 # La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
 #   blocks       Blocs que change un BuildStick neuf.
@@ -92,7 +99,7 @@ zone:
   # gardent quelque chose (coffres, panneaux, têtes...) changent un par un : temps, en millisecondes par tick, que ceux de tous les
   # joueurs prennent ensemble au serveur. Un tick en dure 50, à partager avec tout le reste du jeu.
   work-ms: 0.3
-  # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs.
+  # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs. Les membres de son île et le staff la voient d'aussi loin.
   visible-distance: 48
   # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
   keep-minutes: 120
@@ -116,11 +123,12 @@ refill:
     - 50000
     - 100000
 
-# Les icônes de la fenêtre. none : quand aucun bloc n'est choisi.
+# Les icônes de la fenêtre. zone : remplir de loin celle qui attend. none : quand aucun bloc n'est choisi.
 icons:
   set: BRICKS
   replace: BRUSH
   remove: IRON_PICKAXE
+  zone: ENDER_PEARL
   none: ITEM_FRAME
   refill: AMETHYST_SHARD
   undo: CLOCK

@@ -47,6 +47,8 @@ final class WorkZone {
     private static final int SAMPLE = 256;
     /** Un bord se prend jusqu'à tant de blocs vers l'intérieur, ou à cet angle près (radians) quand il est loin. */
     private static final double EDGE = 1.5, AIMED = 0.026;
+    /** Un côté qui lui apparaît sur plus de cinq degrés (cosinus) se vise lui-même. */
+    private static final double SEEN = 0.9962;
     /** À côté d'elle, c'est encore son bord : toujours à tant de blocs, à tant s'il y a un bloc derrière, et à 4° près (cosinus) au-dessus du vide. */
     private static final double BESIDE = 0.3, OVER_SOLID = 0.5, OVER_VOID = 0.99756;
 
@@ -104,7 +106,7 @@ final class WorkZone {
     }
 
     /**
-     * Ce qu'il tient d'une zone : une de ses faces, et un bord ({@code a} ou {@code b}) ou un coin (les deux) de cette face, qu'il tire dans son plan. Au milieu,
+     * Par où il tient une zone : une de ses faces, et un bord ({@code a} ou {@code b}) ou un coin (les deux) de cette face, qu'il tire dans son plan. Au milieu,
      * il tire la face elle-même.
      *
      * @param face +x, -x, +y, -y, +z, -z
@@ -121,6 +123,15 @@ final class WorkZone {
 
         int second() {
             return face / 2 == 2 ? 1 : 2;
+        }
+
+        /** Les faces qu'il déplace en tirant par là, un bit chacune : celle qu'il vise, ou celles qui touchent ce bord ou ce coin. */
+        int moves() {
+            return middle() ? 1 << face : side(first(), a) | side(second(), b);
+        }
+
+        private static int side(int k, int way) {
+            return way == 0 ? 0 : 1 << k * 2 + (way > 0 ? 0 : 1);
         }
     }
 
@@ -774,11 +785,37 @@ final class WorkZone {
         return Math.sqrt(Math.max(1e-6, 1 - look * look));
     }
 
+    /** Il vise cette face. Près d'un bord, il ne prend le côté voisin que s'il ne peut pas le viser lui-même : ce qu'il regarde est ce qui bouge. */
     private Grip on(int face, double[] eye, double[] look) {
         int i = face / 2;
         double t = ((face % 2 == 0 ? max[i] + 1 : min[i]) - eye[i]) / look[i];
         Grip g = new Grip(face, 0, 0);
-        return new Grip(face, near(g.first(), eye, look, t), near(g.second(), eye, look, t));
+        int a = near(g.first(), eye, look, t), b = near(g.second(), eye, look, t);
+        return new Grip(face, sees(face, g.first(), a, eye, look, t) ? 0 : a, sees(face, g.second(), b, eye, look, t) ? 0 : b);
+    }
+
+    /** Le côté voisin de cette face, de ce côté de l'axe {@code k}, lui montre assez de lui pour se viser. Une seule épaisseur n'en montre jamais assez. */
+    private boolean sees(int face, int k, int side, double[] eye, double[] look, double t) {
+        int i = face / 2;
+        if (side == 0 || side(i) == 1) return false;
+        boolean inside = true;
+        for (int j = 0; j < 3; j++) inside &= eye[j] >= min[j] && eye[j] <= max[j] + 1;
+        double edge = side > 0 ? max[k] + 1 : min[k];
+        if (!inside && (eye[k] - edge) * side <= 0) return false;
+        // l'arête commune en face de ce qu'il vise, et celle d'en face
+        double[] near = new double[3], far;
+        for (int j = 0; j < 3; j++) near[j] = eye[j] + look[j] * t;
+        near[k] = edge;
+        far = near.clone();
+        far[i] = face % 2 == 0 ? min[i] : max[i] + 1;
+        double dot = 0, n = 0, m = 0;
+        for (int j = 0; j < 3; j++) {
+            double p = near[j] - eye[j], q = far[j] - eye[j];
+            dot += p * q;
+            n += p * p;
+            m += q * q;
+        }
+        return dot < SEEN * Math.sqrt(n * m);
     }
 
     /** Près de quel bord de cet axe il regarde. Sur une seule rangée, il n'y a pas de bord à prendre, sauf s'il vise à côté. */

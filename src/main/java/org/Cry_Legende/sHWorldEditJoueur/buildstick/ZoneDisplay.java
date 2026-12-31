@@ -26,9 +26,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Une zone telle que la voit celui qui la dessine : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Ce qu'il en tirerait en
- * maintenant le bouton s'allume : l'arête du bord, les deux d'un coin, ou le voile de la face. Dix-neuf affichages, quelle que soit sa taille, envoyés à lui
- * seul ; rien n'existe sur le serveur.
+ * Une zone telle que la voit un joueur : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Le côté qui bougerait s'il maintenait le
+ * bouton s'allume, voile et contour. Dix-neuf affichages, quelle que soit sa taille, envoyés à lui seul ; rien n'existe sur le serveur.
  */
 final class ZoneDisplay {
 
@@ -41,8 +40,10 @@ final class ZoneDisplay {
     private final int[] ids = new int[LABEL + 1];
     private boolean shown;
     private int color;
-    /** Le voile éclairé, celui de la face que regarde le joueur ; -1 : aucun. */
-    private int lit = -1;
+    /** Son étiquette se lit à travers les blocs. */
+    private final boolean through;
+    /** Les voiles éclairés, un bit chacun. */
+    private int lit;
     /** Les arêtes allumées, un bit chacune, et de combien elles sont plus épaisses. */
     private int litEdges;
     private static final double THICK = 2.4;
@@ -59,7 +60,9 @@ final class ZoneDisplay {
     private double labelX, labelY, labelZ;
     private float labelSize;
 
-    ZoneDisplay() {
+    /** @param through son étiquette se lit à travers les blocs */
+    ZoneDisplay(boolean through) {
+        this.through = through;
         Arrays.setAll(ids, i -> SpigotReflectionUtil.generateEntityId());
     }
 
@@ -74,15 +77,20 @@ final class ZoneDisplay {
     /** Le voile de chaque face, dans l'ordre de {@link WorkZone#face}. */
     private static final int[] VEIL_OF = {2, 3, 4, 5, 0, 1};
 
-    /** Allume ce qu'il tirerait de la zone, et que son clic changerait ; null : il ne la regarde pas. */
+    /** Allume les côtés de la zone qui bougeraient s'il la tirait par là, et que son clic changerait ; null : il ne la regarde pas. */
     void light(Grip grip, List<PacketWrapper<?>> batch) {
-        int veil = grip == null || !grip.middle() ? -1 : VEIL_OF[grip.face()], before = lit;
-        int edges = grip == null ? 0 : bars(grip, grip.first(), grip.a()) | bars(grip, grip.second(), grip.b()), changed = edges ^ litEdges;
-        lit = veil;
+        int faces = grip == null ? 0 : grip.moves(), veils = 0, edges = 0;
+        for (int face = 0; face < VEILS; face++) {
+            if ((faces >> face & 1) != 0) {
+                veils |= 1 << VEIL_OF[face];
+                edges |= outline(face);
+            }
+        }
+        int tinted = veils ^ lit, changed = edges ^ litEdges;
+        lit = veils;
         litEdges = edges;
         if (!shown) return;
-        if (before >= 0 && veil != before) tint(before, batch);
-        if (veil >= 0 && veil != before) tint(veil, batch);
+        for (int i = 0; i < VEILS; i++) if ((tinted >> i & 1) != 0) tint(i, batch);
         if (changed == 0) return;
         for (int i = 0; i < EDGES; i++) {
             if ((changed >> i & 1) != 0) {
@@ -96,11 +104,11 @@ final class ZoneDisplay {
         return GhostBlocks.state(((litEdges >> edge & 1) != 0 ? LIT : PLAIN).createBlockData());
     }
 
-    /** Ce bord de la zone. Épaisse d'un seul bloc, elle le montre par ses deux arêtes : celle du sol se cache derrière les blocs. */
-    private int bars(Grip grip, int k, int side) {
-        if (side == 0) return 0;
-        int i = grip.face() / 2;
-        return bar(grip.face(), k, side) | ((i == 0 ? lx : i == 1 ? ly : lz) < 1.5 ? bar(grip.face() ^ 1, k, side) : 0);
+    /** Les quatre arêtes de cette face : son voile se cache parfois derrière la zone, elles jamais. */
+    private static int outline(int face) {
+        int bars = 0;
+        for (int k = 0; k < 3; k++) if (k != face / 2) bars |= bar(face, k, -1) | bar(face, k, 1);
+        return bars;
     }
 
     /** L'arête de cette face du côté {@code side} de l'axe {@code k}. Leur ordre est celui de {@link #edges}. */
@@ -117,7 +125,7 @@ final class ZoneDisplay {
 
     /** Sa couleur, presque deux fois moins transparente s'il est éclairé. */
     private int shade(int veil) {
-        return veil == lit ? Math.min(0xC0, (color >>> 24) * 9 / 5) << 24 | color & 0xFFFFFF : color;
+        return (lit >> veil & 1) != 0 ? Math.min(0xC0, (color >>> 24) * 9 / 5) << 24 | color & 0xFFFFFF : color;
     }
 
     /** Montre cette boîte, ou la fait glisser jusqu'à sa nouvelle taille en {@code ticks}. */
@@ -202,8 +210,8 @@ final class ZoneDisplay {
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said));
             d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, 0));
             d.add(new EntityData<>(Numeros.LARGEUR_LIGNE, EntityDataTypes.INT, 600));
-            // ombre, et lisible à travers les blocs
-            d.add(new EntityData<>(Numeros.STYLE_TEXTE, EntityDataTypes.BYTE, (byte) 3));
+            // une ombre ; le deuxième bit : à travers les blocs
+            d.add(new EntityData<>(Numeros.STYLE_TEXTE, EntityDataTypes.BYTE, (byte) (through ? 3 : 1)));
             d.add(new EntityData<>(Numeros.FACE_AU_JOUEUR, EntityDataTypes.BYTE, (byte) 3));
             d.add(new EntityData<>(Numeros.DUREE_DEPLACEMENT, EntityDataTypes.INT, 2));
         } else {
@@ -262,7 +270,7 @@ final class ZoneDisplay {
     void hide(List<PacketWrapper<?>> batch) {
         if (!shown) return;
         shown = false;
-        lit = -1;
+        lit = 0;
         litEdges = 0;
         batch.add(new WrapperPlayServerDestroyEntities(ids.clone()));
     }

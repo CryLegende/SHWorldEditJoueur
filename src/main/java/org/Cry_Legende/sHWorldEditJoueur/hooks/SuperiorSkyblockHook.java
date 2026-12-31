@@ -30,6 +30,13 @@ public class SuperiorSkyblockHook {
         return superiorPlayer != null ? superiorPlayer.getIsland() : null;
     }
 
+    /** Ces deux joueurs bâtissent-ils sur la même île ? Le second en est membre, ou coop. */
+    public boolean together(Player player, Player other) {
+        Island island = getIsland(player);
+        SuperiorPlayer o = island == null ? null : SuperiorSkyblockAPI.getPlayer(other);
+        return o != null && (island.isMember(o) || island.isCoop(o));
+    }
+
     /** Ce monde est-il un de ceux des îles ? */
     public boolean isIslandsWorld(World world) {
         return SuperiorSkyblockAPI.getGrid().isIslandsWorld(world);

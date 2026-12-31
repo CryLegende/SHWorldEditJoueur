@@ -5,6 +5,7 @@ import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBundle;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Aim;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Mode;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Step;
@@ -21,11 +22,13 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,6 +63,8 @@ final class StickSight {
 
     /** Jusqu'à combien de blocs une zone les montre un par un ; au-delà, son voile suffit. */
     private static final int ONE_BY_ONE = 64;
+    /** Une consigne reste d'un envoi à l'autre ({@link Lesson}), sans fondu. */
+    private static final Title.Times GUIDE = Title.Times.times(Duration.ZERO, Duration.ofMillis(2600), Duration.ofMillis(300));
 
     private final StickManager manager;
     private final ZoneEditor editor;
@@ -81,7 +86,8 @@ final class StickSight {
     private final List<PacketWrapper<?>> batch = new ArrayList<>();
     /** Le bloc qu'il vise, et ceux d'une petite zone. */
     private final GhostBlocks ghosts = new GhostBlocks(batch), filled = new GhostBlocks(batch);
-    private final ZoneDisplay display = new ZoneDisplay();
+    private final ZoneDisplay display = new ZoneDisplay(true);
+    private final Onlookers others = new Onlookers(this);
     private Component hint = Component.empty();
     private Scene seenIn;
     private Aim seen;
@@ -196,7 +202,20 @@ final class StickSight {
     /** Sa zone, à cette taille : son voile y glisse en tant de ticks. */
     void zone(WorkZone zone, int veil, int ticks, Location eyes) {
         int[] min = zone.min.clone(), max = zone.max.clone();
-        run(() -> display.show(min, max, veil, ticks, eyes, batch));
+        run(() -> {
+            display.show(min, max, veil, ticks, eyes, batch);
+            others.zone(min, max, veil);
+        });
+    }
+
+    /** Ceux qui voient sa zone, en plus de lui. */
+    void others(List<Player> players) {
+        run(() -> others.watch(players));
+    }
+
+    /** Le jeu de cet autre joueur vient de tout effacer. */
+    void leave(UUID other) {
+        run(() -> others.leave(other));
     }
 
     /** Ce qu'il tient d'elle s'allume. */
@@ -224,20 +243,27 @@ final class StickSight {
         run(filled::clear);
     }
 
-    /** Son étiquette, à ce point, vue d'aussi loin. */
-    void label(Supplier<Message> text, double[] at, double far) {
-        run(() -> display.say(text.get().text(), at[0], at[1], at[2], far, batch));
+    /** Son étiquette, à ce point, vue d'aussi loin. {@code seen} : ce que les autres y lisent. */
+    void label(Supplier<Message> text, double[] at, double far, Supplier<Message> seen) {
+        run(() -> {
+            display.say(text.get().text(), at[0], at[1], at[2], far, batch);
+            others.say(seen);
+        });
     }
 
     /** Le travail est fait : le voile se retire vers ce coin. */
     void closeZone(int[] corner, int veil, int ticks, Location eyes) {
-        run(() -> display.close(corner, veil, ticks, eyes, batch));
+        run(() -> {
+            display.close(corner, veil, ticks, eyes, batch);
+            others.close(corner, veil, ticks);
+        });
     }
 
     void hideZone() {
         run(() -> {
             filled.clear();
             display.hide(batch);
+            others.hide();
         });
     }
 
@@ -271,6 +297,15 @@ final class StickSight {
         run(() -> player.sendActionBar(Component.empty()));
     }
 
+    /** Une consigne au viseur, le temps que la suivante vienne la remplacer. */
+    void guide(Message text) {
+        run(() -> player.showTitle(Title.title(Component.empty(), text.text(), GUIDE)));
+    }
+
+    void unguide() {
+        run(player::clearTitle);
+    }
+
     void sound(String name, float volume, float pitch) {
         run(() -> player.playSound(player, name, SoundCategory.PLAYERS, volume, pitch));
     }
@@ -281,7 +316,7 @@ final class StickSight {
         manager.sight(() -> guarded(what));
     }
 
-    private void later(Runnable what, int ms) {
+    void later(Runnable what, int ms) {
         if (!thread.isShutdown()) {
             thread.schedule(() -> guarded(what), ms, TimeUnit.MILLISECONDS);
         }
@@ -298,8 +333,12 @@ final class StickSight {
         }
     }
 
-    /** Tout ce qui a été préparé part d'un bloc : son jeu l'applique dans la même image. */
     private void send() {
+        send(player, user, batch);
+    }
+
+    /** Tout ce qui a été préparé pour ce joueur part d'un bloc : son jeu l'applique dans la même image. */
+    static void send(Player player, User user, List<PacketWrapper<?>> batch) {
         if (batch.isEmpty()) {
             return;
         }

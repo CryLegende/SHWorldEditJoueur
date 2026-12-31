@@ -55,7 +55,7 @@ public final class StickItems implements Listener {
     /** Blocs qu'un BuildStick peut garder au plus : au-delà, deux ne se réunissent plus. */
     static final int MOST = 100_000_000;
     /** À augmenter quand la façon de fabriquer l'objet change : ceux qui circulent sont alors refaits. */
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     /** Jusqu'où porte la main d'un joueur, en blocs. */
     static final double HAND = 4.5;
 

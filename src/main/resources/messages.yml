@@ -71,6 +71,10 @@ sticks-off: "&7&l« &c&lSH &8&l» &7Les BuildSticks ne marchent pas ici : le plu
 usage-give: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]"
 stick-unknown: "&7&l« &c&lSH &8&l» &7BuildStick &c%stick% &7inconnu. Il y a : &c%sticks%&7."
 stick-given: "&7&l« &a&lSH &8&l» &a%player% &7reçoit &a%amount% × %stick% &7(%blocks% blocs)."
+# /shworldeditjoueur others : les zones que dessinent les autres, montrées ou non à %player%.
+usage-others: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur others <on|off> <joueur>"
+others-on: "&7&l« &a&lSH &8&l» &a%player% &7voit les zones des autres BuildSticks."
+others-off: "&7&l« &a&lSH &8&l» &a%player% &7ne voit plus les zones des autres BuildSticks."
 # /shworldeditjoueur gift : le joueur absent, le pseudo jamais venu, puis ce que lit celui qui reçoit le cadeau.
 usage-gift: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]"
 gift-waiting: "&7&l« &e&lSH &8&l» &e%player% &7n'est pas là : &e%amount% × %stick% &7(%blocks% blocs) l'attend à sa prochaine connexion."
@@ -83,21 +87,35 @@ gift-received: "&7&l« &a&lSH &8&l» &aCadeau &8• &d+%amount% BuildStick &7(&a
 # Deux BuildSticks réunis. Placeholders : %amount% combien, %left% blocs de celui qui reste.
 stick-merged: "&7&l« &a&lSH &8&l» &7Vos &a%amount% BuildSticks &7n'en font plus qu'un &8• &a%left% blocs"
 
+# Les premiers pas, au viseur (227 pixels au plus) : une consigne à la fois, et la suivante quand elle est faite. Une seule fois par joueur. %step% : son
+# numéro, %text% : l'une des lignes d'après. La deuxième forme, sans numéro, sert à qui les a déjà faits et prend un BuildStick sans bloc.
+stick-lesson: "&8%step%/4 &8• %text%"
+stick-lesson-alone: "%text%"
+stick-lesson-choose: "&fClic droit &7: choisir votre bloc"
+# Il n'a sur lui aucun bloc que le BuildStick pose.
+stick-lesson-empty: "&fPrenez un bloc &7dans votre inventaire"
+stick-lesson-draw-hold: "&fMaintenir clic droit &7: une zone"
+stick-lesson-draw-tap: "&fAccroupi + clic droit &7: une zone"
+stick-lesson-fill-set: "&fClic droit &7: la remplir"
+stick-lesson-fill-replace: "&fClic droit &7: remplacer ses blocs"
+stick-lesson-fill-remove: "&fClic droit &7: enlever ses blocs"
+stick-lesson-menu: "&fAccroupi + clic gauche &7: le menu"
+stick-lesson-end: "&aC'est tout ! &7Bonne construction"
+
 # Ce qui suit s'affiche au-dessus de la barre d'objets : 455 pixels au plus. %type% est toujours le nom d'un bloc.
 # Il vient d'être pris en main, ou de changer de mode. %zone% : stick-zone-*.
 stick-bar-set: "&#8fe39a&lPoser &f%type% &8• %zone% &8• &fClic gauche &7: remplacer"
 stick-bar-replace: "&#6ec1ff&lRemplacer &7par &f%type% &8• %zone% &8• &fClic gauche &7: enlever"
 stick-bar-remove: "&#ffb066&lEnlever &7le bloc visé &8• %zone% &8• &fClic gauche &7: poser"
-# Aucun bloc choisi encore, puis un BuildStick vide : selon que la recharge est ouverte ou non (buildsticks.yml, refill).
-stick-bar-choose: "&fClic droit &7: choisir le bloc à poser"
+# Un BuildStick vide, selon que la recharge est ouverte ou non (buildsticks.yml, refill).
 stick-bar-empty: "&#ffcf5cVotre BuildStick est vide &8• &fclic droit &7: le recharger"
 stick-bar-empty-merge: "&#ffcf5cVotre BuildStick est vide &8• &7réunissez-le avec un autre"
 # Ce qui s'écrit sur l'objet à la place de %block% tant qu'aucun bloc n'est choisi.
-stick-no-block: "&7aucun"
+stick-no-block: "&7aucun, clic droit pour choisir"
 stick-zone-hold: "&fMaintenir &7: une zone"
 # Pour un joueur Bedrock ou un jeu d'avant la 1.21.2, qui ne disent pas quand le bouton est relâché.
 stick-zone-tap: "&fAccroupi + clic &7: une zone"
-# Il dessine sa zone, ou en tire un bord. %end% : stick-end-*
+# Il dessine sa zone, ou en tire un côté, celui qui s'allume. %end% : stick-end-*
 stick-bar-draw: "&fRegardez &7ou &favancez &7jusqu'au bout, &fen l'air &7pour un mur &8• %end%"
 stick-bar-pull: "&fRegardez &7ou &favancez &7jusqu'où l'étirer &8• %end%"
 stick-end-hold: "&fRelâchez &7pour garder"
@@ -106,8 +124,8 @@ stick-end-tap: "&fCliquez &7pour garder"
 stick-bar-wait-set: "&fClic droit &7: poser &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
-stick-pull-hold: "&fMaintenir &7: tirer un bord"
-stick-pull-tap: "&fAccroupi + clic &7: tirer un bord"
+stick-pull-hold: "&fMaintenir &7: tirer un côté"
+stick-pull-tap: "&fAccroupi + clic &7: tirer un côté"
 # C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer. %s% : un « s » quand %amount% est plus grand que 1.
 stick-bar-done-set: "&#8fe39a%amount% × %type% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-done-remove: "&#ffb066%amount% bloc%s% enlevé%s% &8• &7encore &f%left% &7dans ce BuildStick"
@@ -164,13 +182,25 @@ stick-label-far: "&7Avancez pour aller plus loin"
 stick-label-full: "&7Taille maximum"
 # Tout ce qui se voit est fait ; le reste d'une zone immense est dans un morceau de monde trop loin de lui.
 stick-label-apart: "&7Le reste est trop loin"
-# La zone reste même quand tout y est déjà : le joueur peut en tirer un bord.
+# La zone reste même quand tout y est déjà : le joueur peut en tirer un côté.
 stick-label-nothing: "&7Rien à changer ici"
 stick-label-missing: "&#ffcf5cIl vous en manque %amount%"
 stick-label-worn: "&#ffcf5c%amount% avec ce BuildStick"
+# Ce que lisent sur cette zone les autres membres de l'île et le staff. %player% : celui qui la dessine.
+stick-label-seen-set:
+  - "&#8fe39a&l%sizes%"
+  - "&f%player% &7pose &f%type%"
+stick-label-seen-replace:
+  - "&#6ec1ff&l%sizes%"
+  - "&f%player% &7remplace par &f%type%"
+stick-label-seen-remove:
+  - "&#ffb066&l%sizes%"
+  - "&f%player% &7enlève des blocs"
 
-# La fenêtre (accroupi + clic gauche, ou clic droit tant qu'aucun bloc n'est choisi). %choice% : stick-menu-on ou stick-menu-choose.
+# La fenêtre (accroupi + clic gauche, ou n'importe quel clic tant qu'aucun bloc n'est choisi : son titre dit alors quoi faire). %choice% : stick-menu-on ou
+# stick-menu-choose.
 stick-menu-title: "&8&lBuildStick &8| Choisir"
+stick-menu-title-none: "&8&lBuildStick &8| Cliquez un bloc"
 stick-menu-set-name: "&aPoser"
 stick-menu-set-lore:
   - ""
@@ -206,6 +236,20 @@ stick-menu-chosen-lore:
   - "&8&l« &7C'est le bloc que vous posez."
   - "&7Cliquez-en un autre dans &dvotre inventaire"
   - "&7pour changer &8&l»"
+# Sa zone l'attend, ici ou plus loin : il la remplit sans y retourner. %sizes% : ses mesures, %far% : à combien de blocs elle est.
+stick-menu-zone-set-name: "&aRemplir votre zone d'ici"
+stick-menu-zone-set-choice: "&7&o(( &a&oCliquez pour la remplir &7&o))"
+stick-menu-zone-replace-name: "&bRemplacer dans votre zone d'ici"
+stick-menu-zone-replace-choice: "&7&o(( &b&oCliquez pour remplacer &7&o))"
+stick-menu-zone-remove-name: "&6Vider votre zone d'ici"
+stick-menu-zone-remove-choice: "&7&o(( &6&oCliquez pour la vider &7&o))"
+stick-menu-zone-lore:
+  - ""
+  - "&8&l« &7Elle fait &f%sizes%&7, à &f%far% &7blocs de vous."
+  - "&7Pas besoin d'y retourner, même si vous"
+  - "&7êtes à l'autre bout de votre île &8&l»"
+  - ""
+  - "%choice%"
 # La recharge contre des SHCoins (buildsticks.yml, refill), absente si elle est fermée. %price% : SHCoins par bloc, %left% : blocs qui restent.
 stick-menu-refill-name: "&eRecharger"
 stick-menu-refill-lore:

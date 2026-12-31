@@ -25,9 +25,13 @@ Utilisé sur : **Opale**.
 | Clic droit | Poser : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Remplacer : à la place du bloc visé. Enlever : reprend le bloc visé |
 | Clic droit maintenu | Dessine une zone, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher, à pied ou en volant : elle le suit, jusqu'à 400 blocs de côté |
 | Clic droit, une zone attend | La remplit, où que le joueur regarde. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur |
-| Maintenu sur la zone | L'étire : près d'un bord ou d'un coin, qui s'allume, il tire ce bord ; au milieu, l'épaisseur : une tour monte jusqu'au ciel s'il lève les yeux, un trou descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux |
+| Maintenu sur la zone | L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, une tour monte jusqu'au ciel s'il lève les yeux, un trou descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux |
 | Clic gauche | Passe de « poser » à « remplacer », puis « enlever » ; tant qu'une zone attend, il l'efface, où que le joueur regarde |
-| Accroupi + clic gauche | La fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois |
+| Accroupi + clic gauche | La fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois, et remplir de loin la zone qui l'attend ailleurs sur son île |
+
+**La première fois.** Ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, ouvrir la fenêtre. Chaque consigne attend que la précédente soit faite, et ne revient plus ensuite.
+
+**Bâtir à plusieurs.** Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, avec son pseudo et ce qu'il fait. Rien ne s'affiche pour qui a réduit ses effets visuels (`/shworldeditjoueur others off <joueur>`), et la zone d'un membre de l'équipe caché reste cachée comme lui.
 
 **Où va une zone.** Son coin est toujours sous le viseur, et un bloc plein arrête la zone comme il arrête le regard : elle ne sort pas d'une pièce.
 
@@ -39,7 +43,7 @@ Utilisé sur : **Opale**.
 
 **Le bloc posé.**
 
-- Il se choisit dans la fenêtre et reste écrit sur l'objet. Sans bloc choisi, un clic droit ouvre cette fenêtre.
+- Il se choisit dans la fenêtre et reste écrit sur l'objet. Sans bloc choisi, n'importe quel clic ouvre cette fenêtre.
 - Il se pose dans l'état que le jeu lui donnerait à la main. Un escalier ou une bûche continue le sens de celui qu'on vise ; une rangée d'escaliers ou de fours se tourne en travers de sa longueur.
 - Une dalle complète la même dalle et prolonge un sol de dalles à la même hauteur ; un mur de dalles se remplit de dalles entières.
 - Un tapis ou une torche ne se posent que là où ils tiennent.
@@ -47,7 +51,8 @@ Utilisé sur : **Opale**.
 **Le reste.**
 
 - Ce qu'un clic ferait est montré d'avance : le bloc, ou la zone avec ses mesures, le nombre de blocs, ceux qui prennent la place d'un autre et ceux qui manquent.
-- Une zone se dessine sans avoir les blocs, jusqu'à 300 000 cases (`zone.max-cells`). Un seul clic pose tout ce que le joueur a dans ses pages d'inventaire, couche par couche, et la zone attend la suite. Si une partie est dans un morceau de monde trop loin de lui, elle attend qu'il s'approche. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
+- Une zone se dessine sans avoir les blocs, jusqu'à 300 000 cases (`zone.max-cells`). Un seul clic pose tout ce que le joueur a dans ses pages d'inventaire, couche par couche, et la zone attend la suite. Elle attend aussi s'il change d'objet ou de monde, s'éloigne ou se déconnecte (`keep-minutes`) : il la revoit dès qu'il revient près d'elle avec un BuildStick en main.
+- Parti chercher des blocs à l'autre bout de son île, il la remplit de là-bas, depuis sa fenêtre. Les morceaux de monde qu'elle touche se chargent quelques-uns à la fois et restent là jusqu'à la fin de l'action.
 - Clôtures, murets, vitres et angles d'escalier se relient.
 - Vide, un BuildStick reste au joueur, à recharger ou à réunir avec un autre (`break-when-empty`).
 - L'île et son privilège, les blocs interdits, les objets rendus et le délai pour défaire se règlent dans `config.yml`. Les blocs viennent aussi des autres pages d'inventaire.
@@ -75,11 +80,11 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
 - Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire.
 
-Ce que montre le BuildStick est envoyé à ce seul joueur, par PacketEvents : rien n'existe sur le serveur.
+Ce que montre le BuildStick est envoyé par PacketEvents à ce joueur, et à ceux qui ont le droit de voir sa zone : rien n'existe sur le serveur.
 
 | Où | Quoi |
 |---|---|
-| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
+| `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `Onlookers` (ce qu'en voient les autres), `Lesson` (les premiers pas), `FarChunks` (remplir de loin), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
 | `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
 | `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk), `Batches` (le lien avec `BlockBatch`) |
 
@@ -108,12 +113,14 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 | `/shworldeditjoueur sticks` | `/shwe` | Les BuildSticks de `buildsticks.yml`, et ce qu'ils coûtent au serveur. | `shworldeditjoueur.admin.sticks` |
 | `/shworldeditjoueur give <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | Donne un BuildStick, neuf ou avec ce nombre de blocs, sans rien dire au joueur. | `shworldeditjoueur.admin.give` |
 | `/shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]` | `/shwe` | L'offre : le joueur le lit dans le chat, et le reçoit à sa prochaine connexion s'il est absent (`gifts.yml`). | `shworldeditjoueur.admin.gift` |
+| `/shworldeditjoueur others <on\|off> <joueur>` | `/shwe` | Lui montre ou non les zones des autres joueurs. Son choix est gardé. | `shworldeditjoueur.admin.others` |
 
 ## Permissions
 
 | Permission | Description | Par défaut |
 |---|---|---|
 | `shworldeditjoueur.buildstick` | Permet de se servir d'un BuildStick. | `true` |
+| `shworldeditjoueur.zones` | Voir les zones que dessinent tous les joueurs (staff). Les membres d'une île voient celles de leur île sans elle. | `op` |
 | `shworldeditjoueur.group.vip` | Recharge au prix VIP. | `op` |
 | `shworldeditjoueur.group.vip+` | Recharge au prix VIP+. | `op` |
 | `shworldeditjoueur.group.vipelite` | Recharge au prix VIP Elite. | `op` |
@@ -124,6 +131,7 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 | `shworldeditjoueur.admin.sticks` | `/shworldeditjoueur sticks`. | `op` |
 | `shworldeditjoueur.admin.give` | `/shworldeditjoueur give`. | `op` |
 | `shworldeditjoueur.admin.gift` | `/shworldeditjoueur gift`. | `op` |
+| `shworldeditjoueur.admin.others` | `/shworldeditjoueur others`. | `op` |
 
 Le privilège d'île SuperiorSkyblock2 `SHWORLDEDIT_USE` (réglé par île dans `/is permissions`) n'est pas une permission de serveur : il reste inchangé.
 

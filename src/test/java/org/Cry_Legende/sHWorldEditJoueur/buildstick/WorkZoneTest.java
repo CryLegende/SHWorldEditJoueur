@@ -764,6 +764,54 @@ class WorkZoneTest {
         q.is(-4, 1, 6, 4, 6, 9);
     }
 
+    /** Un cube de 5 : le côté qu'il vise est celui qui bouge, jusqu'à ses bords. Seul un côté qu'il ne voit pas se prend par le bord d'un autre. */
+    @Test
+    void surUnVolumeLeCoteVise() {
+        Player p = new Player(floor(), .5, 1, .5).press(-1.5, 1, 6.5).look(3.5, 1, 10.5);
+        p.is(-2, 1, 6, 3, 1, 10);
+        assertTrue(p.pull(new double[] {.5, 1, 8.5}, new double[] {.5, 6.2, 8.5}).middle());
+        int top = p.zone.max[1];
+        assertTrue(top >= 4, p.zone.sizes());
+        // de face, son œil sous le haut : ni le dessus ni les flancs ne se voient, leurs bords les tirent
+        assertEquals(1 << 5, seen(p, .5, 3, 6));
+        assertEquals(1 << 2, seen(p, .5, top + .7, 6));
+        assertEquals(1, seen(p, 3.8, 3, 6));
+        assertEquals(1 << 1, seen(p, -1.8, 3, 6));
+        assertEquals(1 << 2 | 1, seen(p, 3.8, top + .7, 6));
+        // d'un coin, le flanc gauche se voit : son bord devient la face visée ; le droit reste caché
+        p.eye[0] = -6.5;
+        assertEquals(1 << 5, seen(p, -1.8, 3, 6));
+        assertEquals(1 << 1, seen(p, -2, 3, 6.3));
+        assertEquals(1, seen(p, 3.8, 3, 6));
+        // d'en haut, le dessus se voit aussi
+        p.eye[1] = top + 6;
+        assertEquals(1 << 5, seen(p, .5, top + .7, 6));
+        assertEquals(1 << 2, seen(p, .5, top + 1, 6.4));
+        assertEquals(1, seen(p, 3.8, top + 1, 8.5));
+        // dedans, il les voit tous
+        p.eye[0] = .5;
+        p.eye[1] = 2.62;
+        p.eye[2] = 8.5;
+        assertEquals(1 << 4, seen(p, 3.6, 2.62, 11));
+    }
+
+    /** Les faces qui bougeraient s'il tirait en visant ce point, un bit chacune. */
+    private static int seen(Player p, double... at) {
+        Grip g = p.zone.grip(p.eye, to(p.eye, at), Double.POSITIVE_INFINITY);
+        assertNotNull(g, "il ne la prend pas");
+        return g.moves();
+    }
+
+    @Test
+    void uneZonePlateGardeSesBords() {
+        Player p = new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 11.5);
+        p.is(-5, 1, 3, 5, 1, 11);
+        assertEquals(1 << 2, seen(p, .5, 1, 7.5));
+        assertEquals(1 << 4, seen(p, .5, 1, 11.6));
+        assertEquals(1 | 1 << 4, seen(p, 5.6, 1, 11.6));
+        assertEquals(1 << 1, seen(p, -4.6, 1, 7.5));
+    }
+
     // ------------------------------------------------------------------ n'importe quoi
 
     /** Quoi qu'il regarde, dans n'importe quel décor, la zone reste dans ses bornes, et son coin ne se trouve jamais derrière un mur. */

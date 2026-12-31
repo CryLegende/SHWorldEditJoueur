@@ -173,9 +173,8 @@ final class StickPackets extends PacketListenerAbstract {
     public void onPacketSend(PacketSendEvent event) {
         if (event.getPacketType() == PacketType.Play.Server.RESPAWN) {
             UUID id = event.getUser().getUUID();
-            StickSession session = id == null ? null : manager.session(id);
-            if (session != null) {
-                session.wiped();
+            if (id != null) {
+                manager.wiped(id);
             }
         }
     }

@@ -10,6 +10,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Fence;
@@ -27,6 +28,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -51,6 +53,10 @@ import java.util.logging.Level;
 public final class StickManager implements Listener, BuildSticks {
 
     public static final String PERMISSION = "shworldeditjoueur.buildstick";
+    /** Le staff : il voit les zones de tout le monde. */
+    private static final String ZONES = "shworldeditjoueur.zones";
+    /** Un jeu qui vient de tout effacer retrouve son monde avant qu'on ne lui montre une zone (ms). */
+    private static final long BLIND = 1000;
 
     /** Le jeu les dit « utilisables », mais ils ne font que s'allumer. */
     private static final Set<Material> ONLY_GLOW = EnumSet.of(Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE);
@@ -64,6 +70,11 @@ public final class StickManager implements Listener, BuildSticks {
     /** Les zones des joueurs partis, et jusqu'à quand. */
     private final Map<UUID, Kept> kept = new ConcurrentHashMap<>();
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
+    private final FarChunks chunks;
+    /** Ceux dont le jeu vient de tout effacer, et jusqu'à quand attendre. */
+    private final Map<UUID, Long> blind = new ConcurrentHashMap<>();
+    /** Écrit sur un joueur qui ne veut pas voir les zones des autres. */
+    private final NamespacedKey unseen;
     private final boolean vault = Bukkit.getPluginManager().getPlugin("Vault") != null;
     private final StickPackets packets = new StickPackets(this);
     private BukkitTask task;
@@ -89,6 +100,8 @@ public final class StickManager implements Listener, BuildSticks {
         this.editor = editor;
         this.items = new StickItems(plugin);
         this.shapes = new BlockShapes(plugin.getLogger());
+        this.unseen = new NamespacedKey(plugin, "others_zones_off");
+        this.chunks = new FarChunks(plugin);
     }
 
     public void start() {
@@ -170,6 +183,10 @@ public final class StickManager implements Listener, BuildSticks {
         return shapes;
     }
 
+    FarChunks chunks() {
+        return chunks;
+    }
+
     ScheduledExecutorService sights() {
         return sights;
     }
@@ -190,6 +207,42 @@ public final class StickManager implements Listener, BuildSticks {
             shown.clear();
             sight(() -> all.forEach(Runnable::run));
         }
+    }
+
+    // ------------------------------------------------------------------ les zones des autres
+
+    /** Ceux qui voient cette zone avec celui qui la dessine : les membres de son île et le staff, s'ils sont assez près d'elle et le voient lui-même. */
+    List<Player> onlookers(Player builder, WorkZone zone) {
+        List<Player> found = new ArrayList<>();
+        double most = config().getSticks().visible;
+        for (Player p : builder.getWorld().getPlayers()) {
+            if (p != builder && zone.distance(WorkZone.eye(p.getEyeLocation())) <= most && p.canSee(builder) && !blind.containsKey(p.getUniqueId())
+                && !p.getPersistentDataContainer().has(unseen) && (p.hasPermission(ZONES) || plugin.getSsbHook().together(builder, p))) {
+                found.add(p);
+            }
+        }
+        return found;
+    }
+
+    /** Il verra les zones des autres, ou non. Son choix reste sur lui. */
+    public void others(Player player, boolean seen) {
+        if (seen) {
+            player.getPersistentDataContainer().remove(unseen);
+        } else {
+            player.getPersistentDataContainer().set(unseen, PersistentDataType.BYTE, (byte) 1);
+        }
+    }
+
+    /** Le jeu de ce joueur vient de tout effacer. De n'importe quel fil. */
+    void wiped(UUID id) {
+        blind.put(id, System.currentTimeMillis() + BLIND);
+        sessions.forEach((owner, session) -> {
+            if (owner.equals(id)) {
+                session.wiped();
+            } else {
+                session.leave(id);
+            }
+        });
     }
 
     void later(int ticks, Runnable request) {
@@ -281,6 +334,10 @@ public final class StickManager implements Listener, BuildSticks {
             }
             Kept zone = kept.remove(id);
             sessions.put(id, new StickSession(this, player, zone == null || zone.until < System.currentTimeMillis() ? null : zone.plan));
+        }
+        if (!blind.isEmpty()) {
+            long now = System.currentTimeMillis();
+            blind.values().removeIf(until -> until < now);
         }
         sessions.values().forEach(session -> guarded(session, () -> session.tick(tick)));
         work();

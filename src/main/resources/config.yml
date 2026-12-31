@@ -44,6 +44,8 @@ settings:
   # Objet rendu à la place du bloc enlevé, comme sans Toucher de soie.
   # Format "BLOC_ENLEVÉ:OBJET_RENDU" ou "BLOC_ENLEVÉ:OBJET_RENDU;quantité". AIR ne rend rien.
   # Les autres blocs (pierre, minerais...) rendent leur objet habituel sans être listés.
+  # Les joueurs lisent « sauf le verre et la glace » dans messages.yml (stick-menu-replace-lore et stick-menu-remove-lore) et dans le menu
+  # /buildstick (DeluxeMenus, worldedit.yml, Poser). Si l'un des deux rend un objet, changez aussi ces phrases.
   replace-give:
     - "GLASS:AIR"
     - "GRASS_BLOCK:DIRT"

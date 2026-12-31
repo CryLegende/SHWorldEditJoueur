@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -30,6 +31,8 @@ final class Placement {
     record Placed(BlockData block, boolean into) {
     }
 
+    /** Les blocs que le jeu pose toujours dans le même état, où que le joueur clique : la plupart. */
+    private final Map<Material, Boolean> alike = new ConcurrentHashMap<>();
     /** Le bloc mural d'un objet qui en a un : torche, bannière, tête, panneau. */
     private static final Map<Material, Optional<Material>> ON_WALLS = new ConcurrentHashMap<>();
 
@@ -76,6 +79,10 @@ final class Placement {
 
     /** Null si ce bloc ne peut pas se poser là. À ne demander que si {@link #working}. */
     Placed of(Player who, Block clicked, BlockFace face, Vector at, Material item) {
+        // un bloc plein garde sa place : la réponse est connue d'avance
+        if (alike.computeIfAbsent(item, this::alike) && Kind.of(clicked).cube) {
+            return new Placed(item.createBlockData(), false);
+        }
         try {
             Object where = context.newInstance(player.invoke(who), hand, stack.invoke(null, new ItemStack(item)),
                 hit.newInstance(point.newInstance(at.getX(), at.getY(), at.getZ()), direction.invoke(null, face), position.newInstance(clicked.getX(), clicked.getY(), clicked.getZ()), false));
@@ -91,6 +98,16 @@ final class Placement {
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken(String.valueOf(e));
             return null;
+        }
+    }
+
+    /** Ce bloc n'a pas de règle à lui pour choisir son état, ni de bloc mural. */
+    private boolean alike(Material item) {
+        try {
+            Object block = ofState.invoke(state.invoke(item.createBlockData()));
+            return onWalls(item) == null && block.getClass().getMethod(choose.getName(), choose.getParameterTypes()).getDeclaringClass() == choose.getDeclaringClass();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
         }
     }
 

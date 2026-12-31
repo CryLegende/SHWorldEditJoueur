@@ -5,7 +5,6 @@ import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.socle.Ecriture;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
-import org.bukkit.SoundCategory;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -137,7 +136,7 @@ public final class Gifts implements Listener {
         sticks.give(player, gift.kind, gift.amount, gift.blocks);
         plugin.getLogManager().logGift(player.getName(), gift.amount, gift.kind, gift.blocks);
         Common.sendMessage(player, plugin.getConfigManager().getMessage("gift-received").replace("%amount%", String.valueOf(gift.amount)).replace("%blocks%", Common.number(gift.blocks)));
-        player.playSound(player, "minecraft:entity.player.levelup", SoundCategory.PLAYERS, 0.5f, 1);
+        sticks.play(player, Cue.GIFT);
     }
 
     /** Écrit tout de suite, d'un seul coup : un cadeau donné ne doit pas revenir, même si le serveur s'arrête juste après. */

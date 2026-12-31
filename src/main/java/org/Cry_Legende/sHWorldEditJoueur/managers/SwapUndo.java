@@ -46,11 +46,12 @@ final class SwapUndo implements ZoneEditor.Edit {
      * @param start    la première case qui revient : celles d'avant attendent qu'il ait leurs objets
      * @param before   les cases qui reviennent, avec ce que l'action y avait mis ; {@code wanted} : avec ce qui y revient
      * @param old      combien de vieux blocs reviennent
+     * @param wet      l'eau et la lave qu'elle réveille ({@link Fluids})
      */
     private record Plan(Means means, Throwable failure, String refusal, List<ItemStack> asks, BlockBatch batch, int start, ZoneEditor.Stop stop, Map<ItemStack, Integer> taken,
-                        Map<ItemStack, Integer> given, Map<Material, Integer> counts, long[] chunks, Positions before, Positions wanted, long[] keys, int old) {
+                        Map<ItemStack, Integer> given, Map<Material, Integer> counts, long[] chunks, Positions before, Positions wanted, long[] keys, int old, long[] wet) {
         static Plan without(Means means, Throwable failure, String refusal, List<ItemStack> asks) {
-            return new Plan(means, failure, refusal, asks, null, 0, ZoneEditor.Stop.ERROR, null, null, null, null, null, null, null, 0);
+            return new Plan(means, failure, refusal, asks, null, 0, ZoneEditor.Stop.ERROR, null, null, null, null, null, null, null, 0, null);
         }
     }
 
@@ -61,6 +62,15 @@ final class SwapUndo implements ZoneEditor.Edit {
         this.world = world;
         action = pose.data.action;
         all = zones.undoable.size(pose);
+    }
+
+    @Override
+    public void prepare() {
+        zones.requireMainThread();
+        Island island = asked || done || rest != null || !zones.undoable.followed(pose) ? null : zones.island(player);
+        if (island != null && zones.undoRefusal(player, world, island, pose) == null) {
+            ask(island, null);
+        }
     }
 
     @Override
@@ -161,7 +171,7 @@ final class SwapUndo implements ZoneEditor.Edit {
         first = Math.max(first, fits);
         if (first > 0) {
             if (first == groups.size()) {
-                return new Plan(m, null, null, null, null, -1, stop, null, null, null, null, null, null, null, 0);
+                return new Plan(m, null, null, null, null, -1, stop, null, null, null, null, null, null, null, 0, null);
             }
             int[] before = groups.get(first - 1);
             start = before[before.length - 1] + 1;
@@ -193,7 +203,9 @@ final class SwapUndo implements ZoneEditor.Edit {
             }
         }
         Map<ItemStack, Integer> given = made.template == null || wanted.size == 0 ? Map.of() : Map.of(made.template, made.price(wanted));
-        return new Plan(m, null, null, null, batch, start, stop, needed, given, counts, old == 0 ? new long[0] : wanted.chunks(), wanted.with(made.placed::get), wanted, wanted.keys(), old);
+        Positions before = wanted.with(made.placed::get);
+        return new Plan(m, null, null, null, batch, start, stop, needed, given, counts, old == 0 ? new long[0] : wanted.chunks(), before, wanted, wanted.keys(), old,
+            Fluids.around(Copier.look(batch), before, wanted));
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -236,6 +248,7 @@ final class SwapUndo implements ZoneEditor.Edit {
         zones.tally(island).add(p.counts);
         zones.occupied(island, world, p.chunks);
         zones.tell(player, world, p.before, p.wanted);
+        zones.fluids.wake(world, p.wet);
         return new ZoneEditor.Result(action, p.wanted.size, pose.data.template == null ? 0 : p.old, p.keys, p.stop, null);
     }
 

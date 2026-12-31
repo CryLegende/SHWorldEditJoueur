@@ -2,14 +2,20 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
 import org.Cry_Legende.socle.NomsJeu;
 import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 
@@ -114,6 +120,56 @@ public final class StickSettings {
         }
     }
 
+    /**
+     * Les chantiers d'un joueur.
+     *
+     * @param most   combien il peut en avoir à la fois
+     * @param kept   combien de temps reste celui auquel il ne touche plus (ms), 0 : sans fin
+     * @param pieces morceaux qu'il en voit, tous ensemble
+     */
+    record Sites(int most, long kept, int pieces) {
+
+        /** Ce que la fenêtre a de place. */
+        static final int MOST = 14;
+
+        static Sites read(YamlConfiguration yaml) {
+            return new Sites(Math.clamp(yaml.getInt("sites.max"), 1, MOST), Math.max(0, yaml.getLong("sites.keep-days")) * 86_400_000L, Math.clamp(yaml.getInt("sites.pieces"), 0, 2000));
+        }
+    }
+
+    /**
+     * Les couleurs d'un geste.
+     *
+     * @param zone  celles de la zone qu'il dessine
+     * @param site  celles de son chantier, ou du modèle qu'il tient
+     * @param glass le verre qui couvre un bloc qu'un clic enlèverait ou changerait
+     */
+    record Colours(Look zone, Look site, Material glass) {
+    }
+
+    /** Un son : « NOM [volume] [hauteur] ». */
+    record Tone(Sound sound, float volume, float pitch) {
+
+        /** Null s'il est muet, ou inconnu : la console le dit alors. */
+        static Tone read(String text, Logger logger, String where) {
+            if (text == null || text.isBlank() || text.strip().equalsIgnoreCase("none")) {
+                return null;
+            }
+            String[] parts = text.strip().split("\\s+");
+            Sound sound = NomsJeu.son(parts[0], logger, where);
+            return sound == null ? null : new Tone(sound, number(parts, 1, logger, where), number(parts, 2, logger, where));
+        }
+
+        private static float number(String[] parts, int at, Logger logger, String where) {
+            try {
+                return parts.length > at ? Math.clamp(Float.parseFloat(parts[at]), 0, 2) : 1;
+            } catch (NumberFormatException e) {
+                logger.warning(where + " : « " + parts[at] + " » n'est pas un nombre, 1 à la place.");
+                return 1;
+            }
+        }
+    }
+
     /** Jusqu'où porte un BuildStick, en blocs : au-delà, le jeu lui-même n'accepte plus de clic. */
     private static final double LONGEST_REACH = 60;
 
@@ -129,9 +185,17 @@ public final class StickSettings {
     /** Vide, un BuildStick se casse ; sinon il reste, à recharger ou à réunir avec un autre. */
     final boolean breaks;
     final Advanced advanced;
+    final Sites sites;
+    /** Les couleurs de chaque geste, et celles d'un modèle qui ne tient pas là où il regarde. */
+    final Map<StickSession.Mode, Colours> colours;
+    final Look blocked;
+    private final Map<Cue, Tone> sounds;
     private final Map<String, Material> icons;
+    /** Les icônes de la fenêtre déjà faites : elles ne changent qu'avec les réglages et les textes, relus ensemble. */
+    final Map<String, ItemStack> ready = new ConcurrentHashMap<>();
 
-    private StickSettings(Map<String, Kind> kinds, double reach, int side, int cells, double visible, long kept, long budget, Refill refill, boolean breaks, Advanced advanced, Map<String, Material> icons) {
+    private StickSettings(Map<String, Kind> kinds, double reach, int side, int cells, double visible, long kept, long budget, Refill refill, boolean breaks, Advanced advanced, Sites sites,
+                          Map<StickSession.Mode, Colours> colours, Look blocked, Map<Cue, Tone> sounds, Map<String, Material> icons) {
         this.kinds = kinds;
         this.reach = reach;
         this.side = side;
@@ -142,6 +206,10 @@ public final class StickSettings {
         this.refill = refill;
         this.breaks = breaks;
         this.advanced = advanced;
+        this.sites = sites;
+        this.colours = colours;
+        this.blocked = blocked;
+        this.sounds = sounds;
         this.icons = icons;
     }
 
@@ -168,12 +236,54 @@ public final class StickSettings {
             kinds.put(id, new Kind(id, blocks, name, description, image, Objects.hash(name, description, image.name(), reach, StickItems.VERSION)));
         }
         Map<String, Material> icons = new HashMap<>();
-        for (String key : List.of("set", "replace", "remove", "zone", "none", "refill", "undo", "copy", "move", "models", "mirror", "save", "drop")) {
+        for (String key : List.of("set", "replace", "remove", "zone", "none", "refill", "undo", "copy", "move", "models", "mirror", "save", "drop", "back", "all", "erase", "rename", "frame", "inside")) {
             Material icon = NomsJeu.materiau(yaml.getString("icons." + key), logger, "buildsticks.yml, icons." + key);
             icons.put(key, icon == null || !icon.isItem() || icon.isAir() ? Material.PAPER : icon);
         }
+        Material drawn = block(yaml, "colors.drawn", Material.WHITE_CONCRETE, logger), lit = block(yaml, "colors.aimed", Material.YELLOW_CONCRETE, logger);
+        Map<StickSession.Mode, Colours> colours = new EnumMap<>(StickSession.Mode.class);
+        for (StickSession.Mode mode : StickSession.Mode.values()) {
+            String at = "colors." + mode.key;
+            colours.put(mode, new Colours(new Look(veil(yaml, at + ".veil", logger), drawn, lit), new Look(0, block(yaml, at + ".edges", Material.WHITE_CONCRETE, logger), lit),
+                block(yaml, at + ".glass", Material.WHITE_STAINED_GLASS, logger)));
+        }
+        Map<Cue, Tone> sounds = new EnumMap<>(Cue.class);
+        for (Cue cue : Cue.values()) {
+            Tone tone = Tone.read(yaml.getString("sounds." + cue.key), logger, "buildsticks.yml, sounds." + cue.key);
+            if (tone != null) {
+                sounds.put(cue, tone);
+            }
+        }
         return new StickSettings(kinds, reach, Math.clamp(yaml.getInt("zone.max-side"), 1, 512), Math.clamp(yaml.getInt("zone.max-cells"), 1, 1_000_000), Math.clamp(yaml.getDouble("zone.visible-distance"), 8, 128),
-            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), yaml.getBoolean("break-when-empty"), Advanced.read(yaml), icons);
+            Math.max(0, yaml.getLong("zone.keep-minutes")) * 60_000, (long) (Math.clamp(yaml.getDouble("zone.work-ms"), 0.05, 20) * 1_000_000), Refill.read(yaml, logger), yaml.getBoolean("break-when-empty"), Advanced.read(yaml), Sites.read(yaml),
+            colours, new Look(veil(yaml, "colors.blocked.veil", logger), drawn, lit), sounds, icons);
+    }
+
+    private static int veil(YamlConfiguration yaml, String at, Logger logger) {
+        Integer veil = Look.veil(yaml.getString(at));
+        if (veil == null) {
+            logger.warning("buildsticks.yml, " + at + " : une couleur puis un pourcentage sont attendus, comme \"#60E07C 28\". Cette zone n'a pas de voile.");
+            return 0;
+        }
+        return veil;
+    }
+
+    /** Le bloc écrit là ; {@code otherwise} s'il n'y en a pas. */
+    private static Material block(YamlConfiguration yaml, String at, Material otherwise, Logger logger) {
+        Material found = NomsJeu.materiau(yaml.getString(at), logger, "buildsticks.yml, " + at);
+        if (found != null && (!found.isBlock() || found.isAir())) {
+            logger.warning("buildsticks.yml, " + at + " : « " + yaml.getString(at) + " » n'est pas un bloc, " + otherwise.name() + " à la place.");
+            return otherwise;
+        }
+        return found == null ? otherwise : found;
+    }
+
+    /** Ce son, chez ce joueur seul. {@code volume} et {@code pitch} : de combien ils changent ceux du fichier. Tout fil. */
+    void play(Player player, Cue cue, float volume, float pitch) {
+        Tone tone = sounds.get(cue);
+        if (tone != null) {
+            player.playSound(player, tone.sound, SoundCategory.PLAYERS, tone.volume * volume, tone.pitch * pitch);
+        }
     }
 
     Material icon(String key) {

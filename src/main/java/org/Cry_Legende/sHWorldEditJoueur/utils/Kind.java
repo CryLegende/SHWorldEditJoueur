@@ -1,11 +1,13 @@
 package org.Cry_Legende.sHWorldEditJoueur.utils;
 
+import com.destroystokyo.paper.MaterialTags;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.Ageable;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.type.Fence;
@@ -17,7 +19,6 @@ import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.Wall;
 import org.bukkit.util.BoundingBox;
 
-import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,6 +72,12 @@ public final class Kind {
 
     /** Air, eau, lave : on peut y poser. */
     private static final Set<Material> FREE = EnumSet.of(Material.AIR, Material.CAVE_AIR, Material.VOID_AIR, Material.WATER, Material.LAVA);
+
+    /** Ce qui ne vit que dans une source d'eau, sans que son état le dise. */
+    private static final Set<Material> SUNK = EnumSet.of(Material.KELP, Material.KELP_PLANT, Material.SEAGRASS, Material.TALL_SEAGRASS, Material.BUBBLE_COLUMN);
+
+    /** Ce qui se récolte, en plus du tag du jeu. */
+    private static final Set<Material> CROPS = EnumSet.of(Material.NETHER_WART, Material.COCOA, Material.SWEET_BERRY_BUSH);
 
     private static final Map<BlockData, Kind> KNOWN = new ConcurrentHashMap<>(1024);
     /** Les blocs qui n'ont qu'un état, par numéro de matériau : le matériau les dit, et il se lit plus vite. */
@@ -133,12 +140,22 @@ public final class Kind {
     public final boolean plain;
     /** Clôture, muret, vitre, escalier : il se relie à ses voisins. */
     public final boolean joins;
+    /** Verre, glace, slime, miel, eau : le jeu les dessine en dernier, et un voile de couleur devant eux les efface. */
+    public final boolean clear;
+    /** Plein et opaque, comme la pierre : aucun bloc de cette sorte n'a besoin d'un appui. */
+    public final boolean cube;
+    /** De l'eau ou de la lave, seule ou dans le bloc : dalle mouillée, varech. {@link #source} : elle ne vient pas d'à côté. */
+    public final boolean wet, source;
+    /** L'eau le contourne ; elle emporte une torche, un tapis, une fleur. */
+    public final boolean solid;
     /**
      * Objets rendus quand on enlève ce bloc : 0 pour la moitié haute d'une porte ou d'une grande plante, la tête
      * d'un lit ou d'un piston sorti (l'autre moitié rend l'objet), 2 pour une dalle double, le nombre de bougies, cornichons de mer, œufs,
      * pétales ou couches de neige, 1 sinon.
      */
     public final int cutItems;
+    /** Une récolte prête : l'outil n'en rend que le plant. */
+    public final boolean ripe;
     /** Blocs retirés du compte de l'île par SuperiorSkyblock2 : 2 pour une dalle double, 1 sinon (comme son calcul). */
     public final int islandAmount;
     /** Bloc en deux parties (porte, grande plante, lit, piston sorti) : décalage vers l'autre moitié. */
@@ -163,9 +180,17 @@ public final class Kind {
         replaceable = FREE.contains(material);
         open = data.isReplaceable();
         joins = data instanceof Fence || data instanceof Wall || data instanceof GlassPane || data instanceof Stairs;
+        clear = Tag.IMPERMEABLE.isTagged(material) || MaterialTags.GLASS_PANES.isTagged(material) || Tag.ICE.isTagged(material)
+            || material == Material.SLIME_BLOCK || material == Material.HONEY_BLOCK || material == Material.WATER;
+        cube = material.isOccluding();
+        boolean fluid = material == Material.WATER || material == Material.LAVA;
+        wet = fluid || SUNK.contains(material) || "true".equals(properties.get("waterlogged"));
+        source = wet && (!fluid || "0".equals(properties.get("level")));
+        solid = material.isSolid();
         boolean doubled = data instanceof Slab s && s.getType() == Slab.Type.DOUBLE;
         islandAmount = doubled ? 2 : 1;
         cutItems = doubled ? 2 : cutItems();
+        ripe = data instanceof Ageable a && a.getAge() == a.getMaximumAge() && crop(material) && cutItems > 0;
 
         int dx = 0, dy = 0, dz = 0;
         String half = properties.get("half"), part = properties.get("part"), facing = properties.get("facing");
@@ -193,7 +218,8 @@ public final class Kind {
     public static Kind of(BlockData data) {
         Kind known = KNOWN.get(data);
         if (known == null) {
-            known = KNOWN.computeIfAbsent(data.clone(), Kind::new);
+            // relu de son texte : un bloc qu'on a tourné garde sinon en lui les valeurs d'avant, et Prism, qui les lit, le remettrait dans l'ancien sens
+            known = KNOWN.computeIfAbsent(Bukkit.createBlockData(data.getAsString()), Kind::new);
             if (known.properties.isEmpty()) {
                 SINGLE.set(known.material.ordinal(), known);
             }
@@ -219,6 +245,11 @@ public final class Kind {
     /** L'état d'un bloc neuf. */
     public static Kind of(Material block) {
         return of(block.createBlockData());
+    }
+
+    /** Ce bloc se récolte mûr. Une tige de melon ou une pousse de fleur-torche, non : mûre, elle devient autre chose. */
+    public static boolean crop(Material block) {
+        return CROPS.contains(block) || Tag.CROPS.isTagged(block) && block != Material.TORCHFLOWER_CROP && !block.name().endsWith("_STEM");
     }
 
     /** Objet qui pose ce bloc (le bloc lui-même s'il est un objet), null s'il n'y en a pas. */

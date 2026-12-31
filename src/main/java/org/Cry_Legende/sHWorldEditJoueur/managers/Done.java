@@ -31,6 +31,8 @@ final class Done {
     final BitSet lost;
     /** Aucun de ses blocs ne garde quoi que ce soit : elle peut se défaire d'un coup ({@link SwapUndo}). */
     boolean plain;
+    /** Ces blocs ne tenaient qu'à ceux d'une autre action ({@link Falls}) : ils reviennent juste après eux, sans se compter. */
+    boolean falls;
     /** Pour un modèle ({@link Paste}), où chaque case a son bloc : ce qui a été mis dans chacune. Null pour les autres actions. */
     final Kind[] after;
     /** Pour un modèle déplacé : d'où vient chacun de ces blocs, et comment il a tourné en venant. Null s'il a été copié. */

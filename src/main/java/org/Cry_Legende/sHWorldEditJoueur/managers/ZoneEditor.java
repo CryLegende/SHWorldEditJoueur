@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.BitSet;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -77,8 +78,11 @@ public interface ZoneEditor {
      * @param total combien il y en a en tout : plus que {@code cells} n'en donne si la zone est très grande
      * @param price les objets qu'il faut pour toutes les changer
      * @param apart une partie de la zone est trop loin de tout joueur pour se lire : elle n'est pas comptée
+     * @param taken celles qui changeraient si personne ne s'y tenait : elles ne sont pas comptées non plus
+     * @param clear il y a dans la zone du verre, de la glace ou de l'eau : un voile de couleur les effacerait
+     * @param lost  les blocs qui s'en iraient sans rien rendre au joueur (config.yml, replace-give), ou en perdant leur récolte, du plus nombreux au moins nombreux
      */
-    record Scan(long @NotNull [] cells, @NotNull BitSet over, int total, int price, boolean apart) {
+    record Scan(long @NotNull [] cells, @NotNull BitSet over, int total, int price, boolean apart, int taken, boolean clear, @NotNull Map<Material, Integer> lost) {
     }
 
     /** Une action en cours. Chaque tranche est juste à elle seule : rien n'est perdu si elle s'arrête au milieu. */
@@ -197,6 +201,9 @@ public interface ZoneEditor {
      * dalle), il prend le sens de celui-ci. Les voisins ne sont pas mis à jour : l'appelant peut raccorder clôtures, murets et escaliers ensuite, ils restent
      * défaisables. {@link Action#REMOVE} prend aussi l'autre moitié d'une porte, d'un lit ou d'une grande plante, donnée ou non.
      *
+     * <p>Une torche, un rail, un tapis qui ne tenaient qu'aux blocs enlevés ou remplacés s'en vont juste après eux ({@link Falls}) : ils reviennent au joueur et se
+     * défont avec eux, mais ne comptent ni dans {@link Result#changed} ni dans {@code most}. Le sable et le gravier restent en l'air.
+     *
      * <p>Le joueur qui se tient là où un bloc apparaît monte dessus, de trois blocs au plus et si la place au-dessus est libre : sa zone n'a pas de trou à ses
      * pieds. Sinon, et pour tous les autres joueurs, leur case reste comme elle est.
      *
@@ -212,8 +219,8 @@ public interface ZoneEditor {
     /**
      * Commence à défaire la dernière action de ce joueur, en partant de la fin : une seule fois, dans le délai de {@code undo-time} (config.yml), perdu s'il se
      * déconnecte. Les blocs posés encore en place lui reviennent, l'eau et la lave aussi ; les blocs enlevés se reposent sur les cases encore libres, en
-     * reprenant les objets rendus, autant que le joueur en a encore. Une case changée entre-temps est laissée. L'action n'est pas perdue après un refus, ni
-     * s'il ne reste pas au joueur de quoi remettre un seul bloc ({@link Stop#BLOCKS}, 0 changé).
+     * reprenant les objets rendus, autant que le joueur en a encore. Une case changée entre-temps est laissée ; une torche accrochée depuis à un bloc posé revient au
+     * joueur avec lui. L'action n'est pas perdue après un refus, ni s'il ne reste pas au joueur de quoi remettre un seul bloc ({@link Stop#BLOCKS}, 0 changé).
      */
     @NotNull Edit undo(@NotNull Player player);
 

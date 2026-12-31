@@ -6,6 +6,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Reader;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -15,25 +16,69 @@ import org.bukkit.block.data.MultipleFacing;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.util.List;
+
 /**
  * Le monde devant un joueur, tel qu'une zone en a besoin pour se dessiner. Un objet par geste, sur le fil principal ; aucun chunk ne se charge pour lui.
  *
  * <p>D'un tick à l'autre, une zone regarde presque toujours les mêmes cases : ce qui y était se retient le temps du geste. Ce n'est qu'un dessin, tout se relit
  * avant de changer un bloc.
+ *
+ * <p>Les blocs de ses chantiers y comptent comme s'ils étaient déjà là : il voit leur image, une zone s'appuie dessus et s'arrête contre eux.
  */
 final class Surroundings implements WorkZone.View {
 
     private static final int KNOWN = 4096;
 
+    /** Ce que pose un chantier qui mélange les blocs : un bloc entier. À part, pour que suivre un regard ne demande pas de serveur. */
+    private static final class Plain {
+        static final BlockData BLOCK = Material.STONE.createBlockData();
+    }
+
     private final World world;
     private final Reader reader;
+    /** Ses chantiers à poser. */
+    private final List<Site> planned;
     /** Les dernières cases regardées, chacune à la place que donne sa position, et si elles étaient libres. */
     private final long[] cells = new long[KNOWN];
     private final boolean[] open = new boolean[KNOWN];
 
-    Surroundings(World world) {
+    Surroundings(World world, List<Site> planned) {
         this.world = world;
+        this.planned = planned;
         reader = new Reader(world);
+    }
+
+    /** Le bloc qui viendra là, null : aucun. */
+    private BlockData planned(int x, int y, int z) {
+        for (Site s : planned) {
+            if (s.target().has(x, y, z)) {
+                return s.order.block() == null ? Plain.BLOCK : s.order.block();
+            }
+        }
+        return null;
+    }
+
+    /** On passe à travers : rien de plein, ni maintenant, ni à venir. */
+    boolean passes(Block b) {
+        return b.isPassable() && planned(b.getX(), b.getY(), b.getZ()) == null;
+    }
+
+    /** Le bloc à venir que touche ce regard, null : aucun, ou un vrai bloc le cache. */
+    Aim planned(Location eyes, double reach) {
+        double[] eye = WorkZone.eye(eyes), look = WorkZone.look(eyes);
+        Hit h = planned.isEmpty() ? null : hit(eye, look, reach);
+        int[] c = h == null ? null : WorkZone.cell(eye, look, h, -1);
+        BlockData block = h == null ? null : planned(c[0], c[1], c[2]);
+        return block == null ? null : new Aim(world.getBlockAt(c[0], c[1], c[2]), face(h), eyes.toVector().add(eyes.getDirection().multiply(h.far())), block);
+    }
+
+    private static BlockFace face(Hit h) {
+        return switch (h.axis()) {
+            case 0 -> h.sign() > 0 ? BlockFace.EAST : BlockFace.WEST;
+            case 1 -> h.sign() > 0 ? BlockFace.UP : BlockFace.DOWN;
+            default -> h.sign() > 0 ? BlockFace.SOUTH : BlockFace.NORTH;
+        };
     }
 
     @Override
@@ -43,7 +88,7 @@ final class Surroundings implements WorkZone.View {
         int i = (int) (cell * 0x9E3779B97F4A7C15L >>> 52);
         if (cells[i] != cell) {
             cells[i] = cell;
-            open[i] = reader.open(x, y, z);
+            open[i] = reader.open(x, y, z) && planned(x, y, z) == null;
         }
         return open[i];
     }
@@ -53,6 +98,9 @@ final class Surroundings implements WorkZone.View {
         Location from = new Location(world, eye[0], eye[1], eye[2]);
         Vector way = new Vector(look[0], look[1], look[2]);
         return walk(eye, look, reach, (x, y, z, far, axis, sign) -> {
+            if (axis >= 0 && planned(x, y, z) != null) {
+                return new Hit(far, axis, sign);
+            }
             Block b = reader.block(x, y, z);
             if (b == null || b.getType().isAir() || b.isPassable()) {
                 return null;

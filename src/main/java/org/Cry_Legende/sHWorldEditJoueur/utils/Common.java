@@ -3,8 +3,6 @@ package org.Cry_Legende.sHWorldEditJoueur.utils;
 import org.Cry_Legende.socle.Couleurs;
 import org.bukkit.command.CommandSender;
 
-import java.util.Locale;
-
 /**
  * Classe utilitaire pour les fonctions communes et répétitives.
  */
@@ -34,6 +32,10 @@ public class Common {
      * Écrit un nombre comme les joueurs le lisent : 10 000.
      */
     public static String number(long number) {
-        return String.format(Locale.ROOT, "%,d", number).replace(',', ' ');
+        StringBuilder text = new StringBuilder(Long.toString(number));
+        for (int i = text.length() - 3; i > (number < 0 ? 1 : 0); i -= 3) {
+            text.insert(i, ' ');
+        }
+        return text.toString();
     }
 }

@@ -44,7 +44,7 @@ public class PlacedBlocksListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlace(BlockPlaceEvent event) {
         if (manager.hasUndoable()) {
-            manager.blockChanged(event.getBlock());
+            manager.blockPlaced(event.getBlock());
         }
     }
 

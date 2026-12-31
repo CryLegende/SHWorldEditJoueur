@@ -10,11 +10,14 @@ import com.github.retrooper.packetevents.util.Vector3f;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientHeldItemChange;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPickItemFromBlock;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPickItemFromEntity;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerAcknowledgeBlockChanges;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.util.Vector;
 
@@ -26,8 +29,9 @@ import java.util.logging.Level;
  * ouvrirait un shop, trouverait une tête cachée ou remplirait un coffre. Au-delà de la main, le serveur n'en sait donc rien. De près, le clic sur un
  * bloc suit le chemin de toujours : une porte s'ouvre, une île se protège ({@link StickManager#onRight}).
  *
- * <p>Le bouton tenu et relâché se lit ici aussi. Tout tourne sur le fil réseau du joueur : rien n'y touche au monde, tout est demandé à sa
- * {@link StickSession}.
+ * <p>Les deux boutons tenus et relâchés se lisent ici aussi, comme le clic molette et la touche F : le serveur mettrait le bloc visé à la place du BuildStick, ou le passerait
+ * dans l'autre main, et un autre plugin répond à cette touche même quand personne ne la lui laisse. Un clic gauche n'arrive jamais au serveur, même de près : personne n'y creuse
+ * ({@link LeftButton}). Tout tourne sur le fil réseau du joueur : rien n'y touche au monde, tout est demandé à sa {@link StickSession}.
  */
 final class StickPackets extends PacketListenerAbstract {
 
@@ -49,7 +53,7 @@ final class StickPackets extends PacketListenerAbstract {
         }
         boolean moves = false;
         switch (type) {
-            case PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, ATTACK, PUNCH, ANIMATION, HELD_ITEM_CHANGE -> {
+            case CLIENT_TICK_END, PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, ATTACK, PUNCH, ANIMATION, HELD_ITEM_CHANGE, PICK_ITEM_FROM_BLOCK, PICK_ITEM_FROM_ENTITY -> {
             }
             case PLAYER_ROTATION, PLAYER_POSITION, PLAYER_POSITION_AND_ROTATION -> moves = true;
             default -> {
@@ -63,6 +67,13 @@ final class StickPackets extends PacketListenerAbstract {
         }
         PacketWrapper<?> read = event.getLastUsedWrapper();
         try {
+            if (type == PacketType.Play.Client.CLIENT_TICK_END) {
+                session.clock++;
+                if (session.holds()) {
+                    session.ticked();
+                }
+                return;
+            }
             if (moves) {
                 if (session.watches()) {
                     WrapperPlayClientPlayerFlying m = new WrapperPlayClientPlayerFlying(event);
@@ -73,6 +84,9 @@ final class StickPackets extends PacketListenerAbstract {
                 session.hand(new WrapperPlayClientHeldItemChange(event).getSlot());
             }
             int sequence = !moves && session.holds() ? take(event, type, session) : -1;
+            if (type == PacketType.Play.Client.PUNCH || type == PacketType.Play.Client.ANIMATION) {
+                session.beatAt = session.clock;
+            }
             if (sequence >= 0) {
                 event.setCancelled(true);
                 // son jeu attend cette réponse pour oublier ce qu'il a cru changer
@@ -94,8 +108,13 @@ final class StickPackets extends PacketListenerAbstract {
             case INTERACT_ENTITY, ATTACK -> session.touchedAt = now;
             // un coup de bras que rien d'autre n'explique : un clic gauche dans le vide. Le serveur ne l'annonce pas toujours
             case PUNCH, ANIMATION -> {
-                if (now - session.dugAt >= SAME_CLICK && now - session.touchedAt >= SAME_CLICK && now - session.closeAt >= SAME_CLICK && now - session.farAt >= SAME_CLICK) {
-                    manager.leftClick(session, session.hand());
+                boolean alone = now - session.touchedAt >= SAME_CLICK && now - session.closeAt >= SAME_CLICK && now - session.farAt >= SAME_CLICK;
+                if (session.canHold()) {
+                    if (!session.button.swing(now) && alone) {
+                        session.swing();
+                    }
+                } else if (alone && now - session.dugAt >= SAME_CLICK) {
+                    manager.leftClick(session, null, null);
                 }
             }
             case PLAYER_BLOCK_PLACEMENT -> {
@@ -114,7 +133,7 @@ final class StickPackets extends PacketListenerAbstract {
                 // seul un jeu modifié clique plus loin que son BuildStick ne porte : lire ce bloc chargerait son chunk
                 if (main && session.reaches(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5)) {
                     session.farAt = now;
-                    session.press(session.hand(), session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point);
+                    session.press(session.hand(), session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()), face(click.getFaceId()), point, false, () -> false);
                 }
                 return click.getSequence();
             }
@@ -138,18 +157,60 @@ final class StickPackets extends PacketListenerAbstract {
                     case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> session.release();
                     case START_DIGGING -> {
                         Vector3i at = dig.getBlockPosition();
+                        // seul un jeu modifié creuse plus loin que son BuildStick ne porte
+                        boolean reached = session.reaches(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5);
+                        Block block = reached ? session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()) : null;
+                        if (session.canHold()) {
+                            if (reached) {
+                                session.digs(block, face(dig.getBlockFaceId()));
+                            }
+                            return dig.getSequence();
+                        }
                         // ce clic ne dit pas où il touche le bloc : du milieu au coin, il y a moins d'un bloc
                         Vector middle = new Vector(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5);
                         Vector eyes = session.player().getEyeLocation().toVector();
                         double off = middle.distance(eyes);
                         if (off > 1 && session.far(middle.subtract(middle.clone().subtract(eyes).multiply(0.87 / off)))) {
-                            manager.leftClick(session, session.hand());
+                            if (reached) {
+                                manager.leftClick(session, block, face(dig.getBlockFaceId()));
+                            }
                             return dig.getSequence();
+                        }
+                    }
+                    // le serveur n'a pas su qu'il commençait : il n'a pas à savoir la suite
+                    case CANCELLED_DIGGING -> {
+                        if (session.canHold() && session.button.stop()) {
+                            event.setCancelled(true);
+                        }
+                    }
+                    case FINISHED_DIGGING, CHANGE_DESTROY_DIRECTION -> {
+                        if (session.canHold() && session.button.down(now)) {
+                            return dig.getSequence();
+                        }
+                    }
+                    case SWAP_ITEM_WITH_OFFHAND -> {
+                        if (session.able()) {
+                            event.setCancelled(true);
+                            manager.menu(session, session.hand());
                         }
                     }
                     default -> {
                     }
                 }
+            }
+            case PICK_ITEM_FROM_BLOCK -> {
+                event.setCancelled(true);
+                Vector3i at = new WrapperPlayClientPickItemFromBlock(event).getBlockPos();
+                if (session.reaches(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5)) {
+                    Block block = session.player().getWorld().getBlockAt(at.getX(), at.getY(), at.getZ());
+                    session.ask(session.hand(), () -> session.sample(block));
+                }
+            }
+            // le serveur lui mettrait en main le cadre, ou ce qu'il montre
+            case PICK_ITEM_FROM_ENTITY -> {
+                event.setCancelled(true);
+                int entity = new WrapperPlayClientPickItemFromEntity(event).getEntityId();
+                session.ask(session.hand(), () -> session.sample(entity));
             }
             default -> {
             }

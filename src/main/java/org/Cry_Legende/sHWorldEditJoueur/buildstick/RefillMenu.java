@@ -4,7 +4,6 @@ import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.socle.Voile;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -65,7 +64,7 @@ final class RefillMenu implements InventoryHolder {
             : refill.cheaper(unit) ? config.getText("stick-refill-cheaper") : "";
         offers.clear();
         for (int i = 0; i < 27; i++) {
-            inventory.setItem(i, StickMenu.pane(i >= FIRST && i < FIRST + ROOM ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+            inventory.setItem(i, StickMenu.pane(config.getSticks(), i >= FIRST && i < FIRST + ROOM));
         }
         inventory.setItem(STICK, StickMenu.icon(stick.kind().image(), Message.icon(config, "stick-refill-stick-name"),
             Message.icon(config, "stick-refill-stick-lore").with("left", Common.number(stick.left())).with("price", StickSettings.Refill.text(unit)).with("grade", grade).with("money", Common.number((long) balance))));
@@ -81,7 +80,7 @@ final class RefillMenu implements InventoryHolder {
             inventory.setItem(slot, room && enough ? icon : Voile.poser(player, icon, null));
             offers.put(slot++, offer);
         }
-        inventory.setItem(BACK, StickMenu.icon(Material.PAPER, Message.icon(config, "stick-refill-back"), null));
+        inventory.setItem(BACK, StickMenu.icon(config.getSticks().icon("back"), Message.icon(config, "stick-refill-back"), List.of()));
         return true;
     }
 
@@ -89,8 +88,8 @@ final class RefillMenu implements InventoryHolder {
         if (raw == BACK) {
             session.ask(player.getInventory().getHeldItemSlot(), () -> {
                 if (player.getOpenInventory().getTopInventory() == inventory) {
-                    player.playSound(player, "minecraft:item.book.page_turn", 0.8f, 1);
-                    StickMenu.open(manager, player, session);
+                    manager.play(player, Cue.PAGE);
+                    StickMenu.open(manager, player, session, true);
                 }
             });
             return;

@@ -49,9 +49,10 @@ public final class Paste implements ZoneEditor.Edit {
      * @param worn    le BuildStick n'a plus assez de blocs
      * @param far     une partie de ce qui se déplace, ou de sa place, est trop loin de tout joueur pour se lire
      * @param total   blocs qu'il fallait poser ou déplacer
+     * @param taken   parmi {@code blocked}, les cases d'une copie où quelqu'un se tient : elles se libéreront
      */
-    public record Report(int here, int blocked, int outside, Map<Material, Integer> missing, boolean worn, boolean far, int total) {
-        static final Report NONE = new Report(0, 0, 0, Map.of(), false, false, 0);
+    public record Report(int here, int blocked, int outside, Map<Material, Integer> missing, boolean worn, boolean far, int total, int taken) {
+        static final Report NONE = new Report(0, 0, 0, Map.of(), false, false, 0, 0);
     }
 
     private final ZoneManager zones;
@@ -82,11 +83,12 @@ public final class Paste implements ZoneEditor.Edit {
      * @param batch  les cases qui changent, null s'il n'y en a pas
      * @param filled celles où l'on ne pourrait plus se tenir
      * @param blocks combien de blocs se posent ou se déplacent
+     * @param wet    l'eau et la lave que cela réveille ({@link Fluids})
      */
     private record Plan(Means means, Throwable failure, BlockBatch batch, Report report, LongSet filled, int blocks, Map<ItemStack, Integer> price, Map<ItemStack, Integer> drops,
-                        Map<Material, Integer> counts, long[] chunks, Done done, long[] keys, Followers.Trip trip) {
+                        Map<Material, Integer> counts, long[] chunks, Done done, long[] keys, Followers.Trip trip, long[] wet) {
         static Plan nothing(Means means, Throwable failure, Report report) {
-            return new Plan(means, failure, null, report, null, 0, null, null, null, null, null, null, null);
+            return new Plan(means, failure, null, report, null, 0, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -105,6 +107,20 @@ public final class Paste implements ZoneEditor.Edit {
     /** À lire une fois finie. */
     public Report report() {
         return report;
+    }
+
+    /** Ce qu'il faut faire avancer pour qu'elle se fasse : un déplacement enlève aussi ce qui ne tenait qu'aux blocs partis ({@link Falls}). */
+    public ZoneEditor.Edit whole() {
+        return from == null ? this : new Falls(zones, player, world, ZoneEditor.Action.SET, from.taken().cells(), this, false);
+    }
+
+    @Override
+    public void prepare() {
+        zones.requireMainThread();
+        Island island = asked || done ? null : zones.island(player);
+        if (island != null && zones.refusal(player, world, island) == null) {
+            ask(island, null);
+        }
     }
 
     @Override
@@ -188,7 +204,7 @@ public final class Paste implements ZoneEditor.Edit {
     private final class Bill {
         final Means m;
         final BlockBatch batch = BlockBatch.of(world);
-        final Copier.Look look = look(batch);
+        final Copier.Look look = Copier.look(batch);
         final Set<Material> banned = zones.config().getBannedCut();
         final Map<Material, int[]> purse = new EnumMap<>(Material.class);
         final Map<Material, Integer> missing = new EnumMap<>(Material.class);
@@ -197,7 +213,11 @@ public final class Paste implements ZoneEditor.Edit {
         final LongSet filled;
         final Map<Long, Kind> halves = new HashMap<>();
         final Positions blocks;
-        int here, blocked, outside;
+        /** Ce qui se copiait quand il l'a pris ne se copie peut-être plus : les réglages ont pu changer. */
+        final Map<Kind, Boolean> allowed = new IdentityHashMap<>();
+        int here, blocked, outside, taken;
+        /** Quelqu'un se tient dans la case qu'on vient de regarder. */
+        boolean crowded;
         boolean worn;
 
         Bill(Means m) {
@@ -215,6 +235,7 @@ public final class Paste implements ZoneEditor.Edit {
         boolean put(int i, boolean last) {
             Kind put = blocks.kind[i];
             int x = corner[0] + blocks.x[i], y = corner[1] + blocks.y[i], z = corner[2] + blocks.z[i];
+            crowded = false;
             Room room = room(x, y, z, put);
             Kind half = null;
             int hx = x + put.partnerDx, hy = y + put.partnerDy, hz = z + put.partnerDz;
@@ -227,7 +248,10 @@ public final class Paste implements ZoneEditor.Edit {
                 switch (room) {
                     case HERE -> here++;
                     case OUT -> outside++;
-                    default -> blocked++;
+                    default -> {
+                        blocked++;
+                        taken += crowded ? 1 : 0;
+                    }
                 }
                 return true;
             }
@@ -264,7 +288,11 @@ public final class Paste implements ZoneEditor.Edit {
 
         private Room room(int x, int y, int z, Kind put) {
             Room room = zones.copier().room(look, world, m.area, banned, x, y, z, put, false);
-            return room == Room.FREE && put.tall() > 0 && ZoneManager.occupied(m.bodies, x, y, z) ? Room.BLOCKED : room;
+            if (room != Room.FREE) {
+                return room;
+            }
+            crowded = put.tall() > 0 && ZoneManager.occupied(m.bodies, x, y, z);
+            return crowded || !allowed.computeIfAbsent(put, zones.blocks::copyable) ? Room.BLOCKED : Room.FREE;
         }
 
         private void add(int x, int y, int z, Kind there, Kind put) {
@@ -288,13 +316,6 @@ public final class Paste implements ZoneEditor.Edit {
         return false;
     }
 
-    private static Copier.Look look(BlockBatch batch) {
-        return (x, y, z) -> {
-            int state = batch.peek(x, y, z);
-            return state == BlockBatch.UNKNOWN ? null : Kind.of(state);
-        };
-    }
-
     private Plan copy(Means m) {
         Bill bill = new Bill(m);
         List<Integer> waiting = new ArrayList<>();
@@ -315,13 +336,13 @@ public final class Paste implements ZoneEditor.Edit {
                 bill.put(i, true);
             }
         }
-        Report report = new Report(bill.here, bill.blocked, bill.outside, Model.sorted(bill.missing), bill.worn, false, model.size());
+        Report report = new Report(bill.here, bill.blocked, bill.outside, Model.sorted(bill.missing), bill.worn, false, model.size(), bill.taken);
         return ready(m, bill.batch, report, bill.before, bill.now, bill.before.size, null, null, Map.of(), Followers.Trip.none(bill.before, bill.now));
     }
 
     private Plan move(Means m) {
         BlockBatch batch = BlockBatch.of(world);
-        Copier.Look look = look(batch);
+        Copier.Look look = Copier.look(batch);
         Set<Material> banned = zones.config().getBannedCut();
         Copier.Read read = zones.copier().read(look, world, m.area, from.first(), from.last(), true, Integer.MAX_VALUE, m.followers, m.whole.states().keySet());
         Positions source = read.blocks();
@@ -357,7 +378,7 @@ public final class Paste implements ZoneEditor.Edit {
                 blocked++;
             }
         }
-        Report report = new Report(still ? n : 0, blocked, outside, Map.of(), n > m.limit, read.apart(), n);
+        Report report = new Report(still ? n : 0, blocked, outside, Map.of(), n > m.limit, read.apart(), n, 0);
         if (n == 0 || still || blocked + outside > 0 || n > m.limit || read.apart()) {
             return Plan.nothing(m, null, report);
         }
@@ -423,7 +444,7 @@ public final class Paste implements ZoneEditor.Edit {
         Map<ItemStack, Integer> items = new LinkedHashMap<>();
         price.forEach((item, amount) -> items.put(new ItemStack(item), amount));
         Done done = move != null ? move : new Done(ZoneEditor.Action.SET, m.island, before, now.kind, null, null, new BitSet());
-        return new Plan(m, null, batch, report, filled, blocks, items, drops, counts, now.chunks(), done, done.cells.keys(), trip);
+        return new Plan(m, null, batch, report, filled, blocks, items, drops, counts, now.chunks(), done, done.cells.keys(), trip, Fluids.around(Copier.look(batch), before, now));
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -465,8 +486,9 @@ public final class Paste implements ZoneEditor.Edit {
         zones.pockets.give(player, p.drops);
         zones.tally(island).add(p.counts);
         zones.occupied(island, world, p.chunks);
-        zones.remember(player, world, null, p.done, p.keys, more);
+        zones.new Memory(player, world, more).add(p.done, p.keys);
         zones.tell(player, world, p.trip);
+        zones.fluids.wake(world, p.wet);
         return new ZoneEditor.Result(ZoneEditor.Action.SET, p.blocks, 0, p.keys, stop, null);
     }
 

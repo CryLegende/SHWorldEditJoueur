@@ -17,7 +17,7 @@ import java.util.List;
 /** Les modèles que le joueur a gardés. Un clic en prend un en main ; un clic droit ouvre le sien, pour le renommer ou le supprimer. */
 final class ModelMenu implements InventoryHolder {
 
-    private static final int FIRST = 10, ROW = 7, BACK = 31;
+    private static final int FIRST = 10, ROW = 7, BACK = 40;
     private static final int TAKE = 11, RENAME = 13, DELETE = 15, BACK_ONE = 22;
     /** Un double clic ne confirme rien : il faut avoir eu le temps de lire (ticks). */
     private static final int SURE = 10;
@@ -39,10 +39,10 @@ final class ModelMenu implements InventoryHolder {
         this.session = session;
         this.saved = saved;
         this.one = one;
-        inventory = manager.plugin().getServer().createInventory(this, one == null ? 36 : 27, StickMenu.first(Message.icon(config, "stick-models-title")));
+        inventory = manager.plugin().getServer().createInventory(this, one == null ? 45 : 27, StickMenu.first(Message.icon(config, "stick-models-title")));
         for (int i = 0; i < inventory.getSize(); i++) {
             boolean inside = i > 9 && i < inventory.getSize() - 10 && i % 9 != 0 && i % 9 != 8;
-            inventory.setItem(i, StickMenu.pane(inside ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+            inventory.setItem(i, StickMenu.pane(config.getSticks(), inside));
         }
     }
 
@@ -82,7 +82,7 @@ final class ModelMenu implements InventoryHolder {
     }
 
     private ItemStack back() {
-        return StickMenu.icon(Material.PAPER, Message.icon(config, "stick-refill-back"), null);
+        return StickMenu.icon(config.getSticks().icon("back"), Message.icon(config, "stick-refill-back"), List.of());
     }
 
     private ItemStack icon(Models.Saved model, String lore) {
@@ -93,8 +93,8 @@ final class ModelMenu implements InventoryHolder {
 
     private void one() {
         inventory.setItem(TAKE, icon(one, "stick-model-take-lore"));
-        inventory.setItem(RENAME, StickMenu.icon(Material.NAME_TAG, Message.icon(config, "stick-model-rename-name"), Message.icon(config, "stick-model-rename-lore")));
-        inventory.setItem(DELETE, StickMenu.icon(Material.LAVA_BUCKET, Message.icon(config, "stick-model-delete-name"), Message.icon(config, sure ? "stick-model-delete-sure" : "stick-model-delete-lore")));
+        inventory.setItem(RENAME, StickMenu.icon(config.getSticks().icon("rename"), Message.icon(config, "stick-model-rename-name"), Message.icon(config, "stick-model-rename-lore")));
+        inventory.setItem(DELETE, StickMenu.icon(config.getSticks().icon("erase"), Message.icon(config, "stick-model-delete-name"), Message.icon(config, sure ? "stick-model-delete-sure" : "stick-model-delete-lore")));
         inventory.setItem(BACK_ONE, back());
     }
 
@@ -104,14 +104,14 @@ final class ModelMenu implements InventoryHolder {
             return;
         }
         if (slot == BACK) {
-            page(player);
-            StickMenu.open(manager, player, session);
+            manager.play(player, Cue.PAGE);
+            StickMenu.open(manager, player, session, true);
             return;
         }
         for (int i = 0; i < saved.size(); i++) {
             if (slot == slot(i)) {
                 if (right) {
-                    page(player);
+                    manager.play(player, Cue.PAGE);
                     ModelMenu menu = new ModelMenu(manager, session, saved, saved.get(i));
                     menu.one();
                     menu.show(player);
@@ -129,23 +129,23 @@ final class ModelMenu implements InventoryHolder {
             case RENAME -> {
                 if (!manager.names().ask(player, one.head().name(), name -> manager.models().rename(player.getUniqueId(), one.id(), name, () -> open(manager, player, session, null)))) {
                     Message.chat(config, "stick-model-old").send(player);
-                    no(player);
+                    manager.play(player, Cue.REFUSE);
                 }
             }
             case DELETE -> {
                 int tick = Bukkit.getCurrentTick();
                 if (sure && tick - askedAt >= SURE) {
-                    player.playSound(player, "minecraft:ui.button.click", 0.25f, 0.8f);
+                    manager.play(player, Cue.CANCEL);
                     manager.models().delete(player.getUniqueId(), one.id(), () -> open(manager, player, session, inventory));
                 } else if (!sure) {
                     sure = true;
                     askedAt = tick;
                     one();
-                    player.playSound(player, "minecraft:ui.button.click", 0.25f, 1);
+                    manager.play(player, Cue.CHOICE);
                 }
             }
             case BACK_ONE -> {
-                page(player);
+                manager.play(player, Cue.PAGE);
                 open(manager, player, session, inventory);
             }
             default -> {
@@ -160,7 +160,7 @@ final class ModelMenu implements InventoryHolder {
             }
             if (read == null || read.size() == 0) {
                 Message.chat(config, "stick-model-failed").send(player);
-                no(player);
+                manager.play(player, Cue.REFUSE);
                 return;
             }
             session.ask(player.getInventory().getHeldItemSlot(), () -> session.take(read));
@@ -170,13 +170,5 @@ final class ModelMenu implements InventoryHolder {
                 }
             });
         });
-    }
-
-    private static void page(Player player) {
-        player.playSound(player, "minecraft:item.book.page_turn", 0.8f, 1);
-    }
-
-    private static void no(Player player) {
-        player.playSound(player, "minecraft:entity.villager.no", 0.6f, 1);
     }
 }

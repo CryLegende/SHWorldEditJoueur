@@ -1,7 +1,9 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -36,9 +38,11 @@ final class UndoLedger<T> {
         final UUID owner;
         final UUID world;
         final T data;
-        /** Celle qu'elle continue : elle redevient la dernière quand celle-ci est défaite. Null : aucune. */
-        final Pose<T> before;
+        /** Celle qu'elle continue, ou ce qui se défait avec elle ({@link #join}) : elle redevient la dernière quand celle-ci est défaite. Null : aucune. Fil principal. */
+        Pose<T> before;
         private volatile long[] positions;
+        /** Où quelque chose s'est accroché à ses blocs depuis ({@link #hang}). */
+        private final Set<Long> hung = ConcurrentHashMap.newKeySet();
         /** Combien de fois le suivi de ses blocs est encore en retard. */
         private final AtomicInteger late = new AtomicInteger();
 
@@ -79,6 +83,21 @@ final class UndoLedger<T> {
         return pose;
     }
 
+    /**
+     * Des blocs partis à cause de la dernière pose, alors que le joueur ne les avait pas choisis : ils se défont juste après elle, et avant ce qu'elle continuait.
+     *
+     * @return null si elle n'est plus la dernière
+     */
+    Pose<T> join(Pose<T> pose, long[] positions, T data) {
+        if (lastOf.get(pose.owner) != pose) {
+            return null;
+        }
+        Pose<T> with = new Pose<>(ids.incrementAndGet(), pose.owner, pose.world, positions, data, pose.before);
+        pose.before = with;
+        follow(with, positions);
+        return with;
+    }
+
     /** Combien de blocs elle a, avec toutes celles qu'elle continue. */
     private int length(Pose<T> pose) {
         int n = 0;
@@ -95,15 +114,17 @@ final class UndoLedger<T> {
         }
     }
 
-    /** Ces blocs suivent ceux de cette pose : ils en font partie. Sans effet si elle n'est plus défaisable. */
-    void extend(Pose<T> pose, long[] positions) {
-        if (lastOf.get(pose.owner) != pose) {
-            return;
+    /** Ces blocs suivent ceux de cette pose : ils en font partie. Rend faux si elle n'est plus défaisable. */
+    boolean extend(Pose<T> pose, long[] positions) {
+        Pose<T> last = lastOf.get(pose.owner);
+        if (last != pose && (last == null || last.before != pose)) {
+            return false;
         }
         long[] before = pose.positions, all = Arrays.copyOf(before, before.length + positions.length);
         System.arraycopy(positions, 0, all, before.length, positions.length);
         pose.positions = all;
         follow(pose, positions);
+        return true;
     }
 
     private void follow(Pose<T> pose, long[] positions) {
@@ -151,6 +172,28 @@ final class UndoLedger<T> {
         Map<Long, Pose<T>> index = blocks.getOrDefault(pose.world, Map.of());
         long[] positions = pose.positions;
         return IntStream.range(0, positions.length - from).filter(i -> index.get(positions[from + i]) == pose).toArray();
+    }
+
+    /**
+     * Un joueur vient de mettre là un bloc qui demande un appui : si c'est celui d'une pose, il faudra le regarder quand elle se défera.
+     */
+    void hang(UUID world, int x, int y, int z) {
+        Map<Long, Pose<T>> index = blocks.get(world);
+        for (int[] d : index == null ? new int[0][] : Falls.AROUND) {
+            Pose<T> pose = index.get(Positions.pack(x + d[0], y + d[1], z + d[2]));
+            if (pose != null) {
+                pose.hung.add(Positions.pack(x, y, z));
+            }
+        }
+    }
+
+    /** Où quelque chose s'est accroché aux blocs de cette pose, ou de celles qu'elle continue. */
+    long[] hung(Pose<T> pose) {
+        Set<Long> all = new HashSet<>();
+        for (Pose<T> p = pose; p != null; p = p.before) {
+            all.addAll(p.hung);
+        }
+        return all.stream().mapToLong(Long::longValue).toArray();
     }
 
     /** Combien de blocs cette pose a encore à défaire. */

@@ -9,6 +9,7 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.ItemFrame;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
 
@@ -53,9 +55,10 @@ public final class Copier {
      * @param left  ceux qui restent là, du plus nombreux au moins nombreux
      * @param apart une partie est trop loin de tout joueur pour se lire
      * @param hung  pour un déplacement, cadres et tableaux accrochés à ces blocs : ils ne partiraient pas avec eux
+     * @param clear il y a dans la sélection du verre, de la glace ou de l'eau ({@link Kind#clear})
      */
-    public record Taken(Model model, int[] at, long[] cells, int total, Map<Left, Integer> left, boolean apart, int hung) {
-        static final Taken NOTHING = new Taken(new Model(0, 0, 0, new Positions(0)), new int[3], ZoneManager.NO_CELLS, 0, Map.of(), false, 0);
+    public record Taken(Model model, int[] at, long[] cells, int total, Map<Left, Integer> left, boolean apart, int hung, boolean clear) {
+        static final Taken NOTHING = new Taken(new Model(0, 0, 0, new Positions(0)), new int[3], ZoneManager.NO_CELLS, 0, Map.of(), false, 0, false);
     }
 
     /**
@@ -93,9 +96,28 @@ public final class Copier {
     public record Fit(int places, int here, int blocked, int outside, Map<Material, Integer> needs) {
     }
 
+    /**
+     * Ce qu'il reste à poser d'une copie commencée.
+     *
+     * @param cells   les cases libres qui attendent leur bloc ; {@code model} : ces blocs, comptés depuis le coin de la copie
+     * @param blocked ceux qui n'ont plus leur place : la case a un autre bloc, ou sort de l'île ou du monde
+     * @param needs   les objets qu'il faut pour ceux qui l'ont
+     * @param apart   une partie est trop loin de tout joueur pour se lire
+     */
+    public record Rest(long[] cells, Model model, int blocked, Map<Material, Integer> needs, boolean apart) {
+    }
+
     /** Un bloc du monde ou d'un lot, null là où rien ne se lit. */
     interface Look {
         Kind at(int x, int y, int z);
+    }
+
+    /** Dans un lot : le monde comme il sera une fois changé. */
+    static Look look(BlockBatch batch) {
+        return (x, y, z) -> {
+            int state = batch.peek(x, y, z);
+            return state == BlockBatch.UNKNOWN ? null : Kind.of(state);
+        };
     }
 
     enum Room {
@@ -171,7 +193,7 @@ public final class Copier {
     }
 
     /** Les blocs d'une sélection, à leur place dans le monde et dans l'état où ils se poseront ailleurs. */
-    record Read(Positions blocks, int total, Map<Left, Integer> left, boolean apart) {
+    record Read(Positions blocks, int total, Map<Left, Integer> left, boolean apart, boolean clear) {
 
         /** Les cases dont le bloc peut garder quelque chose. */
         long[] tiles() {
@@ -191,7 +213,7 @@ public final class Copier {
                     more.merge(new Left(kind.name(), null), 1, Integer::sum);
                 }
             }
-            return new Read(kept, kept.size, more, apart);
+            return new Read(kept, kept.size, more, apart, clear);
         }
     }
 
@@ -207,7 +229,7 @@ public final class Copier {
         Positions blocks = new Positions(256);
         Map<Left, Integer> left = new HashMap<>();
         int total = 0;
-        boolean apart = false;
+        boolean apart = false, clear = false;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int x = minX; x <= maxX; x++) {
@@ -216,6 +238,7 @@ public final class Copier {
                         apart = true;
                         continue;
                     }
+                    clear |= kind.clear;
                     long cell = ZoneEditor.pack(x, y, z);
                     // un générateur en recharge : sa case est vide, il part quand même
                     boolean follows = followers.has(cell);
@@ -250,7 +273,7 @@ public final class Copier {
                 }
             }
         }
-        return new Read(blocks, total, left, apart);
+        return new Read(blocks, total, left, apart, clear);
     }
 
     /** Il ne se prend pas. */
@@ -296,7 +319,7 @@ public final class Copier {
     static Taken taken(Read read, List<long[]> hung) {
         Positions b = read.blocks;
         if (b.size == 0 || read.total > b.size) {
-            return new Taken(Taken.NOTHING.model, new int[3], ZoneManager.NO_CELLS, read.total, read.left, read.apart, 0);
+            return new Taken(Taken.NOTHING.model, new int[3], ZoneManager.NO_CELLS, read.total, read.left, read.apart, 0, read.clear);
         }
         int[] min = {least(b.x, b.size), least(b.y, b.size), least(b.z, b.size)};
         Positions blocks = new Positions(b.size);
@@ -309,7 +332,7 @@ public final class Copier {
             sz = Math.max(sz, z + 1);
         }
         long[] cells = b.keys();
-        return new Taken(new Model(sx, sy, sz, blocks), min, cells, read.total, Model.sorted(read.left), read.apart, hung.isEmpty() ? 0 : falls(cells, hung));
+        return new Taken(new Model(sx, sy, sz, blocks), min, cells, read.total, Model.sorted(read.left), read.apart, hung.isEmpty() ? 0 : falls(cells, hung), read.clear);
     }
 
     /** Combien d'entre eux s'accrochent à l'une de ces cases. */
@@ -332,24 +355,55 @@ public final class Copier {
 
     /** Ce qui manque à ce joueur, toutes pages comprises, pour avoir tous ces objets : du plus au moins. Fil principal. */
     public Map<Material, Integer> lacks(Player player, Map<Material, Integer> needs) {
-        Stock worn = Stock.of(player, null);
-        Map<Material, Integer> lacks = new EnumMap<>(Material.class);
+        return lacks(needs, owned(player, needs));
+    }
+
+    /**
+     * Combien ce joueur a de chacun de ces objets. Ses autres pages ne s'ouvrent que pour ceux dont ce qu'il porte ne suffit pas. Fil principal.
+     *
+     * @param needs les objets, et combien il en faut : au-delà, le compte peut s'arrêter à ce qu'il porte
+     */
+    public Map<Material, Integer> owned(Player player, Map<Material, Integer> needs) {
+        Map<Material, Integer> owned = new HashMap<>();
+        if (needs.isEmpty()) {
+            return owned;
+        }
+        for (ItemStack slot : player.getInventory().getStorageContents()) {
+            if (slot != null && needs.containsKey(slot.getType()) && Stock.isPlain(slot)) {
+                owned.merge(slot.getType(), slot.getAmount(), Integer::sum);
+            }
+        }
         needs.forEach((item, n) -> {
-            ItemStack one = new ItemStack(item);
-            int has = worn.owned(one);
-            if (has < n && (has = zones.pockets.count(player, one)) < n) {
+            if (owned.getOrDefault(item, 0) < n) {
+                owned.put(item, zones.pockets.count(player, new ItemStack(item)));
+            }
+        });
+        return owned;
+    }
+
+    /** Ce qui manque pour avoir tout ça, avec ce qu'on a : du plus au moins. */
+    public static Map<Material, Integer> lacks(Map<Material, Integer> needs, Map<Material, Integer> owned) {
+        Map<Material, Integer> lacks = new HashMap<>();
+        needs.forEach((item, n) -> {
+            int has = owned.getOrDefault(item, 0);
+            if (has < n) {
                 lacks.put(item, n - has);
             }
         });
         return Model.sorted(lacks);
     }
 
+    /** Calcule cela sur un autre fil ; {@code then} le reçoit sur le fil principal, au tick suivant. */
+    public <T> void aside(Supplier<T> what, Consumer<T> then) {
+        aside("un calcul s'est arrêté", () -> {
+            T found = what.get();
+            zones.later(() -> then.accept(found));
+        });
+    }
+
     /** Ce qu'on voit de ce modèle ({@link Model#outside}), calculé sur un autre fil. */
     public void outside(Model model, Turn turn, int most, Consumer<List<Model.Piece>> then) {
-        zones.aside(() -> {
-            List<Model.Piece> pieces = model.turned(turn).outside(most);
-            zones.later(() -> then.accept(pieces));
-        });
+        aside(() -> model.turned(turn).outside(most), then);
     }
 
     // ------------------------------------------------------------------ poser
@@ -410,6 +464,65 @@ public final class Copier {
             Fit fit = new Fit(n[0], n[1], n[2], n[3], Model.sorted(needs));
             zones.later(() -> then.accept(fit));
         });
+    }
+
+    /** Lit, sur un autre fil, ce qu'il reste à poser de cette copie. {@code then} reçoit null si l'île du joueur n'est pas connue. */
+    public void rest(Player player, World world, Model model, Turn turn, int[] corner, Consumer<Rest> then) {
+        int[] a = zones.area(player, world);
+        if (a == null) {
+            zones.later(() -> then.accept(null));
+            return;
+        }
+        Area area = new Area(a[0], a[1], a[2], a[3]);
+        Set<Material> banned = zones.config().getBannedCut();
+        aside("la suite d'une copie n'a pas pu être lue", () -> {
+            Look look = Reader.of(world)::at;
+            Model whole = model.turned(turn);
+            Positions left = new Positions(256);
+            Map<Material, Integer> needs = new EnumMap<>(Material.class);
+            int blocked = 0;
+            boolean apart = false;
+            for (int i = 0; i < whole.blocks.size; i++) {
+                int x = corner[0] + whole.blocks.x[i], y = corner[1] + whole.blocks.y[i], z = corner[2] + whole.blocks.z[i];
+                Kind put = whole.blocks.kind[i];
+                boolean inside = y >= world.getMinHeight() && y < world.getMaxHeight() && area.contains(x, z);
+                Kind there = inside ? look.at(x, y, z) : null;
+                if (inside && there == null) {
+                    apart = true;
+                    continue;
+                }
+                switch (room(look, world, area, banned, x, y, z, put, false)) {
+                    case FREE -> {
+                        left.add(whole.blocks.x[i], whole.blocks.y[i], whole.blocks.z[i], put);
+                        if (put.cutItems > 0) {
+                            int price = put.cost(there);
+                            Blocks.paidWith(put).forEach(item -> needs.merge(item, price, Integer::sum));
+                        }
+                    }
+                    case HERE -> {
+                    }
+                    default -> blocked++;
+                }
+            }
+            long[] cells = new long[left.size];
+            for (int i = 0; i < cells.length; i++) {
+                cells[i] = ZoneEditor.pack(corner[0] + left.x[i], corner[1] + left.y[i], corner[2] + left.z[i]);
+            }
+            Rest rest = new Rest(cells, new Model(whole.sx, whole.sy, whole.sz, left), blocked, Model.sorted(needs), apart);
+            zones.later(() -> then.accept(rest));
+        });
+    }
+
+    /** Ce qu'on voit de ces cases, qui ont toutes ce bloc, comptées depuis ce coin ({@link Model#outside}). Calculé sur un autre fil. */
+    public void outside(long[] cells, BlockData block, int[] corner, int most, Consumer<List<Model.Piece>> then) {
+        aside(() -> {
+            Kind kind = Kind.of(block);
+            Positions blocks = new Positions(cells.length);
+            for (long c : cells) {
+                blocks.add(ZoneEditor.x(c) - corner[0], ZoneEditor.y(c) - corner[1], ZoneEditor.z(c) - corner[2], kind);
+            }
+            return new Model(0, 0, 0, blocks).outside(most);
+        }, then);
     }
 
     /**

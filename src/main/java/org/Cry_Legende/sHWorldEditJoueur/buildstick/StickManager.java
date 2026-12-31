@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import net.milkbowl.vault.economy.Economy;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
@@ -13,6 +14,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Fence;
 import org.bukkit.block.data.type.Stairs;
@@ -22,6 +24,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
@@ -37,6 +40,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,7 +79,11 @@ public final class StickManager implements Listener, BuildSticks {
     private final Map<UUID, Kept> kept = new ConcurrentHashMap<>();
     private final Set<UUID> toCheck = ConcurrentHashMap.newKeySet();
     private final FarChunks chunks;
+    private final PlayerFiles files;
     private final Models models;
+    private final SiteStore store;
+    /** Ceux dont les chantiers de la dernière fois se lisent encore. */
+    private final Set<UUID> loading = ConcurrentHashMap.newKeySet();
     private NameDialog names;
     /** Ceux dont le jeu vient de tout effacer, et jusqu'à quand attendre. */
     private final Map<UUID, Long> blind = new ConcurrentHashMap<>();
@@ -90,6 +98,8 @@ public final class StickManager implements Listener, BuildSticks {
         thread.setDaemon(true);
         return thread;
     });
+    /** Les étiquettes des autres que chacun a sous les yeux. À ce fil seulement. */
+    private final Map<UUID, List<ZoneDisplay>> theirs = new HashMap<>();
     /** Ce que le tick en cours demande à {@link #sights}. Fil principal, celui qui active les plugins. */
     private final List<Runnable> shown = new ArrayList<>();
     private final Thread main = Thread.currentThread();
@@ -104,22 +114,26 @@ public final class StickManager implements Listener, BuildSticks {
     public StickManager(SHWorldEditJoueur plugin, ZoneEditor editor) {
         this.plugin = plugin;
         this.editor = editor;
-        this.items = new StickItems(plugin);
+        this.items = new StickItems(plugin, this);
         this.shapes = new BlockShapes(plugin.getLogger());
         this.unseen = new NamespacedKey(plugin, "others_zones_off");
         this.chunks = new FarChunks(plugin);
-        this.models = new Models(plugin);
+        this.files = new PlayerFiles(plugin);
+        this.models = new Models(files);
+        this.store = new SiteStore(files);
     }
 
     public void start() {
         names = new NameDialog(plugin);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getPluginManager().registerEvents(items, plugin);
-        plugin.getServer().getPluginManager().registerEvents(new StickMenu.Clicks(), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new StickMenu.Clicks(this), plugin);
         PacketEvents.getAPI().getEventManager().registerListener(packets);
         items.convert();
+        store.clean(config().getSticks().sites.kept());
         for (Player player : Bukkit.getOnlinePlayers()) {
             toCheck.add(player.getUniqueId());
+            load(player.getUniqueId());
         }
         task = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
     }
@@ -134,9 +148,16 @@ public final class StickManager implements Listener, BuildSticks {
             // PacketEvents s'est arrêté avant nous
         }
         items.stop();
-        sessions.values().forEach(StickSession::close);
+        for (StickSession session : sessions.values()) {
+            try {
+                session.close();
+            } catch (RuntimeException | LinkageError e) {
+                // une panne chez l'un ne perd pas les chantiers des autres
+                plugin.getLogger().log(Level.SEVERE, "BuildStick : la séance de " + session.player().getName() + " s'est mal fermée", e);
+            }
+        }
         sessions.clear();
-        models.stop();
+        files.stop();
         if (names != null) {
             names.stop();
         }
@@ -174,6 +195,11 @@ public final class StickManager implements Listener, BuildSticks {
         return plugin.getConfigManager();
     }
 
+    /** Ce son, chez ce joueur seul. */
+    void play(Player player, Cue cue) {
+        config().getSticks().play(player, cue, 1, 1);
+    }
+
     ZoneEditor editor() {
         return editor;
     }
@@ -205,6 +231,41 @@ public final class StickManager implements Listener, BuildSticks {
 
     Models models() {
         return models;
+    }
+
+    SiteStore store() {
+        return store;
+    }
+
+    /** Ses chantiers de la dernière fois ne sont pas encore lus. */
+    boolean loading(Player player) {
+        return loading.contains(player.getUniqueId());
+    }
+
+    /** Ses chantiers de la dernière fois lui reviennent, même sans BuildStick en main. */
+    private void load(UUID id) {
+        if (loading.add(id)) {
+            store.load(id, config().getSticks().sites.kept(), copier(), found -> {
+                loading.remove(id);
+                Player player = Bukkit.getPlayer(id);
+                if (player != null && !found.isEmpty()) {
+                    session(player).sites().load(found);
+                }
+            });
+        }
+    }
+
+    /** Sa séance, qui commence s'il n'en a pas encore. Fil principal. */
+    private StickSession session(Player player) {
+        return sessions.computeIfAbsent(player.getUniqueId(), id -> {
+            Kept zone = kept.remove(id);
+            return new StickSession(this, player, zone == null || zone.until < System.currentTimeMillis() ? null : zone.plan);
+        });
+    }
+
+    /** Il a coupé les effets visuels : les zones des autres, et une partie des siennes. */
+    boolean fewer(Player player) {
+        return player.getPersistentDataContainer().has(unseen);
     }
 
     NameDialog names() {
@@ -247,15 +308,53 @@ public final class StickManager implements Listener, BuildSticks {
 
     /** {@code distance} : à combien de blocs de leurs yeux est ce qu'ils verraient. */
     List<Player> onlookers(Player builder, ToDoubleFunction<Location> distance) {
+        return beside(company(builder), distance);
+    }
+
+    /** Ceux qui peuvent voir ce que fait ce joueur, si loin que ce soit de l'endroit où il le fait. */
+    List<Player> company(Player builder) {
         List<Player> found = new ArrayList<>();
-        double most = config().getSticks().visible;
+        // au-delà, rien de ce qu'il fait d'ici ne se verrait de là-bas
+        double most = 4 * config().getSticks().visible;
+        double x = builder.getX(), z = builder.getZ();
         for (Player p : builder.getWorld().getPlayers()) {
-            if (p != builder && distance.applyAsDouble(p.getEyeLocation()) <= most && p.canSee(builder) && !blind.containsKey(p.getUniqueId())
+            if (p != builder && Math.abs(p.getX() - x) <= most && Math.abs(p.getZ() - z) <= most && p.canSee(builder) && !blind.containsKey(p.getUniqueId())
                 && !p.getPersistentDataContainer().has(unseen) && (p.hasPermission(ZONES) || plugin.getSsbHook().together(builder, p))) {
                 found.add(p);
             }
         }
         return found;
+    }
+
+    /** Parmi eux, ceux qui en sont assez près. */
+    List<Player> beside(List<Player> company, ToDoubleFunction<Location> distance) {
+        double most = config().getSticks().visible;
+        return company.isEmpty() ? company : company.stream().filter(p -> distance.applyAsDouble(p.getEyeLocation()) <= most).toList();
+    }
+
+    /** Il a maintenant cette étiquette d'un autre sous les yeux, ou ne l'a plus. Fil des aperçus. */
+    void reads(UUID reader, ZoneDisplay label, boolean seen) {
+        if (seen) {
+            theirs.computeIfAbsent(reader, id -> new ArrayList<>()).add(label);
+        } else {
+            theirs.computeIfPresent(reader, (id, all) -> all.remove(label) && all.isEmpty() ? null : all);
+        }
+    }
+
+    /** Les étiquettes des autres qu'il a sous les yeux. Fil des aperçus. */
+    List<ZoneDisplay> theirs(UUID reader) {
+        return theirs.getOrDefault(reader, List.of());
+    }
+
+    /** Celles qui se recouvrent chez ce joueur : les siennes passent d'abord. Fil des aperçus. */
+    void untangle(Player reader, List<PacketWrapper<?>> batch) {
+        StickSession session = sessions.get(reader.getUniqueId());
+        if (session != null) {
+            session.sight().untangle(batch);
+        } else {
+            Location eyes = reader.getEyeLocation();
+            Labels.untangle(eyes, Labels.nearest(eyes, theirs(reader.getUniqueId())), batch);
+        }
     }
 
     /** Il verra les zones des autres, ou non. Son choix reste sur lui. */
@@ -264,6 +363,10 @@ public final class StickManager implements Listener, BuildSticks {
             player.getPersistentDataContainer().remove(unseen);
         } else {
             player.getPersistentDataContainer().set(unseen, PersistentDataType.BYTE, (byte) 1);
+        }
+        StickSession session = sessions.get(player.getUniqueId());
+        if (session != null) {
+            session.sites().share();
         }
     }
 
@@ -327,6 +430,17 @@ public final class StickManager implements Listener, BuildSticks {
         return refill.on() && money() != null ? StickSettings.Refill.text(refill.unit(player::hasPermission)) : null;
     }
 
+    /** Le BuildStick de cette case, lu à l'instant, pose ce bloc à partir de maintenant. S'il l'a en main, ce qu'il montre suit. */
+    void choose(Player player, int slot, StickItems.Stick stick, Material block) {
+        StickSession session = sessions.get(player.getUniqueId());
+        if (session != null && session.stick() != null && player.getInventory().getHeldItemSlot() == slot) {
+            session.ask(slot, () -> session.choose(block));
+        } else {
+            player.getInventory().setItem(slot, items.choosing(stick, block));
+            play(player, Cue.BLOCK);
+        }
+    }
+
     /** Donne des BuildSticks de cette sorte. */
     public void give(Player player, String kind, int amount, int left) {
         items.give(player, config().getSticks().kinds.get(kind), amount, Math.clamp(left, 1, StickItems.MOST));
@@ -363,11 +477,9 @@ public final class StickManager implements Listener, BuildSticks {
                 continue;
             }
             Player player = Bukkit.getPlayer(id);
-            if (player == null || items.read(player.getInventory().getItemInMainHand()) == null) {
-                continue;
+            if (player != null && items.read(player.getInventory().getItemInMainHand()) != null) {
+                session(player);
             }
-            Kept zone = kept.remove(id);
-            sessions.put(id, new StickSession(this, player, zone == null || zone.until < System.currentTimeMillis() ? null : zone.plan));
         }
         if (!blind.isEmpty()) {
             long now = System.currentTimeMillis();
@@ -433,6 +545,7 @@ public final class StickManager implements Listener, BuildSticks {
         later(200, () -> {
             if (sessions.remove(id, session)) {
                 toCheck.add(id);
+                load(id);
             }
         });
     }
@@ -452,14 +565,21 @@ public final class StickManager implements Listener, BuildSticks {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onSlot(PlayerInventorySlotChangeEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
         if (event.getSlot() < 9 && (maybe(event.getNewItemStack()) || maybe(event.getOldItemStack()))) {
-            toCheck.add(event.getPlayer().getUniqueId());
+            toCheck.add(id);
+        }
+        StickSession session = sessions.get(id);
+        if (session != null) {
+            session.pockets();
         }
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        toCheck.add(event.getPlayer().getUniqueId());
+        UUID id = event.getPlayer().getUniqueId();
+        toCheck.add(id);
+        load(id);
     }
 
     @EventHandler
@@ -482,7 +602,7 @@ public final class StickManager implements Listener, BuildSticks {
         return maybe(item) && items.read(item) != null;
     }
 
-    /** Sa séance, null s'il n'a pas eu de BuildStick en main. */
+    /** Sa séance, null s'il n'a ni BuildStick ni chantier. */
     StickSession session(UUID id) {
         return sessions.get(id);
     }
@@ -495,21 +615,27 @@ public final class StickManager implements Listener, BuildSticks {
         }
         event.setCancelled(true);
         StickSession session = sessions.get(event.getPlayer().getUniqueId());
-        if (session != null) {
-            leftClick(session, event.getPlayer().getInventory().getHeldItemSlot());
+        // chez les autres, ses paquets l'ont déjà dit
+        if (session != null && !session.canHold()) {
+            leftClick(session, event.getClickedBlock(), event.getBlockFace());
         }
     }
 
-    /** Son clic gauche, de près ou de loin. De n'importe quel fil. */
-    void leftClick(StickSession session, int slot) {
+    /** Le clic gauche d'un jeu qui ne dit pas quand il relâche le bouton, de près ou de loin ; {@code block} null : dans le vide. De n'importe quel fil. */
+    void leftClick(StickSession session, Block block, BlockFace face) {
         if (!session.newLeftClick()) {
             return;
         }
         if (session.player().isSneaking()) {
-            session.ask(slot, () -> StickMenu.open(this, session.player(), session));
+            menu(session, session.hand());
         } else {
-            session.left(slot);
+            session.tap(block, face);
         }
+    }
+
+    /** Ouvre la fenêtre du BuildStick de cette case, ou dresse la zone qu'il dessine. De n'importe quel fil. */
+    void menu(StickSession session, int slot) {
+        session.ask(slot, session::key);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -539,7 +665,7 @@ public final class StickManager implements Listener, BuildSticks {
         }
         Player player = event.getPlayer();
         StickSession session = sessions.get(player.getUniqueId());
-        boolean refused = event.useInteractedBlock() == Event.Result.DENY;
+        boolean refused = event.useInteractedBlock() == Event.Result.DENY, free = event.useItemInHand() != Event.Result.DENY;
         if (session == null) {
             return;
         }
@@ -550,11 +676,15 @@ public final class StickManager implements Listener, BuildSticks {
             // il copie ou déplace une maison en visant sa porte : elle ne s'ouvre pas
             event.setUseInteractedBlock(Event.Result.DENY);
         }
-        int slot = player.getInventory().getHeldItemSlot();
-        if (refused) {
-            session.denied(slot);
-        } else {
-            session.press(slot, block, event.getBlockFace(), point.toVector());
+        // relu quand tous l'ont vu : un générateur, un spawner a pu prendre ce clic pour ouvrir son menu
+        session.press(player.getInventory().getHeldItemSlot(), block, event.getBlockFace(), point.toVector(), refused, () -> free && event.useItemInHand() == Event.Result.DENY);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onOpen(InventoryOpenEvent event) {
+        StickSession session = sessions.get(event.getPlayer().getUniqueId());
+        if (session != null) {
+            session.interrupted();
         }
     }
 }

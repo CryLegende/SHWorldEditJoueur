@@ -58,6 +58,21 @@ class UndoLedgerTest {
         assertEquals(0, ledger.trackedBlocks());
     }
 
+    /** Une torche posée contre un de ses blocs se regarde quand elle se défait ; une autre, plus loin ou contre une pose oubliée, non. */
+    @Test
+    void whatWasHungSinceIsKnown() {
+        UndoLedger.Pose<String> wall = place(ALICE, 0, 1), more = goOn(ALICE, 2);
+        ledger.hang(WORLD, 0, 65, 0);
+        ledger.hang(WORLD, 2, 64, 1);
+        ledger.hang(WORLD, 9, 64, 0);
+        ledger.hang(NETHER, 0, 63, 0);
+        assertArrayEquals(new long[]{Positions.pack(0, 65, 0), Positions.pack(2, 64, 1)}, java.util.Arrays.stream(ledger.hung(more)).sorted().toArray());
+        assertArrayEquals(new long[]{Positions.pack(0, 65, 0)}, ledger.hung(wall));
+        UndoLedger.Pose<String> other = place(ALICE, 5);
+        ledger.hang(WORLD, 1, 65, 0);
+        assertEquals(0, ledger.hung(other).length);
+    }
+
     /** Elle se défait en partant de la fin : ce qui est pris ne l'est qu'une fois, le début attend. */
     @Test
     void undoneInSlicesFromTheEnd() {
@@ -117,6 +132,38 @@ class UndoLedgerTest {
         UndoLedger.Pose<String> second = goOn(ALICE, 1, 2);
         assertArrayEquals(new int[]{0, 1}, take(second));
         assertArrayEquals(new int[]{0}, take(first));
+    }
+
+    /** Les torches d'un mur enlevé reviennent juste après lui, et avant ce qu'il continuait. */
+    @Test
+    void whatFellWithAPoseComesBackRightAfterIt() {
+        UndoLedger.Pose<String> first = place(ALICE, 0, 1), second = goOn(ALICE, 2);
+        UndoLedger.Pose<String> fell = ledger.join(second, places(3), "torche");
+        assertTrue(ledger.extend(fell, places(4)), "une canne à sucre tombe étage par étage");
+        assertSame(second, ledger.find(ALICE, 0));
+        assertNull(take(fell), "jamais avant le mur");
+        assertArrayEquals(new int[]{0}, take(second));
+        assertArrayEquals(new int[]{0, 1}, take(fell));
+        assertArrayEquals(new int[]{0, 1}, take(first));
+        assertEquals(0, ledger.trackedBlocks());
+        assertTrue(ledger.isEmpty());
+    }
+
+    /** Ce qui tombe d'une action déjà oubliée ne se défera pas tout seul, et s'oublie avec elle sinon. */
+    @Test
+    void whatFellIsForgottenWithItsPose() {
+        UndoLedger.Pose<String> old = place(ALICE, 0), last = place(ALICE, 1);
+        assertNull(ledger.join(old, places(2), "torche"));
+        UndoLedger.Pose<String> fell = ledger.join(last, places(3), "torche");
+        place(ALICE, 9);
+        assertNull(take(fell));
+        assertTrue(!ledger.extend(fell, places(4)));
+        assertEquals(1, ledger.trackedBlocks());
+        UndoLedger.Pose<String> wall = place(BOB, 5);
+        ledger.join(wall, places(6), "torche");
+        ledger.forget(BOB, wall.id);
+        assertNull(ledger.find(BOB, 0));
+        assertEquals(1, ledger.trackedBlocks());
     }
 
     @Test

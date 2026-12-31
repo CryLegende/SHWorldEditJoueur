@@ -53,10 +53,11 @@ final class PasteUndo implements ZoneEditor.Edit {
     private record Means(Island island, Area area, List<BoundingBox> bodies, int empty, Map<Material, Integer> partial, Followers followers, Whole whole) {
     }
 
+    /** {@code wet} : l'eau et la lave que cela réveille ({@link Fluids}). */
     private record Plan(Means means, Throwable failure, String refusal, BlockBatch batch, int start, ZoneEditor.Stop stop, LongSet filled, int blocks, Map<ItemStack, Integer> given,
-                        Map<Material, Integer> counts, long[] chunks, long[] keys, Followers.Trip trip) {
+                        Map<Material, Integer> counts, long[] chunks, long[] keys, Followers.Trip trip, long[] wet) {
         static Plan without(Means means, Throwable failure, String refusal, ZoneEditor.Stop stop) {
-            return new Plan(means, failure, refusal, null, 0, stop, null, 0, null, null, null, null, null);
+            return new Plan(means, failure, refusal, null, 0, stop, null, 0, null, null, null, null, null, null);
         }
     }
 
@@ -66,6 +67,15 @@ final class PasteUndo implements ZoneEditor.Edit {
         this.pose = pose;
         this.world = world;
         all = zones.undoable.size(pose);
+    }
+
+    @Override
+    public void prepare() {
+        zones.requireMainThread();
+        Island island = asked || done || !zones.undoable.followed(pose) ? null : zones.island(player);
+        if (island != null && zones.undoRefusal(player, world, island, pose) == null) {
+            ask(island);
+        }
     }
 
     @Override
@@ -324,7 +334,7 @@ final class PasteUndo implements ZoneEditor.Edit {
         Joints.connect(batch, now, now.size, i -> now.kind[i].joins);
         batch.prepare();
         counts.values().removeIf(amount -> amount == 0);
-        return new Plan(m, null, null, batch, start, stop, filled, blocks, items, counts, now.chunks(), before.keys(), trip);
+        return new Plan(m, null, null, batch, start, stop, filled, blocks, items, counts, now.chunks(), before.keys(), trip, Fluids.around(Copier.look(batch), before, now));
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -365,6 +375,7 @@ final class PasteUndo implements ZoneEditor.Edit {
             zones.occupied(island, world, p.chunks);
         }
         zones.tell(player, world, p.trip);
+        zones.fluids.wake(world, p.wet);
         return new ZoneEditor.Result(ZoneEditor.Action.SET, p.blocks, 0, p.keys, p.stop, null);
     }
 

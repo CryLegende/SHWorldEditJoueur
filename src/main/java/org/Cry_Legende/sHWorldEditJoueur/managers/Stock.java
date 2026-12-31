@@ -50,7 +50,7 @@ record Stock(Material[] types, int[] amounts, int empty, Pages pages) {
     private static final Map<Material, ItemStack> PLAIN = new ConcurrentHashMap<>();
 
     /** Ni nommé, ni enchanté, ni marqué. {@link ItemStack#hasItemMeta} le dirait aussi, mais en refaisant toute la fiche de l'objet : cinquante fois plus long. */
-    private static boolean isPlain(ItemStack item) {
+    static boolean isPlain(ItemStack item) {
         return item.isSimilar(PLAIN.computeIfAbsent(item.getType(), ItemStack::new));
     }
 

@@ -5,8 +5,8 @@ import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.Cry_Legende.socle.Voile;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,35 +20,49 @@ import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * La fenêtre d'un BuildStick (accroupi + clic gauche, ou n'importe quel clic tant qu'aucun bloc n'est choisi) : poser, remplacer ou enlever, le bloc à poser,
- * recharger, et défaire la dernière fois. Le joueur clique un bloc de son propre inventaire pour le choisir ; l'objet ne bouge pas. Qui a le droit de copier et de
- * déplacer a une rangée de plus.
+ * La fenêtre d'un BuildStick (touche F, ou un clic qui demande un bloc tant qu'aucun n'est choisi) : ce que fait le clic droit, le bloc à poser, les chantiers, la
+ * recharge, et défaire. Le joueur clique un bloc de son propre inventaire pour le choisir ; l'objet ne bouge pas. Qui a le droit de copier et de déplacer a une rangée de
+ * plus.
  */
 final class StickMenu implements InventoryHolder {
 
-    private static final int SET = 10, REPLACE = 11, REMOVE = 12, ZONE = 13, BLOCK = 14, REFILL = 15, UNDO = 16, COPY = 19, MOVE = 20, MODELS = 21, MIRROR = 23, SAVE = 24, DROP = 25;
+    /** « Défaire » est là où le jeu met la souris en ouvrant une fenêtre de cette taille : la touche F, puis un clic. */
+    private static final int SIZE = 45, SET = 10, REPLACE = 11, REMOVE = 12, BLOCK = 14, SITES = 15, REFILL = 16, COPY = 19, MOVE = 20, MODELS = 21, MIRROR = 23, SAVE = 24, DROP = 25, UNDO = 40;
+    /** Pendant combien de ticks « défaire » n'entend rien : le clic était parti avant que la fenêtre ne s'ouvre, ou c'est la suite de ceux qui l'ont ouverte. */
+    private static final int EARLY = 4, EARLY_CLICKS = 15;
+    private static final Map<Material, ItemStack> PANES = new ConcurrentHashMap<>();
 
     private final StickManager manager;
     private final ConfigManager config;
     private final StickSession session;
     private final Inventory inventory;
     private final boolean advanced;
+    private final int undoAt;
+    /** Il a fait son choix : elle se ferme, et ne sert qu'une fois. */
+    private boolean asked;
 
-    private StickMenu(StickManager manager, Player player, StickSession session) {
+    private StickMenu(StickManager manager, Player player, StickSession session, boolean clicked) {
         this.manager = manager;
         this.config = manager.config();
         this.session = session;
         advanced = manager.advanced(player);
-        inventory = manager.plugin().getServer().createInventory(this, advanced ? 36 : 27, first(Message.icon(config, session.lacksBlock() ? "stick-menu-title-none" : "stick-menu-title")));
+        undoAt = Bukkit.getCurrentTick() + (clicked ? EARLY_CLICKS : EARLY);
+        inventory = manager.plugin().getServer().createInventory(this, SIZE, first(Message.icon(config,
+            !session.lacksBlock() ? "stick-menu-title" : Lesson.carries(manager, player) ? "stick-menu-title-none" : "stick-menu-title-empty")));
     }
 
-    static void open(StickManager manager, Player player, StickSession session) {
-        StickMenu menu = new StickMenu(manager, player, session);
+    /** @param clicked un clic l'ouvre : d'autres suivent peut-être */
+    static void open(StickManager manager, Player player, StickSession session, boolean clicked) {
+        StickMenu menu = new StickMenu(manager, player, session, clicked);
         if (menu.draw(player)) {
             session.opened();
+            Voile.montrer(player);
             player.openInventory(menu.inventory);
             // ce que le BuildStick ne pose pas se voile dans l'inventaire du joueur
             if (player.getOpenInventory().getTopInventory().getHolder(false) == menu) {
@@ -67,26 +81,25 @@ final class StickMenu implements InventoryHolder {
         if (stick == null) {
             return false;
         }
-        for (int i = 0; i < inventory.getSize(); i++) {
-            boolean inside = i == ZONE || i == REFILL || i > 18 && i < 26;
-            inventory.setItem(i, pane(inside ? Material.GRAY_STAINED_GLASS_PANE : Material.BLACK_STAINED_GLASS_PANE));
+        for (int i = 0; i < SIZE; i++) {
+            boolean inside = i > 9 && i < 35 && i % 9 != 0 && i % 9 != 8;
+            inventory.setItem(i, pane(config.getSticks(), inside));
         }
-        WorkZone zone = session.zone();
-        StickSession.Rest rest = session.rest();
-        if (zone != null) {
-            zone(session.mode().key, zone.sizes(), zone.distance(WorkZone.eye(player.getEyeLocation())));
-        } else if (rest != null) {
-            zone("carry", rest.sizes(), rest.far());
+        int sites = session.sites().all().size();
+        if (sites > 0) {
+            List<Component> lore = new ArrayList<>(Message.icon(config, "stick-menu-sites-lore").with("amount", sites).lore());
+            lore.addAll(SiteMenu.lacks(config, session.sites().lacks()));
+            lore.addAll(Message.icon(config, session.sites().reachable() ? "stick-menu-sites-end" : "stick-menu-sites-end-elsewhere").lore());
+            inventory.setItem(SITES, icon(config.getSticks().icon("zone"), Message.icon(config, "stick-menu-sites-name").with("amount", sites), lore));
         }
         inventory.setItem(SET, mode(StickSession.Mode.SET));
         inventory.setItem(REPLACE, mode(StickSession.Mode.REPLACE));
         inventory.setItem(REMOVE, mode(StickSession.Mode.REMOVE));
-        ItemStack block = stick.block() == null ? icon(config.getSticks().icon("none"), "stick-menu-none", null, null) : icon(stick.block(), "stick-menu-chosen", stick.block(), null);
-        if (session.lacksBlock()) {
-            block.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
-        }
-        inventory.setItem(BLOCK, block);
-        inventory.setItem(UNDO, icon(config.getSticks().icon("undo"), "stick-menu-undo", null, session.canUndo() ? "stick-menu-undo-yes" : "stick-menu-undo-no"));
+        boolean lacks = session.lacksBlock();
+        inventory.setItem(BLOCK, stick.block() == null ? icon(config.getSticks().icon("none"), "stick-menu-none", null, null, lacks) : icon(stick.block(), "stick-menu-chosen", stick.block(), null, lacks));
+        boolean undoes = session.canUndo();
+        ItemStack undo = icon("undo", session.undoesSite() ? "stick-menu-undo-site" : "stick-menu-undo", undoes ? "stick-menu-undo-yes" : "stick-menu-undo-no");
+        inventory.setItem(UNDO, undoes ? undo : Voile.poser(player, undo.clone(), null));
         StickSettings.Refill refill = config.getSticks().refill;
         if (refill.on() && manager.money() != null) {
             inventory.setItem(REFILL, icon(config.getSticks().icon("refill"), Message.icon(config, "stick-menu-refill-name"),
@@ -96,65 +109,72 @@ final class StickMenu implements InventoryHolder {
             inventory.setItem(COPY, mode(StickSession.Mode.COPY));
             inventory.setItem(MOVE, mode(StickSession.Mode.MOVE));
             if (config.getSticks().advanced.saved() > 0) {
-                inventory.setItem(MODELS, icon(config.getSticks().icon("models"), "stick-menu-models", null, null));
+                inventory.setItem(MODELS, icon("models", "stick-menu-models", null));
             }
             Cargo cargo = session.cargo();
             if (cargo != null) {
-                if (cargo.pinned == null) {
-                    inventory.setItem(MIRROR, icon(config.getSticks().icon("mirror"), "stick-menu-mirror", null, null));
-                }
+                inventory.setItem(MIRROR, icon("mirror", "stick-menu-mirror", null));
                 if (config.getSticks().advanced.saved() > 0) {
-                    inventory.setItem(SAVE, icon(config.getSticks().icon("save"), "stick-menu-save", null, null));
+                    inventory.setItem(SAVE, icon("save", "stick-menu-save", null));
                 }
-                inventory.setItem(DROP, icon(config.getSticks().icon("drop"), "stick-menu-drop", null, null));
+                inventory.setItem(DROP, icon("drop", "stick-menu-drop", null));
             }
         }
         return true;
     }
 
-    /** Ce qui l'attend plus loin : sa zone, ou la suite d'une copie. */
-    private void zone(String key, String sizes, double far) {
-        String text = "stick-menu-zone-" + key;
-        inventory.setItem(ZONE, icon(config.getSticks().icon("zone"), Message.icon(config, text + "-name"),
-            Message.icon(config, "stick-menu-zone-lore").with("sizes", sizes).with("far", Common.number(Math.round(far))).with("choice", config.getText(text + "-choice"))));
-    }
-
     private ItemStack mode(StickSession.Mode mode) {
         boolean on = session.mode() == mode;
-        ItemStack icon = icon(config.getSticks().icon(mode.key), "stick-menu-" + mode.key, null, on ? "stick-menu-on" : "stick-menu-choose");
-        if (on) {
-            icon.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
-        }
-        return icon;
+        // le clic gauche enlève déjà : ici, il n'y a que la zone qui attend à changer
+        String choice = session.left(mode) ? session.converts() ? "stick-menu-left-zone" : "stick-menu-left" : on ? "stick-menu-on" : "stick-menu-choose";
+        return icon(config.getSticks().icon(mode.key), "stick-menu-" + mode.key, null, choice, on);
     }
 
-    private ItemStack icon(Material material, String key, Material block, String choice) {
-        Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice));
-        if (block != null) {
-            name.block("type", block);
-            lore.block("type", block);
-        }
-        return icon(material, name, lore);
+    private ItemStack icon(String image, String key, String choice) {
+        return icon(config.getSticks().icon(image), key, null, choice, false);
     }
 
-    /** {@code lore} null : rien sous le nom. */
+    /** Faite la première fois, puis gardée telle quelle : la fenêtre en prend une copie. */
+    private ItemStack icon(Material material, String key, Material block, String choice, boolean shines) {
+        String button = session.left(StickSession.Mode.REMOVE) ? "stick-left" : "stick-right";
+        return config.getSticks().ready.computeIfAbsent(key + ' ' + block + ' ' + choice + ' ' + button + ' ' + shines, k -> {
+            Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice)).with("button", config.getText(button));
+            if (block != null) {
+                name.block("type", block);
+                lore.block("type", block);
+            }
+            ItemStack icon = icon(material, name, lore);
+            if (shines) {
+                icon.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+            }
+            return icon;
+        });
+    }
+
     static ItemStack icon(Material material, Message name, Message lore) {
+        return icon(material, name, lore.lore());
+    }
+
+    static ItemStack icon(Material material, Message name, List<Component> lore) {
         ItemStack icon = ItemStack.of(material);
         icon.editMeta(meta -> {
             meta.displayName(first(name));
-            meta.lore(lore == null ? null : lore.lore());
+            meta.lore(lore);
             meta.addItemFlags(ItemFlag.values());
         });
         return Voile.net(icon);
     }
 
-    static ItemStack pane(Material material) {
-        ItemStack pane = ItemStack.of(material);
-        pane.editMeta(meta -> {
-            meta.displayName(Component.empty());
-            meta.setHideTooltip(true);
+    /** La même pour toutes les cases et tous les joueurs : la fenêtre en prend une copie. */
+    static ItemStack pane(StickSettings settings, boolean inside) {
+        return PANES.computeIfAbsent(settings.icon(inside ? "inside" : "frame"), m -> {
+            ItemStack pane = ItemStack.of(m);
+            pane.editMeta(meta -> {
+                meta.displayName(Component.empty());
+                meta.setHideTooltip(true);
+            });
+            return Voile.net(pane);
         });
-        return Voile.net(pane);
     }
 
     static Component first(Message message) {
@@ -163,6 +183,9 @@ final class StickMenu implements InventoryHolder {
     }
 
     private void click(InventoryClickEvent event, Player player) {
+        if (asked) {
+            return;
+        }
         if (event.getClickedInventory() == player.getInventory()) {
             ItemStack item = event.getCurrentItem();
             if (item == null || item.isEmpty()) {
@@ -170,7 +193,7 @@ final class StickMenu implements InventoryHolder {
             }
             if (!manager.editor().placeable(item)) {
                 Message.chat(config, "stick-menu-refused").send(player);
-                player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.6f, 1);
+                manager.play(player, Cue.REFUSE);
                 return;
             }
             Material material = item.getType();
@@ -181,26 +204,35 @@ final class StickMenu implements InventoryHolder {
             case SET -> finish(player, () -> session.change(StickSession.Mode.SET));
             case REPLACE -> finish(player, () -> session.change(StickSession.Mode.REPLACE));
             case REMOVE -> finish(player, () -> session.change(StickSession.Mode.REMOVE));
-            case ZONE -> {
-                if (session.zone() != null) {
-                    finish(player, session::fillFromHere);
-                } else if (session.rest() != null) {
-                    finish(player, session::putFromHere);
+            case SITES -> {
+                if (session.sites().all().isEmpty()) {
+                    return;
+                }
+                if (!event.isRightClick() && session.sites().reachable()) {
+                    finish(player, () -> session.resume(null));
+                } else {
+                    manager.play(player, Cue.PAGE);
+                    SiteMenu.open(manager, player, session);
                 }
             }
             case REFILL -> {
                 if (config.getSticks().refill.on() && manager.money() != null) {
                     session.ask(player.getInventory().getHeldItemSlot(), () -> {
                         if (player.getOpenInventory().getTopInventory() == inventory) {
-                            player.playSound(player, "minecraft:item.book.page_turn", 0.8f, 1);
+                            manager.play(player, Cue.PAGE);
                             RefillMenu.open(manager, player, session);
                         }
                     });
                 }
             }
             case UNDO -> {
+                if (Bukkit.getCurrentTick() < undoAt) {
+                    return;
+                }
                 if (session.canUndo()) {
                     finish(player, session::undo);
+                } else {
+                    manager.play(player, Cue.REFUSE);
                 }
             }
             default -> {
@@ -218,7 +250,7 @@ final class StickMenu implements InventoryHolder {
             case MOVE -> finish(player, () -> session.change(StickSession.Mode.MOVE));
             case MODELS -> {
                 if (saves) {
-                    player.playSound(player, "minecraft:item.book.page_turn", 0.8f, 1);
+                    manager.play(player, Cue.PAGE);
                     ModelMenu.open(manager, player, session, inventory);
                 }
             }
@@ -242,8 +274,10 @@ final class StickMenu implements InventoryHolder {
         }
     }
 
+
     /** La fenêtre se ferme, et on voit tout de suite ce qu'on a demandé. */
     private void finish(Player player, Runnable request) {
+        asked = true;
         session.ask(player.getInventory().getHeldItemSlot(), request);
         manager.later(1, () -> {
             if (player.getOpenInventory().getTopInventory() == inventory) {
@@ -252,17 +286,34 @@ final class StickMenu implements InventoryHolder {
         });
     }
 
-    /** Une fenêtre du BuildStick : celle-ci, la recharge ou les modèles. */
+    /** Une fenêtre du BuildStick : celle-ci, la recharge, les modèles ou les chantiers. */
     static boolean ours(Inventory inventory) {
         InventoryHolder holder = inventory.getHolder(false);
-        return holder instanceof StickMenu || holder instanceof RefillMenu || holder instanceof ModelMenu;
+        return holder instanceof StickMenu || holder instanceof RefillMenu || holder instanceof ModelMenu || holder instanceof SiteMenu;
     }
 
     /** L'oreille de toutes ces fenêtres. */
     static final class Clicks implements Listener {
 
+        private final StickManager manager;
+
+        Clicks(StickManager manager) {
+            this.manager = manager;
+        }
+
         @EventHandler(priority = EventPriority.LOW)
         public void onClick(InventoryClickEvent event) {
+            Inventory top = event.getView().getTopInventory();
+            if (event.getClick() == ClickType.SWAP_OFFHAND && ours(top) && event.getWhoClicked() instanceof Player player) {
+                // la touche qui l'a ouverte la referme
+                event.setCancelled(true);
+                manager.later(1, () -> {
+                    if (player.getOpenInventory().getTopInventory() == top) {
+                        player.closeInventory();
+                    }
+                });
+                return;
+            }
             if (event.getView().getTopInventory().getHolder(false) instanceof StickMenu menu) {
                 event.setCancelled(true);
                 if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() != null) {
@@ -274,6 +325,11 @@ final class StickMenu implements InventoryHolder {
                     menu.click(player, event.getRawSlot());
                 }
             } else if (event.getView().getTopInventory().getHolder(false) instanceof ModelMenu menu) {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() == event.getView().getTopInventory() && event.getClick() != ClickType.DOUBLE_CLICK) {
+                    menu.click(player, event.getRawSlot(), event.isRightClick());
+                }
+            } else if (event.getView().getTopInventory().getHolder(false) instanceof SiteMenu menu) {
                 event.setCancelled(true);
                 if (event.getWhoClicked() instanceof Player player && event.getClickedInventory() == event.getView().getTopInventory() && event.getClick() != ClickType.DOUBLE_CLICK) {
                     menu.click(player, event.getRawSlot(), event.isRightClick());

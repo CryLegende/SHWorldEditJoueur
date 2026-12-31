@@ -10,6 +10,7 @@ import org.Cry_Legende.sHWorldEditJoueur.hooks.SuperiorSkyblockHook;
 import org.Cry_Legende.sHWorldEditJoueur.listeners.PlacedBlocksListener;
 import org.Cry_Legende.sHWorldEditJoueur.managers.LogManager;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager;
+import org.Cry_Legende.socle.Rideau;
 import org.Cry_Legende.socle.Socle;
 import org.Cry_Legende.socle.VoileObjets;
 import org.bukkit.plugin.ServicePriority;
@@ -46,6 +47,8 @@ public final class SHWorldEditJoueur extends JavaPlugin {
     @Override
     public void onEnable() {
         Socle.demarrer(this);
+        // rien ne se dessine derrière un mur
+        Rideau.tirer(this);
 
         // 1. Initialisation de la configuration
         this.configManager = new ConfigManager(this);

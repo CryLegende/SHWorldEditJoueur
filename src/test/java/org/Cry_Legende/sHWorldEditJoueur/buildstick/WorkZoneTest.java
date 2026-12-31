@@ -143,6 +143,12 @@ class WorkZoneTest {
             WorkZoneTest.is(zone, x0, y0, z0, x1, y1, z1);
         }
 
+        /** Sa touche dresse la zone, ou la couche. */
+        Player flip() {
+            zone.flip();
+            return this;
+        }
+
         /** Relâché, il maintient de nouveau en visant ce point, puis regarde celui-là. */
         Grip pull(double[] a, double[] b) {
             zone.drop();
@@ -163,6 +169,142 @@ class WorkZoneTest {
 
     private static void is(WorkZone z, int x0, int y0, int z0, int x1, int y1, int z1) {
         assertArrayEquals(new int[] {x0, y0, z0, x1, y1, z1}, new int[] {z.min[0], z.min[1], z.min[2], z.max[0], z.max[1], z.max[2]}, Arrays.toString(z.min) + Arrays.toString(z.max));
+    }
+
+    // ------------------------------------------------------------------ en vol, au-dessus : une touche dresse le mur, ou le couche
+
+    /** Huit blocs au-dessus du sol, dix devant ce qu'il bâtit. */
+    private static Player flying(World world) {
+        return new Player(world, .5, 9, -2);
+    }
+
+    @Test
+    void uneLigneTraceeDeHautSeDresse() {
+        flying(floor()).press(3.5, 1, 6.5).look(-3.5, 1, 6.5).flip().look(-3.5, 4.5, 6.5).is(-4, 1, 6, 3, 4, 6);
+        // elle s'éloigne de lui, et se voit presque par la tranche
+        flying(floor()).press(-5.5, 1, 6.5).look(-5.5, 1, 16.5).flip().look(-5.5, 4.5, 16.5).is(-6, 1, 6, -6, 4, 16);
+        // exactement par la tranche : sa longueur ne bouge plus
+        flying(floor()).press(.5, 1, 4.5).look(.5, 1, 14.5).flip().look(.5, 5.5, 14.5).is(0, 1, 4, 0, 5, 14);
+    }
+
+    @Test
+    void leMurSuitLePlusLongCoteDUnRectangle() {
+        flying(floor()).press(3.5, 1, 6.5).look(-5.5, 1, 9.5).flip().look(-5.5, 4.5, 6.5).is(-6, 1, 6, 3, 4, 6);
+        flying(floor()).press(-5.5, 1, 6.5).look(-3.5, 1, 16.5).flip().look(-5.5, 3.5, 14.5).is(-6, 1, 6, -6, 3, 14);
+    }
+
+    @Test
+    void laToucheVautAussiAvantDAvoirRienTrace() {
+        flying(floor()).press(3.5, 1, 6.5).flip().look(-3.5, 4.5, 6.5).is(-4, 1, 6, 3, 4, 6);
+    }
+
+    @Test
+    void aussitotPresseeElleTientSousSonViseur() {
+        Player p = flying(floor()).press(3.5, 1, 6.5).look(-3.5, 1, 6.5).flip();
+        p.zone.draw(p.eye, p.at, p.world);
+        assertTrue(p.zone.upright());
+        p.is(-4, 1, 6, 3, 1, 6);
+    }
+
+    @Test
+    void presseeDeNouveauElleSeRecouche() {
+        Player p = flying(floor()).press(3.5, 1, 6.5).look(-3.5, 1, 6.5).flip().look(-3.5, 4.5, 6.5).flip().look(-3.5, 1, 8.5);
+        p.is(-4, 1, 6, 3, 1, 8);
+        assertFalse(p.zone.upright());
+        // au sol aussi, le mur que son regard vient de dresser se couche, et le reste même s'il regarde au loin
+        p = new Player(field(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 4.5, 5.5);
+        assertTrue(p.zone.upright());
+        p.flip().look(4.5, 1, 9.5).is(-4, 1, 5, 4, 1, 9);
+        p.look(4.5, 6, 20);
+        assertFalse(p.zone.upright());
+    }
+
+    @Test
+    void duHautDUnMurAEnleverElleDescend() {
+        World world = floor().with(-6, 1, 8, 6, 4, 8);
+        Player p = flying(world).mode(Place.IN).press(3.5, 5, 8.5).look(-3.5, 5, 8.5);
+        p.is(-4, 4, 8, 3, 4, 8);
+        p.flip().look(-3.5, 1.5, 8).is(-4, 1, 8, 3, 4, 8);
+        // il regarde de nouveau le dessus : la rangée du haut seulement
+        p.look(-3.5, 5, 8.5).is(-4, 4, 8, 3, 4, 8);
+    }
+
+    /** Un mur de sept blocs, haut de trois, cliqué par son bout : il s'allonge dans son plan, du rang cliqué à celui qu'il vise, d'où qu'il le voie. */
+    @Test
+    void duBoutDUnMurElleLeProlongeDebout() {
+        for (World w : List.of(floor().with(0, 1, 8, 6, 3, 8), new World().with(0, 1, 8, 6, 3, 8))) {
+            for (double[] from : new double[][] {{-3, 7, 0}, {-3, 12, 5}, {-8, 4, 3}, {-1, 5, 2}, {-3, 7, 17}}) {
+                for (int[] rows : new int[][] {{1, 3}, {3, 1}, {3, 5}, {2, 2}, {1, 1}, {3, 3}}) {
+                    for (int end : new int[] {-6, -2, -1}) {
+                        Player p = new Player(w, from[0], from[1], from[2]).press(0, rows[0] + .5, 8.5).look(end + .5, rows[1] + .5, 8.5);
+                        p.is(end, Math.min(rows[0], rows[1]), 8, -1, Math.max(rows[0], rows[1]), 8);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void auBoutDUnMurLeSolDevantLuiEstSonPied() {
+        World w = floor().with(0, 1, 8, 6, 3, 8);
+        new Player(w, -3, 7, 0).press(0, 3.5, 8.5).look(-5.5, 1, 8.4).is(-6, 1, 8, -1, 3, 8);
+        new Player(w, -3, 7, 0).press(0, 3.5, 8.5).look(-5.5, 1, 7.4).is(-6, 1, 8, -1, 3, 8);
+        // bien plus près de lui, ce n'est plus ce mur qu'il montre : un plancher à la hauteur du bloc cliqué
+        Player p = new Player(w, -3, 7, 0).press(0, 3.5, 8.5).look(-5.5, 4, 3.5);
+        p.is(-6, 3, 3, -1, 3, 8);
+        assertFalse(p.zone.upright());
+    }
+
+    @Test
+    void auBoutDUnMurSaToucheLeCouchePuisLeRedresse() {
+        World w = floor().with(0, 1, 8, 6, 3, 8);
+        // le long du sol d'abord : une rangée n'est pas encore un mur, sa touche la dresse
+        Player p = new Player(w, -3, 7, 0).press(0, 1.5, 8.5).look(-5.5, 1, 8.5);
+        assertFalse(p.zone.upright());
+        p.flip().look(-5.5, 3.5, 8.5).is(-6, 1, 8, -1, 3, 8);
+        p = new Player(w, -3, 7, 0).press(0, 1.5, 8.5).look(-5.5, 3.5, 8.5);
+        assertTrue(p.zone.upright());
+        p.flip().look(-5.5, 1, 5.5).is(-6, 1, 5, -1, 1, 8);
+        p.flip().look(-5.5, 3.5, 8.5).is(-6, 1, 8, -1, 3, 8);
+        // plus large que longue, elle se redresse quand même dans le plan de ce mur
+        p = new Player(w, -3, 7, 0).press(0, 3.5, 8.5).look(-4.5, 4, 2.5);
+        p.is(-5, 3, 2, -1, 3, 8);
+        p.flip().look(-5.5, 1.5, 8.5).is(-6, 1, 8, -1, 3, 8);
+    }
+
+    @Test
+    void auBoutDUnMurIlTourneLeCoin() {
+        World w = floor().with(0, 1, 8, 6, 3, 8);
+        new Player(w, -3, 7, 0).press(0, 3.5, 8.5).look(-.5, 1, 4.5).is(0, 1, 4, 0, 3, 7);
+    }
+
+    @Test
+    void uneFenetreSeBoucheDepuisSonMontantVuDEnHaut() {
+        World w = floor().with(-5, 1, 7, 5, 5, 7).without(-1, 2, 7, 1, 4, 7);
+        new Player(w, .5, 6, 0).press(-1, 2.5, 7.4).look(2.0, 4.5, 7.4).is(-1, 2, 7, 1, 4, 7);
+        new Player(w, .5, 6, 0).press(-1, 4.5, 7.4).look(2.0, 2.5, 7.4).is(-1, 2, 7, 1, 4, 7);
+        // le rebord d'en bas
+        new Player(w, .5, 6, 0).press(-1, 4.5, 7.4).look(1.5, 2, 7.2).is(-1, 2, 7, 1, 4, 7);
+    }
+
+    /** Debout sur le mur, il se penche à son bout et regarde devant lui : une rangée de plus sous ses pieds, pas un mur. */
+    @Test
+    void duHautDUnMurIlSAvanceAuDessusDuVide() {
+        World w = floor().with(0, 1, 8, 6, 3, 8);
+        for (double z : new double[] {8.3, 8.5, 8.7}) {
+            new Player(w, -.25, 4, z).press(0, 3.5, 8.5).look(-6.5, 4, 8.5).is(-7, 3, 8, -1, 3, 8);
+        }
+    }
+
+    /** Ni un pilier, ni une rangée posée au sol, ni l'angle d'une maison ne sont le bout d'un mur. */
+    @Test
+    void ceQuiNEstPasLeBoutDUnMurSeDessineCommeAvant() {
+        World row = floor().with(0, 1, 8, 6, 1, 8);
+        new Player(row, -3, 7, 0).press(0, 1.5, 8.5).look(-5.5, 1, 10.5).is(-6, 1, 8, -1, 1, 10);
+        World house = floor().with(0, 1, 8, 6, 3, 8).with(0, 1, 8, 0, 3, 14);
+        new Player(house, -3, 7, 0).press(0, 1.5, 8.5).look(-5.5, 1, 10.5).is(-6, 1, 8, -1, 1, 10);
+        World pillar = floor().with(0, 1, 8, 0, 4, 8);
+        new Player(pillar, -3, 7, 0).press(0, 1.5, 8.5).look(-5.5, 1, 10.5).is(-6, 1, 8, -1, 1, 10);
     }
 
     // ------------------------------------------------------------------ des sols
@@ -838,6 +980,7 @@ class WorkZoneTest {
                 if (h.nextInt(4) == 0) look = to(new double[3], h.nextGaussian(), h.nextGaussian(), h.nextGaussian());
                 else look = to(new double[3], look[0] + h.nextGaussian() * .2, look[1] + h.nextGaussian() * .2, look[2] + h.nextGaussian() * .2);
                 if (h.nextInt(12) == 0) look = new double[] {0, h.nextBoolean() ? 1 : -1, 0};
+                if (h.nextInt(8) == 0) z.flip();
                 for (int r = 0; r < 1 + h.nextInt(4); r++) z.draw(eye, look, w);
                 bounds(z, l, at);
             }

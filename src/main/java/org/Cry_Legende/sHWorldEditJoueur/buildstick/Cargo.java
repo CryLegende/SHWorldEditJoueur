@@ -23,10 +23,6 @@ final class Cargo {
     final int ground;
 
     Turn turn = Turn.NONE;
-    /** Son coin s'il ne suit plus le regard : il lui manquait des objets, et la suite se posera là. */
-    int[] pinned;
-    /** Une partie est posée là : la suite s'y ajoute, et tout se défait ensemble. */
-    boolean begun;
     /** Son regard quand il l'a pris, ou vient de le poser : tant qu'il n'a pas bougé, le modèle reste à ce coin. Rien ne saute devant ses yeux. */
     private Location still;
     private int[] at;
@@ -54,13 +50,13 @@ final class Cargo {
         return from != null;
     }
 
-    Carried carried(World world, double reach, int veil) {
+    Carried carried(World world, double reach, Look look) {
         int[] lifted = null;
         if (moves()) {
             int[] low = from.taken().at();
             lifted = new int[] {low[0], low[1], low[2], low[0] + model.sx - 1, low[1] + model.sy - 1, low[2] + model.sz - 1};
         }
-        return new Carried(world, width(), model.sy, depth(), ground, reach, pinned != null ? pinned : still != null ? at : null, lifted, veil);
+        return new Carried(world, width(), model.sy, depth(), ground, reach, still != null ? at : null, lifted, look);
     }
 
     private int width() {

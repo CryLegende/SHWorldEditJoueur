@@ -5,31 +5,53 @@
 # Un BuildStick change des blocs sur l'île du joueur, sans prix : chaque bloc changé l'use d'un point. Les blocs viennent de
 # l'inventaire du joueur (autres pages comprises) ou y retournent.
 #
-# Ce que fait un joueur :
+# Ce que fait un joueur. Les gestes sont ceux du mode créatif, et aucun ne demande de s'accroupir : un BuildStick sert presque toujours en vol.
 #   Clic droit                  Poser : met son bloc contre la face visée, comme à la main, jusqu'à « reach » blocs de distance.
-#                               Remplacer : met son bloc à la place du bloc visé. Enlever : prend le bloc visé.
-#   Clic droit maintenu         Dessine une zone, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher : elle
-#                               le suit. Poser n'y remplit que les cases libres, remplacer n'y change que les blocs déjà là. La zone
-#                               attend ensuite un clic, même s'il n'a pas encore les blocs.
-#   Clic droit                  Une zone attend : la remplit (ou la vide), où qu'il regarde. S'il manque des blocs, elle attend la suite.
+#                               Remplacer, s'il l'a choisi dans la fenêtre : met son bloc à la place du bloc visé.
+#   Clic gauche                 Enlève le bloc visé, quel que soit le geste choisi, même sans bloc choisi.
+#   Maintenir l'un ou l'autre   À partir de 0,2 s, dessine une zone, à remplir ou à vider, du bloc visé jusqu'où il regarde. Relâché avant, c'est un clic, où que
+#                               son regard soit déjà parti. Pour une grande zone, il avance sans relâcher : elle le suit. Poser n'y remplit que les cases libres, remplacer n'y change que les blocs déjà là. La zone attend ensuite un
+#                               clic, même s'il n'a pas encore les blocs.
+#   Une zone attend             Le bouton qui l'a dessinée la remplit (ou la vide), où qu'il regarde ; l'autre l'annule. Ce qu'il ne peut pas finir devient un
+#                               chantier. Choisir un autre bloc ne la change pas : il est pour la suite. Le choisir encore, juste après, l'y met aussi.
 #   Maintenu sur la zone        L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et
 #                               d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, elle monte jusqu'au ciel s'il lève les yeux,
 #                               descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux.
-#   Clic gauche                 Passe de « poser » à « remplacer », puis « enlever ». Tant qu'une zone attend, il l'efface.
-#   Accroupi + clic gauche      Ouvre la fenêtre : poser, remplacer ou enlever, choisir le bloc, recharger, défaire la dernière fois, et remplir
-#                               de loin la zone qui l'attend ailleurs sur son île.
+#   Clic molette                Le bloc visé devient celui qu'il pose, même s'il n'en a pas. Rien ne bouge dans son inventaire.
+#   Touche F                    Ouvre la fenêtre, et la referme : remplacer au lieu de poser, choisir le bloc, recharger, voir ses chantiers, et défaire, déjà sous
+#                               la souris. Pendant qu'il dessine, elle dresse la zone en mur, ou la couche.
+#   Un bloc posé à la souris    Sur le BuildStick, dans son inventaire : c'est celui qu'il pose. Aucun n'est pris, et la pile retourne à sa place.
+#
+# Un joueur Bedrock ou un jeu d'avant la 1.21.2 ne disent pas quand un bouton est relâché. Chez eux, accroupi + clic droit commence une zone et un clic droit la
+# finit ; un clic gauche, pendant ce temps, la dresse ou la couche. « Enlever » se choisit dans la fenêtre pour vider une zone, et accroupi + clic gauche ouvre la
+# fenêtre : Bedrock n'a pas de touche F.
+#
+# Les chantiers (voir sites). Ce qu'il ne peut pas finir tout de suite, une zone ou une copie, reste visible à sa place, ses blocs à venir en petit, avec ce qui
+# lui manque : même sans BuildStick en main, même après une déconnexion ou un redémarrage. Il en a plusieurs à la fois, chacun avec son bloc.
+#   Une zone qu'il clique sans avoir les blocs, qu'il n'a pas remplie en en dessinant une autre, ou dont il s'éloigne, devient un chantier aussi. S'il la redessine
+#   seulement mieux placée, avec le même bloc, la première s'efface.
+#   Clic en le visant           Le bouton qui l'a dessiné le continue avec ce qu'il a, quel que soit le bloc choisi ; l'autre l'efface, ce qui est déjà bâti reste, et
+#                               « Défaire » le remet. Avec « Remplacer » et un autre bloc choisi, le premier lui donne ce bloc.
+#   Maintenu en le visant       Dessine une zone contre ses blocs à venir, comme s'ils étaient déjà là : un mur sur un sol qui n'est pas encore posé.
+#   La fenêtre                  Les continue tous d'où il est, même de l'autre bout de son île, et dit ce qui manque en tout.
+# Ce qui s'y bâtit à la main compte : un chantier fini s'efface seul.
+#
+# Ce qui ne tenait qu'aux blocs enlevés, remplacés ou déplacés (torches, rails, tapis, portes, plantes) part avec eux dans son inventaire, sans user l'outil, et
+# « Défaire » le remet. Le sable, le gravier et les blocs interdits à l'outil restent où ils sont.
 #
 # Copier et déplacer sont deux gestes de plus dans la fenêtre, pour qui y a droit (voir advanced). Le joueur dessine une zone autour de ce qui est
 # bâti, et un clic droit lui met ces blocs au bout du BuildStick :
-#   Clic droit                  Les pose là où il regarde. Copiés, ils se paient avec les blocs de son inventaire, et s'il en manque la copie attend la
-#                               suite sur place. Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
+#   Clic droit                  Les pose là où il regarde. Copiés, ils se paient avec les blocs de son inventaire, et s'il en manque la suite devient un
+#                               chantier. Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
 #   Clic gauche                 Les tourne d'un quart de tour. La fenêtre les retourne comme dans un miroir, les enregistre dans ses modèles ou les lâche.
+#                               Sans rien au bout du BuildStick, il annule la zone, puis revient à « poser ».
 # Coffres, panneaux, machines et blocs interdits (config.yml) restent où ils sont. Les cadres et les tableaux d'un mur se décrochent avant
 # de le déplacer. Tout se défait comme une zone.
 #
-# La première fois, ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, ouvrir la fenêtre.
+# La première fois, ces gestes s'apprennent un par un, au viseur : choisir son bloc, dessiner une zone, la remplir, enlever, ouvrir la fenêtre. Qui s'en servait
+# avant que le clic gauche n'enlève n'apprend que les deux derniers.
 #
-# Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, avec son pseudo et ce qu'il fait.
+# Les autres membres de l'île (coop compris) et le staff voient sa zone et ses chantiers tant qu'il a son BuildStick en main, avec son pseudo et ce qu'il fait.
 #
 # Où va une zone : son coin est toujours là où le joueur regarde. Un bloc plein arrête son regard, et la zone avec lui.
 #   Il regarde le sol     Elle est à plat, même s'il regarde plus loin qu'elle ne porte. S'il manque des blocs au niveau du bloc cliqué
@@ -42,16 +64,16 @@
 #                         plafond vu de l'intérieur, un mur à allonger par son bout.
 # L'herbe, les fleurs et les torches n'arrêtent pas le regard. Tapis et torches vont toujours par-dessus, seulement où ils tiennent.
 #
-# Le bloc se choisit dans la fenêtre, d'un clic sur un bloc de son inventaire, et reste écrit sur l'objet. Tant qu'il n'y en a pas,
-# n'importe quel clic l'ouvre. Il se pose dans le sens où le joueur le poserait à la main ; un escalier ou une bûche continue le sens
+# Dans la fenêtre, le bloc se choisit d'un clic sur un bloc de son inventaire. Il reste écrit sur l'objet. Tant qu'il n'y en a pas,
+# un clic droit l'ouvre. Il se pose dans le sens où le joueur le poserait à la main ; un escalier ou une bûche continue le sens
 # de celui qu'il vise, et une rangée d'escaliers ou de fours se tourne en travers de sa longueur. Une dalle complète la même dalle, et une
 # zone haute de plusieurs blocs se remplit de dalles entières.
 #
 # Le joueur qui se tient dans sa zone monte sur ses blocs (trois au plus, s'il a la place) ; les autres joueurs ne sont jamais emmurés.
 # Défaire remet toute la zone, même remplie en plusieurs clics.
 #
-# Une zone n'est jamais perdue : elle attend le joueur s'il change d'objet, de monde ou se déconnecte, et il la revoit dès qu'il
-# revient près d'elle avec un BuildStick en main. Elle est oubliée au redémarrage du serveur.
+# Une sélection à copier ou à déplacer attend le joueur s'il change d'objet, de monde ou se déconnecte (keep-minutes), et il la revoit dès qu'il revient près
+# d'elle avec un BuildStick en main. Elle est oubliée au redémarrage du serveur.
 #
 # Ce qu'on a le droit d'en faire est dans config.yml : privilège d'île, blocs interdits, objets rendus, délai pour défaire. Les textes sont dans messages.yml, les blocs changés dans le journal du plugin.
 #
@@ -69,7 +91,7 @@
 #               payer sa recharge au prix de ce groupe (refill.group-prices) ; shworldeditjoueur.zones, voir les zones de tous les joueurs
 #               (staff) ; shworldeditjoueur.advanced, copier et déplacer quand ce n'est pas ouvert à tous (advanced.open).
 #
-# Les modèles des joueurs sont dans models/, un dossier par joueur.
+# Les modèles des joueurs sont dans models/, un dossier par joueur ; leurs chantiers dans sites/, un fichier par joueur.
 
 # La clé est l'id écrit sur les objets donnés : ne la changez pas pour un BuildStick qui circule déjà.
 #   blocks       Blocs que change un BuildStick neuf.
@@ -87,9 +109,11 @@ sticks:
       - "&r"
       - "&8&m------------------------------"
       - "&7• &fClic droit &7: poser contre le bloc visé"
-      - "&7• &fMaintenir &7: dessiner une zone"
-      - "&7• &fClic gauche &7: poser, remplacer, enlever"
-      - "&7• &fAccroupi + clic gauche &7: choisir, recharger, défaire"
+      - "&7• &fClic gauche &7: enlever le bloc visé"
+      - "&7• &fMaintenir l'un ou l'autre &7: une zone"
+      - "&7• &fClic molette &7: choisir le bloc visé"
+      - "&7• &fTouche F &7: le menu &8(Bedrock : accroupi + clic gauche)"
+      - "&7• &fUn bloc posé dessus &7: c'est celui qu'il pose"
       - "&7• &fPosé sur un autre &7: leurs blocs s'additionnent"
       - "&8&m------------------------------"
 
@@ -109,10 +133,20 @@ zone:
   # gardent quelque chose (coffres, panneaux, têtes...) changent un par un : temps, en millisecondes par tick, que ceux de tous les
   # joueurs prennent ensemble au serveur. Un tick en dure 50, à partager avec tout le reste du jeu.
   work-ms: 0.3
-  # Le joueur revoit sa zone quand il en est à moins de ce nombre de blocs. Les membres de son île et le staff la voient d'aussi loin.
+  # Le joueur voit sa zone et ses chantiers quand il en est à moins de ce nombre de blocs. Les membres de son île et le staff les voient d'aussi loin.
   visible-distance: 48
-  # Minutes pendant lesquelles la zone d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
+  # Minutes pendant lesquelles la sélection à copier ou à déplacer d'un joueur déconnecté est gardée (0 : oubliée tout de suite).
   keep-minutes: 120
+
+# Les chantiers : ce qu'un joueur n'a pas fini, zone ou copie, reste visible jusqu'à ce qu'il le finisse ou l'efface.
+sites:
+  # Combien il peut en avoir à la fois (14 au plus).
+  max: 10
+  # Jours pendant lesquels un chantier auquel il ne touche plus est gardé (0 : sans fin).
+  keep-days: 7
+  # Blocs à venir qu'il en voit, tous chantiers ensemble (0 : seulement leur cadre). S'il y en a plus, les blocs pareils qui se touchent n'en font qu'un. Un joueur
+  # Bedrock, ou qui a coupé les effets visuels, en voit 120 au plus.
+  pieces: 600
 
 # Copier et déplacer des blocs, et garder ses copies.
 advanced:
@@ -142,7 +176,64 @@ refill:
     - 50000
     - 100000
 
-# Les icônes de la fenêtre. zone : remplir de loin celle qui attend. none : quand aucun bloc n'est choisi. Les six dernières servent à copier et à déplacer.
+# Les couleurs de ce qu'il dessine.
+#   veil    Le voile de la zone qu'il dessine : sa couleur, puis à quel point il cache ce qui est derrière, en % (0 : pas de voile).
+#   edges   Le bloc dont sont faits les traits de son chantier, ou du modèle qu'il tient. Eux n'ont jamais de voile : il cacherait le verre, la glace et l'eau.
+#   glass   Le verre qui couvre un bloc à enlever, à remplacer ou à prendre.
+colors:
+  set:
+    veil: "#60E07C 28"
+    edges: LIME_CONCRETE
+  replace:
+    veil: "#5AB4FF 28"
+    edges: LIGHT_BLUE_CONCRETE
+    glass: LIGHT_BLUE_STAINED_GLASS
+  remove:
+    veil: "#FF9A3C 35"
+    edges: ORANGE_CONCRETE
+    glass: ORANGE_STAINED_GLASS
+  copy:
+    veil: "#B57BFF 31"
+    edges: PURPLE_CONCRETE
+    glass: PURPLE_STAINED_GLASS
+  move:
+    veil: "#FFD24A 31"
+    edges: YELLOW_CONCRETE
+    glass: YELLOW_STAINED_GLASS
+  # Un modèle qui ne tient pas là où il regarde.
+  blocked:
+    veil: "#FF4B4B 35"
+  # Les traits d'une zone qu'il dessine, et ceux du côté qu'un bouton maintenu tirerait.
+  drawn: WHITE_CONCRETE
+  aimed: YELLOW_CONCRETE
+
+# Ce qu'il entend, lui seul : « NOM [volume] [hauteur] », vide ou none = muet. Les blocs, eux, gardent leur bruit, et tout le monde l'entend.
+sounds:
+  # La zone suit son regard. Plus elle est longue, plus le son monte ; quand elle rétrécit, il est plus doux.
+  draw: BLOCK_MUD_PLACE 0.28 1
+  # La touche F pendant qu'il dessine : la zone se dresse en mur, ou se couche.
+  flip: UI_BUTTON_CLICK 0.25 1.2
+  # C'est fait : zone finie, modèle posé ou enregistré, BuildStick rechargé ou réuni avec un autre.
+  done: ENTITY_EXPERIENCE_ORB_PICKUP 0.35 1.2
+  # Un chantier laissé là, remis par « Défaire », ou qui change de bloc.
+  site: BLOCK_MUD_PLACE 0.28 1.2
+  # Un bloc choisi.
+  block: ENTITY_ITEM_PICKUP 0.25 1.3
+  # Des blocs copiés ou à déplacer, pris au bout du BuildStick.
+  hold: ENTITY_ITEM_PICKUP 0.3 0.8
+  # Un geste choisi dans la fenêtre, un modèle tourné.
+  choice: UI_BUTTON_CLICK 0.25 1
+  # Ce qu'il annule, efface ou lâche.
+  cancel: UI_BUTTON_CLICK 0.25 0.8
+  # Une autre page de la fenêtre.
+  page: ITEM_BOOK_PAGE_TURN 0.8 1
+  # Ce n'est pas possible.
+  refuse: ENTITY_VILLAGER_NO 0.6 1
+  # Un BuildStick reçu, la leçon finie.
+  gift: ENTITY_PLAYER_LEVELUP 0.5 1
+
+# Les icônes de la fenêtre. zone : les chantiers. none : quand aucun bloc n'est choisi. De copy à drop : pour copier et déplacer.
+# all : continuer tous ses chantiers. erase : les effacer, ou supprimer un modèle. frame et inside : les vitres du cadre et du fond.
 icons:
   set: BRICKS
   replace: BRUSH
@@ -157,3 +248,9 @@ icons:
   mirror: GLASS_PANE
   save: CHEST
   drop: BARRIER
+  back: PAPER
+  all: LIME_DYE
+  erase: LAVA_BUCKET
+  rename: NAME_TAG
+  frame: BLACK_STAINED_GLASS_PANE
+  inside: GRAY_STAINED_GLASS_PANE

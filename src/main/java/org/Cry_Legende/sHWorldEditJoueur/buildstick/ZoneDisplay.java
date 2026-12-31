@@ -26,10 +26,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Une zone telle que la voit un joueur : un voile de couleur sur ses six faces, ses douze arêtes, et une étiquette. Le côté qui bougerait s'il maintenait le
- * bouton s'allume, voile et contour. Dix-neuf affichages, quelle que soit sa taille, envoyés à lui seul ; rien n'existe sur le serveur.
+ * Une zone telle que la voit un joueur : un voile de couleur sur ses six faces, si son {@link Look} en a un, ses douze arêtes, et une étiquette. Le côté qui
+ * bougerait s'il maintenait le bouton s'allume, voile et contour. Dix-neuf affichages au plus, quelle que soit sa taille, envoyés à lui seul ; rien n'existe sur le
+ * serveur.
  */
-final class ZoneDisplay {
+final class ZoneDisplay implements Labels.Text {
 
     private static final int VEILS = 6, EDGES = 12, LABEL = VEILS + EDGES;
     /** Un rien plus grand que les blocs : sinon les deux surfaces clignotent. */
@@ -39,15 +40,16 @@ final class ZoneDisplay {
 
     private final int[] ids = new int[LABEL + 1];
     private boolean shown;
-    private int color;
+    private Look look = new Look(0, Material.WHITE_CONCRETE, Material.YELLOW_CONCRETE);
+    /** Ses voiles existent chez lui : une zone qui n'en a jamais eu ne les envoie pas. */
+    private boolean veiled;
     /** Son étiquette se lit à travers les blocs. */
-    private final boolean through;
+    private boolean through;
     /** Les voiles éclairés, un bit chacun. */
     private int lit;
     /** Les arêtes allumées, un bit chacune, et de combien elles sont plus épaisses. */
     private int litEdges;
     private static final double THICK = 2.4;
-    private static final Material PLAIN = Material.WHITE_CONCRETE, LIT = Material.YELLOW_CONCRETE;
     /** Où sont ses pièces : près de lui, quelle que soit la taille de la zone. Un affichage dans un morceau de monde que son jeu ne montre plus ne se dessine pas. */
     private double x, y, z;
     private static final double AWAY = 48;
@@ -59,6 +61,10 @@ final class ZoneDisplay {
     private Component said;
     private double labelX, labelY, labelZ;
     private float labelSize;
+    /** Une autre étiquette passe devant la sienne : elle est effacée. */
+    private boolean mute;
+    /** La place qu'elle prend, null : à recalculer. */
+    private Labels.Label label;
 
     /** @param through son étiquette se lit à travers les blocs */
     ZoneDisplay(boolean through) {
@@ -79,7 +85,12 @@ final class ZoneDisplay {
 
     /** Allume les côtés de la zone qui bougeraient s'il la tirait par là, et que son clic changerait ; null : il ne la regarde pas. */
     void light(Grip grip, List<PacketWrapper<?>> batch) {
-        int faces = grip == null ? 0 : grip.moves(), veils = 0, edges = 0;
+        light(grip == null ? 0 : grip.moves(), batch);
+    }
+
+    /** Allume ces faces, un bit chacune, dans l'ordre de {@link WorkZone#face}. */
+    void light(int faces, List<PacketWrapper<?>> batch) {
+        int veils = 0, edges = 0;
         for (int face = 0; face < VEILS; face++) {
             if ((faces >> face & 1) != 0) {
                 veils |= 1 << VEIL_OF[face];
@@ -90,18 +101,23 @@ final class ZoneDisplay {
         lit = veils;
         litEdges = edges;
         if (!shown) return;
-        for (int i = 0; i < VEILS; i++) if ((tinted >> i & 1) != 0) tint(i, batch);
+        for (int i = 0; veiled && i < VEILS; i++) if ((tinted >> i & 1) != 0) veil(i, batch);
         if (changed == 0) return;
-        for (int i = 0; i < EDGES; i++) {
-            if ((changed >> i & 1) != 0) {
-                batch.add(new WrapperPlayServerEntityMetadata(ids[VEILS + i], List.of(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, look(i)))));
-            }
-        }
+        paint(changed, batch);
         edges(2, batch);
     }
 
-    private int look(int edge) {
-        return GhostBlocks.state(((litEdges >> edge & 1) != 0 ? LIT : PLAIN).createBlockData());
+    /** Ces arêtes, un bit chacune, prennent leur couleur. */
+    private void paint(int which, List<PacketWrapper<?>> batch) {
+        for (int i = 0; i < EDGES; i++) {
+            if ((which >> i & 1) != 0) {
+                batch.add(new WrapperPlayServerEntityMetadata(ids[VEILS + i], List.of(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, state(i)))));
+            }
+        }
+    }
+
+    private int state(int edge) {
+        return GhostBlocks.state(((litEdges >> edge & 1) != 0 ? look.lit() : look.edges()).createBlockData());
     }
 
     /** Les quatre arêtes de cette face : son voile se cache parfois derrière la zone, elles jamais. */
@@ -119,17 +135,27 @@ final class ZoneDisplay {
         return 1 << (u | v << 1) * 3 + along;
     }
 
-    private void tint(int veil, List<PacketWrapper<?>> batch) {
+    /** Elle prend ces couleurs. */
+    void tint(Look look, List<PacketWrapper<?>> batch) {
+        Look before = this.look;
+        this.look = look;
+        if (!shown || look.equals(before)) return;
+        for (int i = 0; veiled && look.veil() != before.veil() && i < VEILS; i++) veil(i, batch);
+        paint((look.edges() != before.edges() ? ~litEdges : 0) | (look.lit() != before.lit() ? litEdges : 0), batch);
+    }
+
+    private void veil(int veil, List<PacketWrapper<?>> batch) {
         batch.add(new WrapperPlayServerEntityMetadata(ids[veil], List.of(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, shade(veil)))));
     }
 
     /** Sa couleur, presque deux fois moins transparente s'il est éclairé. */
     private int shade(int veil) {
-        return (lit >> veil & 1) != 0 ? Math.min(0xC0, (color >>> 24) * 9 / 5) << 24 | color & 0xFFFFFF : color;
+        int color = look.veil();
+        return (lit >> veil & 1) != 0 && color != 0 ? Math.min(0xC0, (color >>> 24) * 9 / 5) << 24 | color & 0xFFFFFF : color;
     }
 
     /** Montre cette boîte, ou la fait glisser jusqu'à sa nouvelle taille en {@code ticks}. */
-    void show(int[] min, int[] max, int argb, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
+    void show(int[] min, int[] max, Look look, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
         boolean far = shown && Math.abs(eyes.getX() - x) + Math.abs(eyes.getY() - y) + Math.abs(eyes.getZ() - z) > AWAY;
         if (!shown || far) {
             x = Math.floor(eyes.getX());
@@ -137,17 +163,18 @@ final class ZoneDisplay {
             z = Math.floor(eyes.getZ());
             ticks = 0;
         }
+        tint(look, batch);
         if (!shown) {
             shown = true;
-            color = argb;
-            for (int i = 0; i < ids.length; i++) spawn(i, batch);
-        } else if (argb != color) {
-            color = argb;
-            for (int i = 0; i < VEILS; i++) tint(i, batch);
+            for (int i = VEILS; i < ids.length; i++) spawn(i, batch);
+        }
+        if (!veiled && look.veil() != 0) {
+            veiled = true;
+            for (int i = 0; i < VEILS; i++) spawn(i, batch);
         }
         if (far) {
             // elles le rejoignent, et se remettent d'un coup là où elles se voyaient
-            for (int i = 0; i < LABEL; i++) {
+            for (int i = veiled ? 0 : VEILS; i < LABEL; i++) {
                 sent[i] = null;
                 batch.add(new WrapperPlayServerEntityTeleport(ids[i], new Vector3d(x, y, z), 0, 0, false));
             }
@@ -159,12 +186,14 @@ final class ZoneDisplay {
         ly = max[1] - min[1] + 1 + 2 * GAP;
         lz = max[2] - min[2] + 1 + 2 * GAP;
         double x1 = x0 + lx, y1 = y0 + ly, z1 = z0 + lz;
-        veil(0, x0, y0, z1, lx, ly, ticks, batch);
-        veil(1, x1, y0, z0, lx, ly, ticks, batch);
-        veil(2, x1, y0, z1, lz, ly, ticks, batch);
-        veil(3, x0, y0, z0, lz, ly, ticks, batch);
-        veil(4, x0, y1, z1, lx, lz, ticks, batch);
-        veil(5, x0, y0, z0, lx, lz, ticks, batch);
+        if (veiled) {
+            veil(0, x0, y0, z1, lx, ly, ticks, batch);
+            veil(1, x1, y0, z0, lx, ly, ticks, batch);
+            veil(2, x1, y0, z1, lz, ly, ticks, batch);
+            veil(3, x0, y0, z0, lz, ly, ticks, batch);
+            veil(4, x0, y1, z1, lx, lz, ticks, batch);
+            veil(5, x0, y0, z0, lx, lz, ticks, batch);
+        }
         // des arêtes qui restent visibles de loin, au centième près : un pas de côté ne les renvoie pas toutes
         double most = Math.max(Math.abs(eyes.getX() - (x + (x0 + x1) / 2)) + lx / 2, Math.abs(eyes.getZ() - (z + (z0 + z1) / 2)) + lz / 2);
         edge = Math.round(Math.clamp(0.030 + most * 0.0028, 0.05, 0.20) * 100) / 100.0;
@@ -182,12 +211,28 @@ final class ZoneDisplay {
         }
     }
 
-    /** Le travail est fait : le voile se retire vers ce coin, comme un rideau, et l'étiquette s'efface. */
-    void close(int[] corner, int argb, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
+    /** Le travail est fait : elle se retire vers ce coin, comme un rideau, et l'étiquette s'efface. */
+    void close(int[] corner, Look look, int ticks, Location eyes, List<PacketWrapper<?>> batch) {
         if (!shown) return;
         said = Component.empty();
+        label = null;
         batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], List.of(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said))));
-        show(corner, corner, argb, ticks, eyes, batch);
+        show(corner, corner, look, ticks, eyes, batch);
+    }
+
+    /** Son étiquette se lit à travers les blocs à partir de maintenant, ou non. */
+    void through(boolean on, List<PacketWrapper<?>> batch) {
+        if (on != through) {
+            through = on;
+            if (shown) {
+                batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], List.of(style())));
+            }
+        }
+    }
+
+    /** Une ombre ; le deuxième bit : à travers les blocs. */
+    private EntityData<?> style() {
+        return new EntityData<>(Numeros.STYLE_TEXTE, EntityDataTypes.BYTE, (byte) (through ? 3 : 1));
     }
 
     private void spawn(int i, List<PacketWrapper<?>> batch) {
@@ -205,17 +250,18 @@ final class ZoneDisplay {
             d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, shade(i)));
         } else if (i == LABEL) {
             said = Component.empty();
+            mute = false;
+            label = null;
             labelX = labelY = labelZ = Double.NaN;
             labelSize = Float.NaN;
             d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, said));
             d.add(new EntityData<>(Numeros.FOND, EntityDataTypes.INT, 0));
             d.add(new EntityData<>(Numeros.LARGEUR_LIGNE, EntityDataTypes.INT, 600));
-            // une ombre ; le deuxième bit : à travers les blocs
-            d.add(new EntityData<>(Numeros.STYLE_TEXTE, EntityDataTypes.BYTE, (byte) (through ? 3 : 1)));
+            d.add(style());
             d.add(new EntityData<>(Numeros.FACE_AU_JOUEUR, EntityDataTypes.BYTE, (byte) 3));
             d.add(new EntityData<>(Numeros.DUREE_DEPLACEMENT, EntityDataTypes.INT, 2));
         } else {
-            d.add(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, look(i - VEILS)));
+            d.add(new EntityData<>(Numeros.BLOC, EntityDataTypes.BLOCK_STATE, state(i - VEILS)));
         }
         batch.add(new WrapperPlayServerEntityMetadata(ids[i], d));
     }
@@ -251,11 +297,13 @@ final class ZoneDisplay {
         List<EntityData<?>> d = new ArrayList<>();
         if (!text.equals(said)) {
             said = text;
-            d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, text));
+            label = null;
+            if (!mute) d.add(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, text));
         }
         float s = (float) Math.clamp(distance * 0.21, 0.7, 90);
         if (s != labelSize) {
             labelSize = s;
+            label = null;
             d.add(new EntityData<>(Numeros.ECHELLE, EntityDataTypes.VECTOR3F, new Vector3f(s, s, s)));
         }
         if (!d.isEmpty()) batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], d));
@@ -263,13 +311,34 @@ final class ZoneDisplay {
             labelX = px;
             labelY = py;
             labelZ = pz;
+            label = null;
             batch.add(new WrapperPlayServerEntityTeleport(ids[LABEL], new Vector3d(px, py, pz), 0, 0, false));
         }
     }
 
+    /** La place que prend son étiquette, null : elle n'en a pas. */
+    @Override
+    public Labels.Label label() {
+        if (!shown || said.equals(Component.empty())) return null;
+        return label != null ? label : (label = Labels.Label.of(said, labelX, labelY, labelZ, labelSize));
+    }
+
+    /** Efface son étiquette, ou la remet. */
+    @Override
+    public void mute(boolean on, List<PacketWrapper<?>> batch) {
+        if (on == mute) return;
+        mute = on;
+        if (shown) batch.add(new WrapperPlayServerEntityMetadata(ids[LABEL], List.of(new EntityData<>(Numeros.TEXTE, EntityDataTypes.ADV_COMPONENT, on ? Component.empty() : said))));
+    }
+
+    @Override
+    public boolean mute() {
+        return mute;
+    }
+
     void hide(List<PacketWrapper<?>> batch) {
         if (!shown) return;
-        shown = false;
+        shown = veiled = false;
         lit = 0;
         litEdges = 0;
         batch.add(new WrapperPlayServerDestroyEntities(ids.clone()));

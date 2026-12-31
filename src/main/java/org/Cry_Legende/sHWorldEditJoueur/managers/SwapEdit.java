@@ -44,8 +44,7 @@ final class SwapEdit implements ZoneEditor.Edit {
     private final Kind placed;
     private final Component invalid;
     private final int most;
-    /** La suite de sa dernière action. */
-    private final boolean more;
+    private final ZoneManager.Memory memory;
 
     /** Ce que l'autre fil a préparé, null tant qu'il y travaille. */
     private volatile Plan plan;
@@ -56,7 +55,6 @@ final class SwapEdit implements ZoneEditor.Edit {
 
     private int changed, replaced;
     private final Map<ItemStack, Integer> returned = Blocks.items();
-    private UndoLedger.Pose<Done> pose;
 
     /**
      * Ce que le fil principal sait au moment de demander.
@@ -83,15 +81,17 @@ final class SwapEdit implements ZoneEditor.Edit {
      * @param counts    ce que l'île gagne et perd, par matériau
      * @param chunks    ceux où elle pose
      * @param rest      les cases à changer une par une
+     * @param wet       l'eau et la lave qu'elle réveille ({@link Fluids})
      */
     private record Plan(Means means, Throwable failure, BlockBatch batch, int count, int old, int price, ZoneEditor.Stop stop, List<ItemStack> kinds, Map<ItemStack, Integer> drops,
-                        LongSet filled, Map<Material, Integer> counts, long[] chunks, Done done, Positions now, long[] keys, long[] rest) {
+                        LongSet filled, Map<Material, Integer> counts, long[] chunks, Done done, Positions now, long[] keys, long[] rest, long[] wet) {
         static Plan failed(Means means, Throwable failure) {
-            return new Plan(means, failure, null, 0, 0, 0, ZoneEditor.Stop.ERROR, List.of(), Map.of(), null, Map.of(), null, null, null, null, null);
+            return new Plan(means, failure, null, 0, 0, 0, ZoneEditor.Stop.ERROR, List.of(), Map.of(), null, Map.of(), null, null, null, null, null, null);
         }
     }
 
-    SwapEdit(ZoneManager zones, Player player, ZoneEditor.Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most, boolean more) {
+    SwapEdit(ZoneManager zones, Player player, ZoneEditor.Action action, World world, long[] cells, Material type, Kind placed, Component invalid, int most,
+             ZoneManager.Memory memory) {
         this.zones = zones;
         this.player = player;
         this.action = action;
@@ -101,7 +101,7 @@ final class SwapEdit implements ZoneEditor.Edit {
         this.placed = placed;
         this.invalid = invalid;
         this.most = most;
-        this.more = more;
+        this.memory = memory;
     }
 
     @Override
@@ -279,7 +279,9 @@ final class SwapEdit implements ZoneEditor.Edit {
             }
         }
         Done done = new Done(action, m.island, targets, placed == null ? null : new ItemStack(placed.item), fate.all(), returns, new BitSet(), true);
-        return new Plan(m, null, batch, n, old, fate.price(targets, n), z.stop(), kinds, drops, filled, counts, placed == null ? new long[0] : targets.chunks(), done, targets.with(fate::of), targets.keys(), rest);
+        Positions now = targets.with(fate::of);
+        return new Plan(m, null, batch, n, old, fate.price(targets, n), z.stop(), kinds, drops, filled, counts, placed == null ? new long[0] : targets.chunks(), done, now, targets.keys(), rest,
+            Fluids.around(Copier.look(batch), targets, now));
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -315,14 +317,15 @@ final class SwapEdit implements ZoneEditor.Edit {
         p.drops.forEach((item, amount) -> returned.merge(item, amount, Integer::sum));
         zones.tally(island).add(p.counts);
         zones.occupied(island, world, p.chunks);
-        pose = zones.remember(player, world, pose, p.done, p.keys, more);
+        memory.add(p.done, p.keys);
         zones.tell(player, world, p.done.cells, p.now);
+        zones.fluids.wake(world, p.wet);
         if (placed != null && placed.tall() > 0) {
             ZoneManager.lift(player, world, placed, cells(p.filled));
         }
         if (p.stop == ZoneEditor.Stop.NONE && p.rest.length > 0 && changed < most) {
-            rest = zones.slices(player, action, world, p.rest, type, placed, most - changed, more);
-            rest.after(changed, replaced, returned, pose);
+            rest = zones.slices(player, action, world, p.rest, type, placed, most - changed, memory);
+            rest.after(changed, replaced, returned);
         } else {
             done = true;
         }
@@ -377,7 +380,7 @@ final class SwapEdit implements ZoneEditor.Edit {
     }
 
     private ZoneEditor.Result slices(long[] cells, int count) {
-        rest = zones.slices(player, action, world, cells, type, placed, most - changed, more);
+        rest = zones.slices(player, action, world, cells, type, placed, most - changed, memory);
         return oneByOne(count);
     }
 

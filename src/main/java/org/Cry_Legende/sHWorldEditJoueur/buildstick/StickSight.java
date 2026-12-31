@@ -13,10 +13,10 @@ import org.Cry_Legende.sHWorldEditJoueur.buildstick.WorkZone.Grip;
 import org.Cry_Legende.sHWorldEditJoueur.managers.Model;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
+import org.Cry_Legende.socle.RideauPaquets;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
@@ -63,7 +63,7 @@ final class StickSight {
     private record View(double x, double y, double z, float yaw, float pitch) {
     }
 
-    /** Jusqu'à combien de blocs une zone les montre un par un ; au-delà, son voile suffit. */
+    /** Jusqu'à combien de blocs une zone les montre un par un ; au-delà, son cadre suffit. */
     private static final int ONE_BY_ONE = 64;
     /** Une consigne reste d'un envoi à l'autre ({@link Lesson}), sans fondu. */
     private static final Title.Times GUIDE = Title.Times.times(Duration.ZERO, Duration.ofMillis(2600), Duration.ofMillis(300));
@@ -76,6 +76,8 @@ final class StickSight {
 
     private volatile Scene scene;
     private volatile View view;
+    /** Où il était à la fin du tick d'avant de son jeu. */
+    private volatile View last;
     private final AtomicBoolean asked = new AtomicBoolean();
 
     /** Le bloc que seul le fil principal peut ouvrir, avec la scène où c'est vrai. */
@@ -90,12 +92,24 @@ final class StickSight {
     private final GhostBlocks ghosts = new GhostBlocks(batch), filled = new GhostBlocks(batch);
     private final ZoneDisplay display = new ZoneDisplay(true);
     private final ModelDisplay model = new ModelDisplay();
-    private final Onlookers others = new Onlookers(this);
+    private final Onlookers others;
+    private final Guide guide = new Guide();
     /** Le modèle qu'il tient, null : aucun. */
     private volatile Carried carried;
     /** Le coin où il se montre. */
     private volatile int[] corner;
     private Carried placed;
+    /** Ses chantiers proches, par numéro. */
+    private final Map<Integer, SiteView> sites = new HashMap<>();
+    /** Ceux que son regard peut toucher, vide sans BuildStick en main ; et le numéro de celui qu'il touche, 0 : aucun. */
+    private volatile List<Target> targets = List.of();
+    private volatile int aimed;
+    /** Son bouton est enfoncé : ce qui est allumé le reste. */
+    private boolean still;
+    /** Une étiquette a changé de texte ou de place : deux se recouvrent peut-être. */
+    private boolean tangled;
+    /** Ce qui vient de partir et qu'un mur peut cacher. */
+    private final List<PacketWrapper<?>> walls = new ArrayList<>();
     private Component carriedText = Component.empty();
     private Component hint = Component.empty();
     private Scene seenIn;
@@ -110,6 +124,7 @@ final class StickSight {
         this.player = player;
         this.user = user;
         this.thread = manager.sights();
+        this.others = new Onlookers(manager, this);
         here();
     }
 
@@ -127,7 +142,19 @@ final class StickSight {
      * ce qu'il en croit partirait dans l'ancienne direction.
      */
     Location eyes() {
-        View v = view;
+        return eyes(view);
+    }
+
+    /**
+     * Son jeu finit un tick : d'où il a cherché le bloc visé au début de ce tick. Il était encore là où il l'avait dit au tick d'avant, mais il avait déjà tourné la tête. Fil réseau.
+     */
+    Location ticked() {
+        View now = view, before = last;
+        last = now;
+        return eyes(new View(before.x, before.y, before.z, now.yaw, now.pitch));
+    }
+
+    private Location eyes(View v) {
         World world = player.getWorld();
         // en bateau ou à cheval, son jeu ne dit plus où il est
         Location feet = player.isInsideVehicle() ? player.getLocation() : new Location(world, v.x, v.y, v.z);
@@ -137,12 +164,17 @@ final class StickSight {
     /** Il prend un BuildStick en main : jusque là, ses mouvements ne se suivaient peut-être pas. */
     void here() {
         Location l = player.getLocation();
-        view = new View(l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
+        view = last = new View(l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
+    }
+
+    /** Il vise l'un de ses chantiers. */
+    boolean aiming() {
+        return aimed != 0;
     }
 
     /** À regarder de nouveau : le monde a pu changer devant lui. */
     void refresh() {
-        if ((scene != null || carried != null) && asked.compareAndSet(false, true)) {
+        if ((scene != null || carried != null || !targets.isEmpty()) && asked.compareAndSet(false, true)) {
             run(this::see);
         }
     }
@@ -157,7 +189,10 @@ final class StickSight {
 
     /** L'image reste comme elle est, sans suivre son regard. */
     void hold() {
-        run(() -> scene = null);
+        run(() -> {
+            scene = null;
+            still = true;
+        });
     }
 
     /** Plus rien ne se montre. */
@@ -208,12 +243,12 @@ final class StickSight {
 
     // ------------------------------------------------------------------ sa zone
 
-    /** Sa zone, à cette taille : son voile y glisse en tant de ticks. */
-    void zone(WorkZone zone, int veil, int ticks, Location eyes) {
+    /** Sa zone, à cette taille et dans ces couleurs : elle y glisse en tant de ticks. */
+    void zone(WorkZone zone, Look look, int ticks, Location eyes) {
         int[] min = zone.min.clone(), max = zone.max.clone();
         run(() -> {
-            display.show(min, max, veil, ticks, eyes, batch);
-            others.zone(min, max, veil);
+            display.show(min, max, look, ticks, eyes, batch);
+            others.zone(min, max, look);
         });
     }
 
@@ -224,7 +259,10 @@ final class StickSight {
 
     /** Le jeu de cet autre joueur vient de tout effacer. */
     void leave(UUID other) {
-        run(() -> others.leave(other));
+        run(() -> {
+            others.leave(other);
+            sites.values().forEach(site -> site.others.leave(other));
+        });
     }
 
     /** Ce qu'il tient d'elle s'allume. */
@@ -255,21 +293,24 @@ final class StickSight {
     /** Son étiquette, à ce point, vue d'aussi loin. {@code seen} : ce que les autres y lisent. */
     void label(Supplier<Message> text, double[] at, double far, Supplier<Message> seen) {
         run(() -> {
+            tangled = true;
             display.say(text.get().text(), at[0], at[1], at[2], far, batch);
             others.say(seen);
         });
     }
 
-    /** Le travail est fait : le voile se retire vers ce coin. */
-    void closeZone(int[] corner, int veil, int ticks, Location eyes) {
+    /** Le travail est fait : elle se retire vers ce coin. */
+    void closeZone(int[] corner, Look look, int ticks, Location eyes) {
         run(() -> {
-            display.close(corner, veil, ticks, eyes, batch);
-            others.close(corner, veil, ticks);
+            tangled = true;
+            display.close(corner, look, ticks, eyes, batch);
+            others.close(corner, look, ticks);
         });
     }
 
     void hideZone() {
         run(() -> {
+            tangled = true;
             filled.clear();
             display.hide(batch);
             others.hide();
@@ -286,6 +327,133 @@ final class StickSight {
         });
     }
 
+    // ------------------------------------------------------------------ ses chantiers
+
+    /** Ceux que son regard peut toucher à partir de maintenant : celui qu'il vise s'allume. */
+    void targets(List<Target> next) {
+        run(() -> {
+            targets = next;
+            still = false;
+            if (next.isEmpty()) {
+                aim(0, eyes());
+                if (carried != null) {
+                    place();
+                }
+            } else {
+                see();
+            }
+        });
+    }
+
+    /** Ce chantier, là où il en est. */
+    void site(int id, int[] min, int[] max, Look look, int ticks, Location eyes) {
+        run(() -> {
+            tangled = true;
+            sites.computeIfAbsent(id, i -> new SiteView(manager, this, i)).show(min, max, look, ticks, eyes, batch);
+        });
+    }
+
+    /** Ses blocs, comptés depuis ce coin. {@code over} : ils recouvrent ceux du monde. */
+    void sitePieces(int id, List<Model.Piece> pieces, int[] corner, boolean over) {
+        run(() -> {
+            SiteView site = sites.get(id);
+            if (site != null) {
+                site.pieces(pieces, corner, over, batch, walls);
+            }
+        });
+    }
+
+    /**
+     * Ce qui s'y lit de loin, puis quand il le vise, et ce que les autres y lisent, null : rien.
+     *
+     * @param changes un clic changerait son bloc
+     */
+    void siteLabel(int id, Supplier<Message> brief, Supplier<Message> full, Supplier<Message> seen, boolean changes, Location eyes) {
+        run(() -> {
+            SiteView site = sites.get(id);
+            if (site != null) {
+                tangled = true;
+                site.say(brief.get().text(), full.get().text(), changes, eyes, batch);
+                if (seen != null) {
+                    site.others.say(seen);
+                }
+            }
+        });
+    }
+
+    void siteOthers(int id, List<Player> players) {
+        run(() -> {
+            SiteView site = sites.get(id);
+            if (site != null) {
+                site.others.watch(players);
+            }
+        });
+    }
+
+    /** Il est fini : son cadre se retire vers ce coin, puis plus rien n'en reste. */
+    void closeSite(int id, int[] corner, Location eyes) {
+        run(() -> {
+            SiteView site = sites.remove(id);
+            if (site != null) {
+                aimed = aimed == id ? 0 : aimed;
+                tangled = true;
+                site.close(corner, 3, eyes, batch, walls);
+                later(() -> site.hide(batch, walls), 200);
+            }
+        });
+    }
+
+    void hideSite(int id) {
+        run(() -> {
+            SiteView site = sites.remove(id);
+            if (site != null) {
+                aimed = aimed == id ? 0 : aimed;
+                tangled = true;
+                site.hide(batch, walls);
+            }
+        });
+    }
+
+    /** Il vise ce chantier maintenant. 0 : aucun. */
+    private void aim(int id, Location eyes) {
+        if (id == aimed) {
+            return;
+        }
+        SiteView before = sites.get(aimed), now = sites.get(id);
+        aimed = id;
+        tangled = true;
+        if (before != null) {
+            before.aimed(false, eyes, batch);
+        }
+        if (now != null) {
+            now.aimed(true, eyes, batch);
+        }
+    }
+
+    /**
+     * Deux textes au même endroit de l'écran : l'étiquette de ce qu'il fait d'abord, puis la consigne au viseur, l'étiquette du chantier qu'il vise, celles des
+     * autres chantiers, et celles des autres joueurs.
+     */
+    void untangle(List<PacketWrapper<?>> batch) {
+        tangled = false;
+        List<ZoneDisplay> theirs = manager.theirs(player.getUniqueId());
+        if (sites.isEmpty() && theirs.isEmpty() && guide.text == null) {
+            return;
+        }
+        // sans BuildStick en main, son regard ne se suit pas
+        Location eyes = guide.text == null ? player.getEyeLocation() : eyes();
+        SiteView first = sites.get(aimed);
+        List<Labels.Text> all = new ArrayList<>();
+        all.add(display);
+        all.add(guide);
+        if (first != null) {
+            all.add(first.display);
+        }
+        all.addAll(Labels.nearest(eyes, sites.values().stream().filter(site -> site != first).map(site -> site.display).toList()));
+        all.addAll(Labels.nearest(eyes, theirs));
+        Labels.untangle(eyes, all, batch);
+    }
+
     // ------------------------------------------------------------------ le modèle qu'il tient
 
     /** Il le tient maintenant ainsi : sa boîte suit son regard, ses blocs avec elle dès qu'ils sont là ({@link #pieces}). */
@@ -294,7 +462,9 @@ final class StickSight {
             carried = next;
             // plus aucun côté ne se tire
             display.light(null, batch);
-            place();
+            if (aimed == 0) {
+                place();
+            }
         });
     }
 
@@ -302,7 +472,7 @@ final class StickSight {
         run(() -> {
             // il l'a lâché ou tourné entre-temps
             if (carried != null && carried.sx() == of.sx() && carried.sz() == of.sz()) {
-                model.show(pieces, corner, batch);
+                model.show(pieces, corner != null ? corner : away(), batch);
             }
         });
     }
@@ -334,6 +504,23 @@ final class StickSight {
         return corner;
     }
 
+    /** Là-haut, rien de lui ne se voit. */
+    private int[] away() {
+        Location eyes = eyes();
+        return new int[] {eyes.getBlockX(), 3000, eyes.getBlockZ()};
+    }
+
+    /** Il vise un chantier : ce qu'il tient s'efface, un clic n'est pas pour lui. */
+    private void putAside() {
+        if (corner != null) {
+            corner = null;
+            placed = null;
+            model.move(away(), batch);
+            display.hide(batch);
+            others.hide();
+        }
+    }
+
     private void place() {
         Carried c = carried;
         Location eyes = eyes();
@@ -345,14 +532,18 @@ final class StickSight {
             placed = c;
             corner = at;
             int[] end = c.end(at);
-            display.show(at, end, c.veil(), 2, eyes, batch);
+            display.show(at, end, c.look(), 2, eyes, batch);
             model.move(at, batch);
-            others.zone(at, end, c.veil());
+            others.zone(at, end, c.look());
         }
         sayCarried();
     }
 
     private void sayCarried() {
+        if (corner == null) {
+            return;
+        }
+        tangled = true;
         Location eyes = eyes();
         double[] p = Onlookers.spot(eyes, corner, carried.end(corner));
         display.say(carriedText, p[0], p[1], p[2], Math.sqrt(Math.pow(p[0] - eyes.getX(), 2) + Math.pow(p[1] - eyes.getY(), 2) + Math.pow(p[2] - eyes.getZ(), 2)), batch);
@@ -380,15 +571,64 @@ final class StickSight {
 
     /** Une consigne au viseur, le temps que la suivante vienne la remplacer. */
     void guide(Message text) {
-        run(() -> player.showTitle(Title.title(Component.empty(), text.text(), GUIDE)));
+        run(() -> guide.say(text.text()));
     }
 
     void unguide() {
-        run(player::clearTitle);
+        run(guide::clear);
     }
 
-    void sound(String name, float volume, float pitch) {
-        run(() -> player.playSound(player, name, SoundCategory.PLAYERS, volume, pitch));
+    /** La consigne au viseur. L'étiquette de sa zone dit la même chose, avec les nombres : quand elle passe par là, c'est elle qui se lit. */
+    private final class Guide implements Labels.Text {
+        private Component text;
+        private boolean mute;
+
+        void say(Component next) {
+            text = next;
+            tangled = true;
+            if (!mute) {
+                show();
+            }
+        }
+
+        void clear() {
+            text = null;
+            mute = false;
+            tangled = true;
+            player.clearTitle();
+        }
+
+        private void show() {
+            player.showTitle(Title.title(Component.empty(), text, GUIDE));
+        }
+
+        @Override
+        public Labels.Label label() {
+            return text == null ? null : Labels.guide(eyes(), text);
+        }
+
+        @Override
+        public boolean mute() {
+            return mute;
+        }
+
+        @Override
+        public void mute(boolean on, List<PacketWrapper<?>> batch) {
+            if (on == mute || text == null) {
+                return;
+            }
+            mute = on;
+            if (on) {
+                player.clearTitle();
+            } else {
+                show();
+            }
+        }
+    }
+
+    /** {@code volume} et {@code pitch} : de combien ils changent ceux de buildsticks.yml. */
+    void sound(Cue cue, float volume, float pitch) {
+        run(() -> manager.config().getSticks().play(player, cue, volume, pitch));
     }
 
     // ------------------------------------------------------------------ son fil
@@ -409,6 +649,7 @@ final class StickSight {
             send();
         } catch (RuntimeException | LinkageError e) {
             batch.clear();
+            walls.clear();
             scene = null;
             carried = null;
             manager.plugin().getLogger().log(Level.WARNING, "BuildStick : quelque chose n'a pas pu se montrer", e);
@@ -416,7 +657,15 @@ final class StickSight {
     }
 
     private void send() {
+        if (tangled) {
+            untangle(batch);
+        }
         send(player, user, batch);
+        if (!walls.isEmpty()) {
+            List<PacketWrapper<?>> gone = List.copyOf(walls);
+            walls.clear();
+            RideauPaquets.voir(player, gone);
+        }
     }
 
     /** Tout ce qui a été préparé pour ce joueur part d'un bloc : son jeu l'applique dans la même image. */
@@ -447,20 +696,41 @@ final class StickSight {
         asked.set(false);
         Scene s = scene;
         View v = view;
-        if (carried != null && player.isConnected()) {
-            place();
+        Carried c = carried;
+        List<Target> near = targets;
+        if (s == null && c == null && near.isEmpty() || !player.isConnected()) {
             return;
         }
-        if (s == null || !player.isConnected()) {
-            return;
-        }
+        // la consigne suit son regard, les étiquettes non
+        tangled |= guide.text != null;
         Location eyes = eyes();
-        if (eyes.getWorld() != s.world) {
+        if (s != null && eyes.getWorld() != s.world || c != null && eyes.getWorld() != c.world()) {
             return;
         }
-        Aim a = aim(s.world, eyes, s.reach);
+        double reach = manager.config().getSticks().reach;
+        Aim a = s == null && near.isEmpty() ? null : aim(eyes.getWorld(), eyes, reach);
+        double before = before(eyes, a, reach);
+        Grip grip = s == null || s.zone == null ? null : s.zone.grip(WorkZone.eye(eyes), WorkZone.look(eyes), before);
+        if (!still && !near.isEmpty()) {
+            Target t = grip != null ? null : Target.aimed(near, WorkZone.eye(eyes), WorkZone.look(eyes), Math.min(before, reach));
+            aim(t == null ? 0 : t.id(), eyes);
+        }
+        if (c != null) {
+            if (aimed == 0) {
+                place();
+            } else {
+                putAside();
+            }
+            return;
+        }
+        if (s == null) {
+            return;
+        }
         if (s.zone != null) {
-            display.light(grip(s.zone, eyes, a, s.reach), batch);
+            display.light(grip, batch);
+        }
+        if (s.zone != null || aimed != 0) {
+            // un clic est pour elle, ou pour lui
             a = null;
         }
         long now = System.nanoTime();
@@ -491,21 +761,25 @@ final class StickSight {
 
     /** Ce qu'il prendrait de cette zone en regardant là, null : il regarde ailleurs, ou un bloc la cache. De l'herbe devant elle ne la cache pas. */
     static Grip grip(WorkZone zone, Location eyes, Aim a, double reach) {
-        double before = Double.POSITIVE_INFINITY;
-        if (a != null) {
-            Vector hit = a.point();
-            if (a.block().isPassable()) {
-                RayTraceResult r = eyes.getWorld().rayTraceBlocks(eyes, eyes.getDirection(), reach, FluidCollisionMode.NEVER, true);
-                hit = r == null ? null : r.getHitPosition();
-            }
-            before = hit == null ? before : hit.distance(eyes.toVector()) + 0.2;
+        return zone.grip(WorkZone.eye(eyes), WorkZone.look(eyes), before(eyes, a, reach));
+    }
+
+    /** Jusqu'où porte son regard avant le bloc plein qui l'arrête, l'entrée de ce bloc comprise. L'herbe et les torches n'arrêtent rien. */
+    static double before(Location eyes, Aim a, double reach) {
+        if (a == null) {
+            return Double.POSITIVE_INFINITY;
         }
-        return zone.grip(WorkZone.eye(eyes), WorkZone.look(eyes), before);
+        Vector hit = a.point();
+        if (a.block().isPassable()) {
+            RayTraceResult r = eyes.getWorld().rayTraceBlocks(eyes, eyes.getDirection(), reach, FluidCollisionMode.NEVER, true);
+            hit = r == null ? null : r.getHitPosition();
+        }
+        return hit == null ? Double.POSITIVE_INFINITY : hit.distance(eyes.toVector()) + 0.2;
     }
 
     /** Ce qu'un clic ferait là ; null : rien, ou bien un bloc à contenu que seul le fil principal peut ouvrir ({@link #unsure}). */
     private Step step(Scene s, Aim a) {
-        Step step = StickSession.step(editor, manager.shapes(), player, a, s.mode, s.chosen);
+        Step step = StickSession.step(editor, manager.shapes(), manager.config().getSticks(), player, a, s.mode, s.chosen);
         if (step == null) {
             return null;
         }

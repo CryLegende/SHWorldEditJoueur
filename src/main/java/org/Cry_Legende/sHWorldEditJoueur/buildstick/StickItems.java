@@ -4,6 +4,7 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.ItemAttributeModifiers;
 import io.papermc.paper.datacomponent.item.ItemLore;
+import io.papermc.paper.datacomponent.item.Tool;
 import io.papermc.paper.datacomponent.item.TooltipDisplay;
 import io.papermc.paper.datacomponent.item.UseEffects;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
@@ -33,6 +34,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -42,6 +44,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -55,7 +58,7 @@ public final class StickItems implements Listener {
     /** Blocs qu'un BuildStick peut garder au plus : au-delà, deux ne se réunissent plus. */
     static final int MOST = 100_000_000;
     /** À augmenter quand la façon de fabriquer l'objet change : ceux qui circulent sont alors refaits. */
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     /** Jusqu'où porte la main d'un joueur, en blocs. */
     static final double HAND = 4.5;
 
@@ -69,14 +72,18 @@ public final class StickItems implements Listener {
     }
 
     private final SHWorldEditJoueur plugin;
+    private final StickManager manager;
     private final ConfigManager config;
     private final NamespacedKey stick, blocks, most, look, chosen;
     private ConversionObjets conversion;
     /** Les textes de l'objet qui ne disent pas ce qu'il lui reste : les relire à chaque bloc posé coûterait plus que de poser le bloc. */
     private final Map<String, Component> still = new ConcurrentHashMap<>();
+    /** Le bloc de chaque nom écrit sur un BuildStick : il se relit plusieurs fois par clic. */
+    private final Map<String, Material> named = new ConcurrentHashMap<>();
 
-    StickItems(SHWorldEditJoueur plugin) {
+    StickItems(SHWorldEditJoueur plugin, StickManager manager) {
         this.plugin = plugin;
+        this.manager = manager;
         this.config = plugin.getConfigManager();
         stick = new NamespacedKey(plugin, "buildstick");
         blocks = new NamespacedKey(plugin, "buildstick_blocks");
@@ -118,13 +125,13 @@ public final class StickItems implements Listener {
         int left = data.getOrDefault(blocks, PersistentDataType.INTEGER, kind.blocks());
         String block = data.get(chosen, PersistentDataType.STRING);
         return new Stick(kind, left, Math.max(left, data.getOrDefault(most, PersistentDataType.INTEGER, kind.blocks())),
-            block == null ? null : Material.matchMaterial(block), data.getOrDefault(look, PersistentDataType.INTEGER, 0) != kind.look());
+            block == null ? null : named.computeIfAbsent(block, Material::matchMaterial), data.getOrDefault(look, PersistentDataType.INTEGER, 0) != kind.look());
     }
 
     private ItemStack create(StickSettings.Kind kind, int left, int most, Material block) {
         ItemStack item = ItemStack.of(TYPE);
-        // ni pioche, ni arme, ni objet qu'on enchante : il s'use d'un point par bloc changé et de rien d'autre
-        item.unsetData(DataComponentTypes.TOOL);
+        // ni pioche, ni arme, ni objet qu'on enchante : il s'use d'un point par bloc changé et de rien d'autre. En créatif, son clic gauche ne casse rien non plus
+        item.setData(DataComponentTypes.TOOL, Tool.tool().defaultMiningSpeed(1).damagePerBlock(0).canDestroyBlocksInCreative(false));
         item.unsetData(DataComponentTypes.WEAPON);
         item.unsetData(DataComponentTypes.ENCHANTABLE);
         item.unsetData(DataComponentTypes.REPAIRABLE);
@@ -138,32 +145,49 @@ public final class StickItems implements Listener {
 
         item.setData(DataComponentTypes.ITEM_MODEL, kind.image().getKey());
         item.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
-        List<Component> lines = new ArrayList<>();
-        for (String line : kind.description()) {
-            lines.add(text(line, left, most, block));
+        if (!counts(kind.name())) {
+            item.setData(DataComponentTypes.CUSTOM_NAME, text(kind.name(), left, most, block));
         }
-        item.setData(DataComponentTypes.CUSTOM_NAME, text(kind.name(), left, most, block));
-        item.setData(DataComponentTypes.LORE, ItemLore.lore(lines));
-        // la petite barre d'usure du jeu, sous l'image
         item.setData(DataComponentTypes.MAX_DAMAGE, 1000);
-        item.setData(DataComponentTypes.DAMAGE, left >= most ? 0 : Math.clamp((int) Math.round(1000 * (1 - left / (double) most)), 1, 999));
         item.setData(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplay.tooltipDisplay()
             .addHiddenComponents(DataComponentTypes.ATTRIBUTE_MODIFIERS, DataComponentTypes.DAMAGE, DataComponentTypes.MAX_DAMAGE));
         item.editPersistentDataContainer(data -> {
             data.set(stick, PersistentDataType.STRING, kind.id());
-            data.set(blocks, PersistentDataType.INTEGER, left);
-            data.set(this.most, PersistentDataType.INTEGER, most);
             data.set(look, PersistentDataType.INTEGER, kind.look());
             if (block != null) {
                 data.set(chosen, PersistentDataType.STRING, block.getKey().toString());
             }
         });
+        wear(item, kind, left, most, block);
         return item;
+    }
+
+    /** Tout ce qui change sur l'objet quand il s'use : le refaire en entier à chaque bloc coûterait plus que de poser le bloc. */
+    private void wear(ItemStack item, StickSettings.Kind kind, int left, int most, Material block) {
+        if (counts(kind.name())) {
+            item.setData(DataComponentTypes.CUSTOM_NAME, text(kind.name(), left, most, block));
+        }
+        List<Component> lines = new ArrayList<>(kind.description().size());
+        for (String line : kind.description()) {
+            lines.add(text(line, left, most, block));
+        }
+        item.setData(DataComponentTypes.LORE, ItemLore.lore(lines));
+        // la petite barre d'usure du jeu, sous l'image
+        item.setData(DataComponentTypes.DAMAGE, left >= most ? 0 : Math.clamp((int) Math.round(1000 * (1 - left / (double) most)), 1, 999));
+        item.editPersistentDataContainer(data -> {
+            data.set(blocks, PersistentDataType.INTEGER, left);
+            data.set(this.most, PersistentDataType.INTEGER, most);
+        });
+    }
+
+    /** Ce texte dit ce qu'il lui reste. */
+    private static boolean counts(String raw) {
+        return raw.contains("%left%") || raw.contains("%most%");
     }
 
     /** Un texte de l'objet : le nom du bloc choisi se lit dans la langue du joueur. */
     private Component text(String raw, int left, int most, Material block) {
-        return raw.contains("%left%") || raw.contains("%most%") ? read(raw, left, most, block) : still.computeIfAbsent(raw + block, k -> read(raw, 0, 0, block));
+        return counts(raw) ? read(raw, left, most, block) : still.computeIfAbsent(raw + block, k -> read(raw, 0, 0, block));
     }
 
     private Component read(String raw, int left, int most, Material block) {
@@ -194,12 +218,19 @@ public final class StickItems implements Listener {
      */
     void use(Player player, int slot, int amount) {
         PlayerInventory inventory = player.getInventory();
-        Stick s = read(inventory.getItem(slot));
+        ItemStack item = inventory.getItem(slot);
+        Stick s = read(item);
         if (s == null) {
             return;
         }
-        int left = (int) Math.clamp((long) s.left - amount, 0, MOST);
-        inventory.setItem(slot, left == 0 && config.getSticks().breaks ? null : create(s.kind, left, Math.max(left, s.most), s.block));
+        int left = (int) Math.clamp((long) s.left - amount, 0, MOST), most = Math.max(left, s.most);
+        if (left == 0 && config.getSticks().breaks) {
+            inventory.setItem(slot, null);
+        } else if (s.old) {
+            inventory.setItem(slot, create(s.kind, left, most, s.block));
+        } else {
+            wear(item, s.kind, left, most, s.block);
+        }
     }
 
     /** Le même, avec ces blocs en plus. */
@@ -266,22 +297,76 @@ public final class StickItems implements Listener {
             inventory.setItem(event.getSlot(), one);
             event.getView().setCursor(null);
         }
-        player.playSound(player, "minecraft:entity.experience_orb.pickup", 0.35f, 1.2f);
+        manager.play(player, Cue.DONE);
         Message.chat(config, "stick-merged").with("amount", count).with("left", Common.number(left)).send(player);
         plugin.getLogManager().logStickMerge(player, count, kept.kind.id(), (int) left);
     }
 
-    // ------------------------------------------------------------------ il ne sert à rien d'autre
+    // ------------------------------------------------------------------ son bloc
 
-    /** Un livre d'enchantement ou une rune glissés dessus : ils seraient perdus, et le BuildStick peut-être avec. */
+    /** La case de son inventaire où chacun a pris ce qu'il tient à la souris. */
+    private final Map<UUID, Integer> takenFrom = new ConcurrentHashMap<>();
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTake(InventoryClickEvent event) {
+        if (event.getCursor().isEmpty() && event.getClick() != ClickType.CREATIVE) {
+            UUID id = event.getWhoClicked().getUniqueId();
+            if (event.getWhoClicked().getInventory().equals(event.getClickedInventory())) {
+                takenFrom.put(id, event.getSlot());
+            } else {
+                takenFrom.remove(id);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        takenFrom.remove(event.getPlayer().getUniqueId());
+    }
+
+    /**
+     * Un bloc tenu à la souris et posé sur un BuildStick, dans l'inventaire du joueur : c'est celui qu'il pose à partir de maintenant. Aucun n'est pris, et la pile
+     * retourne dans la case d'où elle vient. Un livre d'enchantement ou une rune n'y vont pas : ils seraient perdus, et le BuildStick peut-être avec.
+     */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDragOver(InventoryClickEvent event) {
         ItemStack cursor = event.getCursor();
-        if (!cursor.isEmpty() && read(event.getCurrentItem()) != null && read(cursor) == null
-            && (cursor.getType() == Material.ENCHANTED_BOOK || !cursor.getPersistentDataContainer().isEmpty())) {
+        Stick s = cursor.isEmpty() ? null : read(event.getCurrentItem());
+        if (s == null || read(cursor) != null || event.getClick() == ClickType.CREATIVE || !(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        if (cursor.getType().isBlock() && (event.getClick() == ClickType.LEFT || event.getClick() == ClickType.RIGHT) && player.getInventory().equals(event.getClickedInventory())) {
+            event.setCancelled(true);
+            if (!manager.editor().placeable(cursor)) {
+                Message.chat(config, "stick-menu-refused").send(player);
+                manager.play(player, Cue.REFUSE);
+                return;
+            }
+            manager.choose(player, event.getSlot(), s, cursor.getType());
+            putBack(event, player);
+        } else if (cursor.getType() == Material.ENCHANTED_BOOK || !cursor.getPersistentDataContainer().isEmpty()) {
             event.setCancelled(true);
         }
     }
+
+    /** Ce qu'il tient à la souris retourne d'où il l'a pris, si la place est libre. Sinon, il le garde. */
+    private void putBack(InventoryClickEvent event, Player player) {
+        Integer slot = takenFrom.get(player.getUniqueId());
+        ItemStack cursor = event.getCursor(), there = slot == null ? null : player.getInventory().getItem(slot);
+        if (slot == null) {
+            return;
+        }
+        if (there == null || there.isEmpty()) {
+            player.getInventory().setItem(slot, cursor.clone());
+        } else if (there.isSimilar(cursor) && there.getAmount() + cursor.getAmount() <= there.getMaxStackSize()) {
+            player.getInventory().setItem(slot, there.add(cursor.getAmount()));
+        } else {
+            return;
+        }
+        event.getView().setCursor(null);
+    }
+
+    // ------------------------------------------------------------------ il ne sert à rien d'autre
 
     /** Jamais un ingrédient : la grille répare deux outils usés en n'en gardant qu'un. */
     @EventHandler(priority = EventPriority.HIGH)

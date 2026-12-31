@@ -42,12 +42,13 @@ final class BlockShapes {
      * @return null s'il ne tient pas là
      */
     Placed against(Player who, Material m, Aim a) {
-        boolean into = a.block().isReplaceable();
-        Placed p = game.working() ? game.of(who, a.block(), a.face(), a.point(), m) : null;
+        // un bloc à venir n'est pas encore là : le jeu répond pour la case d'à côté, par la même face
+        boolean real = a.planned() == null;
+        Placed p = game.working() ? game.of(who, real ? a.block() : a.front(), a.face(), a.point(), m) : null;
         if (p == null) {
-            return game.working() ? null : new Placed(turned(m, a, half(a), who.getFacing()), into);
+            return game.working() ? null : new Placed(turned(m, a, half(a), who.getFacing()), a.open());
         }
-        return new Placed(like(p.block(), a.block().getBlockData()), p.into());
+        return new Placed(like(p.block(), a.data()), real && p.into());
     }
 
     /** À la place du bloc visé, quand rien de lui ne dit dans quel sens : un sol reste au même niveau, une dalle prend la moitié visée. */
@@ -63,13 +64,13 @@ final class BlockShapes {
      */
     BlockData beside(Player who, Material m, Aim a, Placed alone, BlockFace facing, WorkZone zone) {
         Block b = a.block();
-        BlockData v = b.getBlockData();
+        BlockData v = a.data();
         if (v.getPlacementMaterial() == m && !(v instanceof Slab s && s.getType() == Slab.Type.DOUBLE)) {
             return v;
         }
         boolean above = a.face().getModY() == 0 && zone.max[1] > b.getY();
         if (above || a.face().getModY() == 0 && zone.min[1] < b.getY()) {
-            Placed p = against(who, m, new Aim(b, above ? BlockFace.UP : BlockFace.DOWN, new Vector(b.getX() + 0.5, b.getY() + (above ? 1 : 0), b.getZ() + 0.5)));
+            Placed p = against(who, m, new Aim(b, above ? BlockFace.UP : BlockFace.DOWN, new Vector(b.getX() + 0.5, b.getY() + (above ? 1 : 0), b.getZ() + 0.5), a.planned()));
             if (p != null && !p.into()) {
                 return p.block();
             }
@@ -92,7 +93,7 @@ final class BlockShapes {
         if (alongX == zone.side(2) > 1 || !(d instanceof Directional f) || d instanceof FaceAttachable) {
             return d;
         }
-        if (d instanceof Stairs ? from.block().getBlockData() instanceof Stairs : from.face().getModY() == 0) {
+        if (d instanceof Stairs ? from.data() instanceof Stairs : from.face().getModY() == 0) {
             return d;
         }
         double far = alongX ? zone.min[2] + 0.5 - eyes.getZ() : zone.min[0] + 0.5 - eyes.getX();
@@ -169,6 +170,17 @@ final class BlockShapes {
                 s.setAxis(axis);
             }
         }
-        return like(d, a.block().getBlockData());
+        return like(d, a.data());
+    }
+
+    /** Un autre bloc, tourné comme l'était celui-ci. {@code tall} : la zone a plusieurs rangées. */
+    static BlockData recast(Material m, BlockData old, boolean tall) {
+        BlockData d = like(m.createBlockData(), old);
+        if (d instanceof Slab s) {
+            s.setType(old instanceof Slab o ? o.getType() : Slab.Type.BOTTOM);
+        } else if (!(d instanceof Stairs) && d instanceof Directional s && old instanceof Directional o && s.getFaces().contains(o.getFacing())) {
+            s.setFacing(o.getFacing());
+        }
+        return tall ? whole(d) : d;
     }
 }

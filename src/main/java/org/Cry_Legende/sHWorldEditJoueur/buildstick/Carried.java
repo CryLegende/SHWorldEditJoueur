@@ -17,9 +17,9 @@ import org.bukkit.util.Vector;
  * @param ground la hauteur de sa base là d'où il vient
  * @param fixed  son coin, s'il ne suit pas le regard ; null sinon
  * @param lifted la boîte d'où ses blocs vont partir, deux coins à la suite : on vise au travers, comme si elle était déjà soulevée. Null s'ils restent
- * @param veil   la couleur de son voile
+ * @param look   ses couleurs
  */
-record Carried(World world, int sx, int sy, int sz, int ground, double reach, int[] fixed, int[] lifted, int veil) {
+record Carried(World world, int sx, int sy, int sz, int ground, double reach, int[] fixed, int[] lifted, Look look) {
 
     /** Dans le vide, il flotte à cette distance, plus sa largeur. */
     private static final double AHEAD = 5;

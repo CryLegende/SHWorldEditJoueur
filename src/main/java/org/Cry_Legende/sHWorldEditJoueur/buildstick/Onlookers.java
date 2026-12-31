@@ -30,7 +30,7 @@ final class Onlookers {
     /** Une étiquette plus haute que cela au-dessus de ses yeux (blocs) ne se lit plus : elle descend devant lui. */
     private static final double TALL = 12;
 
-    private static final class Onlooker {
+    private final class Onlooker {
         final Player player;
         final User user;
         final ZoneDisplay display = new ZoneDisplay(false);
@@ -39,24 +39,28 @@ final class Onlookers {
         Onlooker(Player player, User user) {
             this.player = player;
             this.user = user;
+            manager.reads(player.getUniqueId(), display, true);
         }
 
         void send() {
+            manager.untangle(player, batch);
             StickSight.send(player, user, batch);
         }
     }
 
+    private final StickManager manager;
     private final StickSight sight;
     private final Map<UUID, Onlooker> all = new HashMap<>();
     /** La zone à montrer, null : aucune. */
     private int[] min, max;
-    private int veil;
+    private Look look;
     private Supplier<Message> says;
     private Component text = Component.empty();
     /** Une image est déjà demandée. */
     private boolean asked;
 
-    Onlookers(StickSight sight) {
+    Onlookers(StickManager manager, StickSight sight) {
+        this.manager = manager;
         this.sight = sight;
     }
 
@@ -88,10 +92,10 @@ final class Onlookers {
         }
     }
 
-    void zone(int[] min, int[] max, int veil) {
+    void zone(int[] min, int[] max, Look look) {
         this.min = min;
         this.max = max;
-        this.veil = veil;
+        this.look = look;
         soon();
     }
 
@@ -100,11 +104,11 @@ final class Onlookers {
         soon();
     }
 
-    /** Le travail est fait : le voile se retire vers ce coin. */
-    void close(int[] corner, int veil, int ticks) {
+    /** Le travail est fait : elle se retire vers ce coin. */
+    void close(int[] corner, Look look, int ticks) {
         min = null;
         for (Onlooker o : all.values()) {
-            o.display.close(corner, veil, ticks, o.player.getEyeLocation(), o.batch);
+            o.display.close(corner, look, ticks, o.player.getEyeLocation(), o.batch);
             o.send();
         }
     }
@@ -118,6 +122,7 @@ final class Onlookers {
 
     private boolean hide(Onlooker o) {
         o.display.hide(o.batch);
+        manager.reads(o.player.getUniqueId(), o.display, false);
         o.send();
         return true;
     }
@@ -142,7 +147,7 @@ final class Onlookers {
         }
         for (Onlooker o : all.values()) {
             Location eyes = o.player.getEyeLocation();
-            o.display.show(min, max, veil, GLIDE, eyes, o.batch);
+            o.display.show(min, max, look, GLIDE, eyes, o.batch);
             double[] p = spot(eyes, min, max);
             o.display.say(text, p[0], p[1], p[2], Math.sqrt(Math.pow(p[0] - eyes.getX(), 2) + Math.pow(p[1] - eyes.getY(), 2) + Math.pow(p[2] - eyes.getZ(), 2)), o.batch);
             o.send();

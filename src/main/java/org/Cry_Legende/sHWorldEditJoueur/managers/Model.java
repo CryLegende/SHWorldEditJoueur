@@ -1,10 +1,14 @@
 package org.Cry_Legende.sHWorldEditJoueur.managers;
 
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -140,8 +144,9 @@ public final class Model {
             return pieces;
         }
         // des pavés de plus en plus longs : l'image d'un bloc étirée dix fois ne lui ressemble plus
+        Map<Kind, Boolean> cubes = new IdentityHashMap<>();
         for (int longest = 2; ; longest *= 2) {
-            pieces = joined(at, full, seen, longest);
+            pieces = joined(at, cubes, seen, longest);
             if (pieces.size() <= most || longest >= 64) {
                 break;
             }
@@ -150,7 +155,16 @@ public final class Model {
         return pieces.size() > most ? List.copyOf(pieces.subList(0, most)) : pieces;
     }
 
-    private List<Piece> joined(Map<Long, Kind> at, Map<Kind, Boolean> full, List<Integer> seen, int longest) {
+    /** Il remplit toute sa case, le verre et les feuilles aussi : un pavé de ce bloc lui ressemble encore. */
+    private static boolean cube(Kind kind) {
+        if (kind.data.isOccluding()) {
+            return true;
+        }
+        Collection<BoundingBox> shape = kind.data.getCollisionShape(new Location(Bukkit.getWorlds().getFirst(), 0, 0, 0)).getBoundingBoxes();
+        return shape.size() == 1 && shape.iterator().next().getVolume() > 0.999;
+    }
+
+    private List<Piece> joined(Map<Long, Kind> at, Map<Kind, Boolean> cubes, List<Integer> seen, int longest) {
         List<Piece> pieces = new ArrayList<>();
         Set<Long> used = new HashSet<>();
         for (int i : seen) {
@@ -160,7 +174,7 @@ public final class Model {
                 continue;
             }
             int lx = 1, ly = 1, lz = 1;
-            if (full.computeIfAbsent(kind, k -> k.data.isOccluding())) {
+            if (cubes.computeIfAbsent(kind, Model::cube)) {
                 while (lx < longest && same(at, used, kind, x + lx, y, z, 1, 1, 1)) {
                     lx++;
                 }

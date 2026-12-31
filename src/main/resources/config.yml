@@ -18,14 +18,19 @@
 #                       rien dire au joueur.
 #   /shworldeditjoueur gift <joueur> <BuildStick> [quantité] [blocs]   L'offre : le joueur le lit. Absent, il le reçoit à sa
 #                       prochaine connexion (en attente dans gifts.yml).
+#   /shworldeditjoueur others <on|off> <joueur>   Lui montre ou non les zones que dessinent les autres joueurs. Son choix est gardé.
 #
 # Permissions :
 #   shworldeditjoueur.buildstick         Se servir d'un BuildStick (tous les joueurs par défaut).
 #   shworldeditjoueur.group.<groupe>     Payer sa recharge au prix de ce groupe : vip, vip+ ou vipelite (op par défaut). Les
 #                                        prix sont dans buildsticks.yml, refill.group-prices ; un groupe « youtube » ajouté
 #                                        là-bas demande shworldeditjoueur.group.youtube, à accorder dans LuckPerms.
+#   shworldeditjoueur.advanced           Copier et déplacer, tant que ce n'est pas ouvert à tous (buildsticks.yml, advanced.open ;
+#                                        op par défaut).
+#   shworldeditjoueur.zones              Voir les zones que dessinent tous les joueurs (op par défaut). Les membres d'une île voient
+#                                        celles de leur île sans elle.
 #   shworldeditjoueur.admin              Toutes les sous-commandes de /shworldeditjoueur (op par défaut).
-#   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks, give ou gift (op par défaut).
+#   shworldeditjoueur.admin.<sous-commande>   Une seule : reload, info, sticks, give, gift ou others (op par défaut).
 #
 # Les textes sont dans messages.yml. Chaque action s'écrit dans le fichier « actions » de SHLogs.
 settings:
@@ -45,55 +50,93 @@ settings:
     - "STONE:COBBLESTONE"
     - "GLOWSTONE:GLOWSTONE_DUST;3"
 
-  # Un bloc par ligne, ou une famille de blocs du jeu avec un # devant, entre guillemets : elle prend toute seule les blocs
-  # ajoutés par une mise à jour du jeu. Familles utiles : #minecraft:all_signs (panneaux), #minecraft:beds (lits),
-  # #minecraft:copper_chests, #minecraft:shulker_boxes, #minecraft:doors, #minecraft:banners, #minecraft:candles.
+  # Ce qu'un BuildStick n'a pas le droit de faire. Un bloc par ligne, ou une famille de blocs du jeu avec un # devant, entre
+  # guillemets : elle prend toute seule les blocs ajoutés par une mise à jour du jeu. Familles utiles : #minecraft:all_signs
+  # (panneaux), #minecraft:beds (lits), #minecraft:copper_chests, #minecraft:shulker_boxes, #minecraft:doors, #minecraft:banners,
+  # #minecraft:candles. Un nom vaut aussi pour les blocs que cet objet pose : KELP pour toute l'algue, PLAYER_HEAD pour une tête au mur.
+  #
+  # Ces blocs-là n'ont pas à être listés, le BuildStick les reconnaît seul :
+  #   - ne bougent ni ne s'enlèvent : un bloc qui a des objets (coffre, four, pupitre, étagère, feu de camp...), un verrou ou un
+  #     butin caché, une ruche habitée, un spawner, ce qu'un plugin écrit dans un bloc, un bloc de protected-metadata (plus bas) ;
+  #   - se déplacent avec tout ce qu'ils montrent, mais ne s'enlèvent pas et ne se copient pas : un panneau écrit, une bannière à
+  #     motifs, une tête, un pot à tessons. Un panneau de warp ou d'arrivée des visiteurs reste à sa place ;
+  #   - se déplacent avec leur plugin, qui le permet : un générateur de SHGenerator, une druse améliorée de SHDruses.
   banned-blocks:
-    # Blocs qu'un BuildStick n'enlève ni ne remplace jamais.
+    # Jamais enlevés ni remplacés. Ils peuvent changer de place avec une construction, sauf ceux de « move ».
     cut:
+      # Coffres : les shops des joueurs et les coffres améliorés en font partie.
       - "CHEST"
       - "TRAPPED_CHEST"
-      - "ENDER_CHEST"
       - "#minecraft:copper_chests"
       - "BARREL"
+      - "ENDER_CHEST"
+      # Une créature ou une pile de blocs est dedans, l'objet rendu ne l'aurait pas (un tas de WildStacker est un chaudron).
+      - "SPAWNER"
+      - "TRIAL_SPAWNER"
+      - "VAULT"
+      - "CREAKING_HEART"
+      - "CAULDRON"
+      # Liés à leur place, ou rares : entonnoirs comptés par île, ancres de téléportation, lits, panneaux, têtes, œuf de dragon.
       - "HOPPER"
-      - "#minecraft:all_signs"
+      - "RESPAWN_ANCHOR"
       - "#minecraft:beds"
-      - "BEDROCK"
-      - "BARRIER"
-      - "COMMAND_BLOCK"
-      - "NETHER_PORTAL"
-      - "SPAWNER"
+      - "#minecraft:all_signs"
       - "PLAYER_HEAD"
       - "DRAGON_EGG"
-      - "CREAKING_HEART"
-      - "RESPAWN_ANCHOR"
-      - "BEE_NEST"
-    # Blocs qu'un BuildStick ne pose jamais.
+      # Entamé, il serait rendu entier.
+      - "CAKE"
+    # Jamais posés ni copiés.
     place:
+      # Coffres : à poser à la main, un par un.
       - "CHEST"
       - "TRAPPED_CHEST"
-      - "ENDER_CHEST"
       - "#minecraft:copper_chests"
       - "BARREL"
+      - "ENDER_CHEST"
+      # Comptés par île, la limite se vérifie quand on les pose à la main.
       - "HOPPER"
-      - "BEDROCK"
-      - "COMMAND_BLOCK"
+      - "BUDDING_AMETHYST"
+      # Une créature est dedans.
       - "SPAWNER"
+      - "TRIAL_SPAWNER"
+      - "VAULT"
+      - "CREAKING_HEART"
+      # Ancres de téléportation, têtes, œuf de dragon : leur objet a sa propre pose.
+      - "RESPAWN_ANCHOR"
       - "PLAYER_HEAD"
       - "DRAGON_EGG"
+      # Réservés à l'équipe.
+      - "BEDROCK"
+      - "COMMAND_BLOCK"
+    # Jamais déplacés ni copiés : ils restent où ils sont quand la construction autour d'eux s'en va.
+    move:
+      # Un coffre ne bouge jamais, même vide : un générateur ou un shop peut y être relié.
+      - "CHEST"
+      - "TRAPPED_CHEST"
+      - "#minecraft:copper_chests"
+      - "BARREL"
+      # Une créature, une pile de blocs ou une ancre liée à sa place.
       - "CREAKING_HEART"
-      - "BUDDING_AMETHYST"
+      - "CAULDRON"
       - "RESPAWN_ANCHOR"
+      # Plantes qui portent leur eau avec elles.
+      - "KELP"
+      - "SEAGRASS"
 
   # Blocs ordinaires sur lesquels un autre plugin garde des données (une druse améliorée de SHDruses). Les blocs d'une zone changent
-  # tous d'un coup ; ceux-là changent un par un, et ce plugin rend son propre objet. Un coffre, un panneau ou une tête n'ont pas à
-  # être ici : tout bloc à contenu est traité ainsi.
+  # tous d'un coup ; ceux-là changent un par un, et ce plugin rend son propre objet. Ils ne se déplacent que si ce plugin sait les
+  # faire suivre. Un coffre, un panneau ou une tête n'ont pas à être ici : tout bloc à contenu est traité ainsi.
   blocs-avec-donnees:
     - "BUDDING_AMETHYST"
 
+  # Données que des plugins écrivent dans un bloc et qui ne valent plus rien une fois ce bloc parti. Tout ce qui n'est pas ici le
+  # retient à sa place. « skyhand:proprietaire » : le joueur que SHQuetes a vu poser un four ou un alambic.
+  donnees-ignorees:
+    - "skyhand:proprietaire"
+
   # Métadonnées Bukkit posées par d'autres plugins sur les blocs à protéger : un BuildStick n'y touche pas.
-  # « shgenerator » = bloc d'un générateur de SHGenerator, « shcoffres » = coffre amélioré de SHCoffres, « shluckyblocks » = lucky block.
+  # « shgenerator » = générateur de SHGenerator, « shcoffres » = coffre amélioré de SHCoffres, « shluckyblocks » = lucky block.
+  # Leur nom pour le joueur est dans messages.yml, stick-kept-<métadonnée>.
   protected-metadata:
     - "shgenerator"
     - "shcoffres"

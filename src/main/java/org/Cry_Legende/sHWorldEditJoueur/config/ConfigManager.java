@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHWorldEditJoueur.config;
 
+import net.kyori.adventure.text.Component;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
@@ -21,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Gère le chargement, l'analyse et l'accès aux valeurs de config.yml et de buildsticks.yml, et aux textes de messages.yml.
@@ -40,9 +42,12 @@ public class ConfigManager {
     // Des ensembles : ils sont lus pour chaque bloc d'une zone
     private volatile Set<Material> bannedPlace = EnumSet.noneOf(Material.class);
     private volatile Set<Material> bannedCut = EnumSet.noneOf(Material.class);
+    private volatile Set<Material> bannedMove = EnumSet.noneOf(Material.class);
     private volatile Set<Material> dataBlocks = EnumSet.noneOf(Material.class);
     // Métadonnées Bukkit qui protègent un bloc posé par un autre plugin (générateurs...)
     private volatile List<String> protectedMetadata = List.of();
+    // Données qu'un plugin écrit dans un bloc et qui ne valent plus rien sans lui
+    private volatile Set<NamespacedKey> worthlessData = Set.of();
 
     // Messages
     private volatile String prefix = "";
@@ -102,11 +107,14 @@ public class ConfigManager {
 
         bannedPlace = materials(settings.getStringList("banned-blocks.place"), "banned-blocks.place");
         bannedCut = materials(settings.getStringList("banned-blocks.cut"), "banned-blocks.cut");
+        bannedMove = materials(settings.getStringList("banned-blocks.move"), "banned-blocks.move");
         dataBlocks = materials(settings.getStringList("blocs-avec-donnees"), "blocs-avec-donnees");
         protectedMetadata = settings.getStringList("protected-metadata").stream()
             .map(String::trim)
             .filter(s -> !s.isEmpty())
             .toList();
+        worthlessData = settings.getStringList("donnees-ignorees").stream().map(s -> NamespacedKey.fromString(s.trim().toLowerCase(Locale.ROOT)))
+            .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
 
         Map<Material, ItemStack> newReplaceGive = new HashMap<>();
         List<String> replaceGiveList = settings.getStringList("replace-give");
@@ -232,6 +240,25 @@ public class ConfigManager {
         return text != null ? text : Couleurs.codes("&cMessage manquant dans messages.yml: '" + key + "'");
     }
 
+    /**
+     * Ce qu'un joueur lit de ce bloc : le nom que messages.yml donne à ceux que protège cette métadonnée ({@code stick-kept-…}), sinon celui du jeu, dans sa langue.
+     *
+     * @param mark voir {@link #protectedBy}, null pour un bloc ordinaire
+     */
+    public Component name(String translationKey, String mark) {
+        String own = kept(mark);
+        return own.isEmpty() ? Component.translatable(translationKey) : Couleurs.composant(own);
+    }
+
+    /** messages.yml a un nom pour les blocs que protège cette métadonnée. */
+    public boolean names(String mark) {
+        return !kept(mark).isEmpty();
+    }
+
+    private String kept(String mark) {
+        return mark == null ? "" : messages.getOrDefault("stick-kept-" + mark.toLowerCase(Locale.ROOT), "");
+    }
+
     /** Blocs qui ne se posent jamais. Comme le suivant, remplacé d'un bloc au rechargement : lisible de tout fil. */
     public Set<Material> getBannedPlace() {
         return bannedPlace;
@@ -240,6 +267,16 @@ public class ConfigManager {
     /** Blocs qui ne s'enlèvent jamais. */
     public Set<Material> getBannedCut() {
         return bannedCut;
+    }
+
+    /** Blocs qui restent où ils sont quand ce qui les entoure se copie ou se déplace. */
+    public Set<Material> getBannedMove() {
+        return bannedMove;
+    }
+
+    /** Données d'autres plugins qu'on peut perdre avec un bloc. */
+    public Set<NamespacedKey> getWorthlessData() {
+        return worthlessData;
     }
 
     /** Blocs ordinaires sur lesquels un autre plugin garde des données : ils changent un par un, et ce plugin l'apprend sur le fil principal. */
@@ -253,12 +290,17 @@ public class ConfigManager {
      * rien.
      */
     public boolean isProtected(World world, int x, int y, int z) {
-        if (protectedMetadata.isEmpty()) return false;
+        return protectedBy(world, x, y, z) != null;
+    }
+
+    /** La métadonnée qui protège ce bloc, null s'il n'en a pas. Tout fil. */
+    public String protectedBy(World world, int x, int y, int z) {
+        if (protectedMetadata.isEmpty()) return null;
         Block block = world.getBlockAt(x, y, z);
         for (String key : protectedMetadata) {
-            if (block.hasMetadata(key)) return true;
+            if (block.hasMetadata(key)) return key;
         }
-        return false;
+        return null;
     }
 
     /**

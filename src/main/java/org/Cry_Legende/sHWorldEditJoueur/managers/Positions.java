@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.managers;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent.PlacedBlock;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Material;
+import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -123,6 +124,19 @@ final class Positions {
             }
         }
         return chunks.stream().mapToLong(Long::longValue).toArray();
+    }
+
+    /** La boîte où tous ces blocs tiennent. */
+    BoundingBox box() {
+        BoundingBox box = new BoundingBox();
+        for (int i = 0; i < size; i++) {
+            if (i == 0) {
+                box.resize(x[i], y[i], z[i], x[i] + 1, y[i] + 1, z[i] + 1);
+            } else {
+                box.union(x[i], y[i], z[i]).union(x[i] + 1, y[i] + 1, z[i] + 1);
+            }
+        }
+        return box;
     }
 
     /** Une position d'un monde en un seul nombre : différent pour deux blocs différents du monde. */

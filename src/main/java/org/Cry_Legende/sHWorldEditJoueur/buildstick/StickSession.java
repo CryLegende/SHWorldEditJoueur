@@ -21,6 +21,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Result;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Stop;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Common;
+import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Message;
 import org.bukkit.Bukkit;
 import org.bukkit.EntityEffect;
@@ -1929,7 +1930,7 @@ final class StickSession {
         }
         // pendant qu'il la dessine, ce qui lui manque ne s'écrit pas : inutile de compter ses blocs à chaque tick
         // très grande et en mouvement, elle n'est pas encore lue : au plus, toutes ses cases
-        int n = cells == null ? z.cells() : total, missing = waits ? missing() : 0, left = stick.left(), items = cells == null ? n : price;
+        int n = cells == null ? z.cells() : total, missing = waits ? missing() : 0, uses = stick.left(), items = cells == null ? n : price;
         String key = mode.key, sizes = z.sizes();
         Material item = plan.item;
         WorkZone.Cut cut = z.cut();
@@ -1937,16 +1938,24 @@ final class StickSession {
         double[] at = q;
         double distance = far;
         boolean elsewhere = apart, selects = mode.selects(), wears = mode != Mode.COPY;
-        int most = selects ? config.getSticks().advanced.most() : Integer.MAX_VALUE, stays = !selects || cells == null || taken == null ? 0 : taken.left().values().stream().mapToInt(i -> i).sum();
+        int most = selects ? config.getSticks().advanced.most() : Integer.MAX_VALUE;
+        // ceux qui ne se prennent pas : les plus nombreux par leur nom, puis combien d'autres
+        Map<Copier.Left, Integer> left = !selects || cells == null || taken == null ? Map.of() : taken.left();
+        Map.Entry<Copier.Left, Integer> stays = left.isEmpty() ? null : left.entrySet().iterator().next();
+        int others = left.values().stream().skip(1).mapToInt(i -> i).sum();
         sight.label(() -> {
             Message text = Message.icon(config, "stick-label-" + key).with("sizes", sizes).with("amount", Common.number(n)).with("items", Common.number(items))
-                .with("stays", stays == 0 ? "" : config.getText("stick-label-stays").replace("%amount%", Common.number(stays)))
+                .with("stays", stays == null ? "" : config.getText("stick-label-stays-" + key).replace("%count%", Common.number(stays.getValue()))
+                    .replace("%more%", others == 0 ? "" : config.getText("stick-label-stays-more").replace("%others%", Common.number(others))))
                 .with("next", !waits ? cut == null ? "" : config.getText("stick-label-" + cut.name().toLowerCase(Locale.ROOT))
                     : n == 0 ? config.getText(elsewhere ? "stick-label-apart" : selects ? "stick-label-nothing-select" : "stick-label-nothing")
                     : n > most ? config.getText("stick-label-big").replace("%amount%", Common.number(most))
                     : missing > 0 ? config.getText("stick-label-missing").replace("%amount%", Common.number(missing))
-                    : wears && n > left ? config.getText("stick-label-worn").replace("%amount%", Common.number(left))
+                    : wears && n > uses ? config.getText("stick-label-worn").replace("%amount%", Common.number(uses))
                     : config.getText("stick-label-click-" + key));
+            if (stays != null) {
+                text.part("block", config.name(stays.getKey().name(), stays.getKey().mark()));
+            }
             return item == null ? text : text.block("type", item);
         }, at, distance, () -> {
             Message text = Message.icon(config, "stick-label-seen-" + key).with("player", player.getName()).with("sizes", sizes);
@@ -2320,8 +2329,13 @@ final class StickSession {
         if (area != null && (at.getX() < area[0] || at.getZ() < area[1] || at.getX() > area[2] || at.getZ() > area[3])) {
             // d'aussi loin, aucun autre plugin ne le lui dit
             refuse("stick-bar-denied", null);
-        } else if (!against && !editor.removable(a.block)) {
-            refuse(mode == Mode.REMOVE ? "stick-bar-not-removable" : "stick-bar-not-replaceable", a.block.getType());
+        } else if (!against && (!editor.removable(a.block) || mode == Mode.REPLACE && Kind.of(a.block).twoPart)) {
+            // un coffre plein, un générateur, un bloc interdit : son nom, et si c'est ce qu'il garde qui le retient
+            String mark = config.protectedBy(a.block.getWorld(), at.getX(), at.getY(), at.getZ());
+            hinted = false;
+            bar(Message.icon(config, mark == null && editor.full(a.block) ? "stick-bar-holds" : mode == Mode.REMOVE ? "stick-bar-not-removable" : "stick-bar-not-replaceable")
+                .part("type", config.name(Kind.of(a.block).name(), mark)));
+            tell(Moment.REFUSED);
         } else if (mode == Mode.REPLACE) {
             // c'est déjà ce bloc
             refuse("stick-bar-nothing-replace", null);

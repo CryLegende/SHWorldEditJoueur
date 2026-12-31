@@ -3,9 +3,11 @@ package org.Cry_Legende.sHWorldEditJoueur.hooks;
 import com.bgsoftware.superiorskyblock.api.SuperiorSkyblockAPI;
 import com.bgsoftware.superiorskyblock.api.island.Island;
 import com.bgsoftware.superiorskyblock.api.island.IslandPrivilege;
+import com.bgsoftware.superiorskyblock.api.world.Dimension;
 import com.bgsoftware.superiorskyblock.api.wrappers.SuperiorPlayer;
 import org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -35,6 +37,14 @@ public class SuperiorSkyblockHook {
         Island island = getIsland(player);
         SuperiorPlayer o = island == null ? null : SuperiorSkyblockAPI.getPlayer(other);
         return o != null && (island.isMember(o) || island.isCoop(o));
+    }
+
+    /** Ce panneau est celui d'un warp de l'île ou de l'arrivée de ses visiteurs : SuperiorSkyblock2 le retrouve par sa place. */
+    public boolean isMarker(Location sign) {
+        Island island = SuperiorSkyblockAPI.getIslandAt(sign);
+        if (island == null) return false;
+        Location visitors = island.getVisitorsLocation((Dimension) null);
+        return island.getWarp(sign) != null || visitors != null && visitors.getBlockX() == sign.getBlockX() && visitors.getBlockY() == sign.getBlockY() && visitors.getBlockZ() == sign.getBlockZ();
     }
 
     /** Ce monde est-il un de ceux des îles ? */

@@ -170,6 +170,13 @@ stick-bar-no-block-zone: "&7Vous n'avez aucun bloc du type &c%type% &8• &7la z
 stick-bar-not-placeable: "&7Le BuildStick ne pose pas &c%type%"
 stick-bar-not-replaceable: "&7Le BuildStick ne remplace pas &c%type%"
 stick-bar-not-removable: "&7Le BuildStick n'enlève pas &c%type%"
+# Le bloc visé garde quelque chose que l'enlever ferait disparaître : des objets, un texte, des motifs, un visage, de l'expérience.
+stick-bar-holds: "&c%type% &7garde quelque chose &8• &7à casser à la main"
+# Le nom des blocs qu'un autre plugin protège, à la place de celui du jeu : « stick-kept- » puis leur ligne de protected-metadata (config.yml). Sans texte ici,
+# le nom du jeu (« Pierre »).
+stick-kept-shgenerator: "Générateur"
+stick-kept-shcoffres: "Coffre amélioré"
+stick-kept-shluckyblocks: "Lucky block"
 stick-bar-nothing-set: "&7Il n'y a &crien à remplir &7ici"
 stick-bar-nothing-replace: "&7Il n'y a &crien à remplacer &7ici"
 # Une torche sans mur, un tapis au-dessus du vide.
@@ -205,7 +212,7 @@ stick-label-remove:
   - "&#ffb066&l%sizes%"
   - "&fEnlever %amount% bloc%s%"
   - "%next%"
-# %stays% : la ligne stick-label-stays, si des blocs de la sélection ne se prennent pas (coffres, panneaux, blocs interdits).
+# %stays% : la ligne stick-label-stays-copy ou stick-label-stays-move, si des blocs de la sélection ne se prennent pas (coffres, blocs pleins ou interdits).
 stick-label-copy:
   - "&#b57bff&l%sizes%"
   - "&fCopier %amount% bloc%s%"
@@ -216,7 +223,10 @@ stick-label-move:
   - "&fDéplacer %amount% bloc%s%"
   - "%stays%"
   - "%next%"
-stick-label-stays: "&7Restent là : %amount%"
+# %count% × %block% : les plus nombreux de ces blocs-là. %more% : stick-label-stays-more s'il y en a d'autres, %others% dit combien.
+stick-label-stays-copy: "&7Pas copié : %count% × %block%%more%"
+stick-label-stays-move: "&7Reste sur place : %count% × %block%%more%"
+stick-label-stays-more: " et %others% de plus"
 stick-label-click-copy: "&7Clic droit : prendre la copie"
 stick-label-click-move: "&7Clic droit : prendre les blocs"
 stick-label-nothing-select: "&7Rien à prendre ici"

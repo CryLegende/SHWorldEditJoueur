@@ -54,7 +54,12 @@ public final class Message {
 
     /** Met le nom du bloc, dans la langue du joueur, à la place de {@code %name%}. */
     public Message block(String name, Material material) {
-        parts.put('%' + name + '%', Component.translatable(material.translationKey()));
+        return part(name, Component.translatable(material.translationKey()));
+    }
+
+    /** Met ce texte, déjà en couleurs ou dans la langue du joueur, à la place de {@code %name%}. */
+    public Message part(String name, Component value) {
+        parts.put('%' + name + '%', value);
         return this;
     }
 

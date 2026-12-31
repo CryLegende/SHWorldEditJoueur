@@ -5,16 +5,19 @@ import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.PagesHook;
 import org.Cry_Legende.sHWorldEditJoueur.managers.Copier.Room;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager.Area;
+import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneManager.Whole;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.Cry_Legende.sHWorldEditJoueur.utils.LongSet;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
 import org.bxteam.divinemc.block.BlockBatch;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -29,7 +32,8 @@ import java.util.logging.Level;
  * Un modèle posé d'un coup, préparé à côté du serveur comme un {@link SwapEdit}.
  *
  * <p><b>Copié</b>, il ne se met que dans les cases libres, et chaque bloc se paie avec un objet du joueur : ceux qui lui manquent attendent un autre clic.
- * <b>Déplacé</b>, il ne coûte rien et ne rend rien : ses blocs partent d'ici et arrivent là dans le même échange. Si un seul ne trouve pas sa place, aucun ne part.
+ * <b>Déplacé</b>, il ne coûte rien et ne rend rien : ses blocs partent d'ici et arrivent là dans le même échange, avec tout ce qu'on y voit. Si un seul ne trouve pas sa
+ * place, aucun ne part.
  */
 public final class Paste implements ZoneEditor.Edit {
 
@@ -67,18 +71,22 @@ public final class Paste implements ZoneEditor.Edit {
     private Report report = Report.NONE;
     private Map<ItemStack, Integer> paid = Map.of();
 
-    private record Means(Island island, Area area, List<BoundingBox> bodies, Stock stock, int limit) {
+    /**
+     * @param followers pour un déplacement, les blocs que d'autres plugins font suivre
+     * @param whole     pour un déplacement, les blocs à contenu qui partent
+     */
+    private record Means(Island island, Area area, List<BoundingBox> bodies, Stock stock, int limit, Followers followers, Whole whole) {
     }
 
     /**
-     * @param before les cases qui changent, avec ce qu'elles ont ; {@code now} : avec ce qu'elles auront
+     * @param batch  les cases qui changent, null s'il n'y en a pas
      * @param filled celles où l'on ne pourrait plus se tenir
      * @param blocks combien de blocs se posent ou se déplacent
      */
-    private record Plan(Means means, Throwable failure, BlockBatch batch, Report report, Positions before, Positions now, LongSet filled, int blocks, Map<ItemStack, Integer> price,
-                        Map<ItemStack, Integer> drops, Map<Material, Integer> counts, long[] chunks, Done done, long[] keys) {
+    private record Plan(Means means, Throwable failure, BlockBatch batch, Report report, LongSet filled, int blocks, Map<ItemStack, Integer> price, Map<ItemStack, Integer> drops,
+                        Map<Material, Integer> counts, long[] chunks, Done done, long[] keys, Followers.Trip trip) {
         static Plan nothing(Means means, Throwable failure, Report report) {
-            return new Plan(means, failure, null, report, null, null, null, 0, null, null, null, null, null, null);
+            return new Plan(means, failure, null, report, null, 0, null, null, null, null, null, null, null);
         }
     }
 
@@ -153,8 +161,16 @@ public final class Paste implements ZoneEditor.Edit {
         if (own != null) {
             bodies.add(own);
         }
-        Means means = new Means(island, Area.of(island), bodies, from == null ? Stock.of(player, pages) : null, most);
         asked = true;
+        if (from == null) {
+            prepare(new Means(island, Area.of(island), bodies, Stock.of(player, pages), most, Followers.NONE, Whole.NONE));
+            return;
+        }
+        Followers followers = Followers.of(zones, player, world, ZoneManager.box(from.first(), from.last()));
+        zones.whole(world, from.tiles(), zones::tied, whole -> prepare(new Means(island, Area.of(island), bodies, null, most, followers, whole)));
+    }
+
+    private void prepare(Means means) {
         if (!zones.aside(() -> {
             try {
                 plan = from == null ? copy(means) : move(means);
@@ -226,19 +242,24 @@ public final class Paste implements ZoneEditor.Edit {
                 return true;
             }
             Kind there = look.at(x, y, z);
-            Material item = Copier.paidWith(put);
+            List<Material> items = Blocks.paidWith(put);
             int price = put.cost(there);
-            int[] left = purse.computeIfAbsent(item, k -> new int[] {m.stock.owned(new ItemStack(k))});
-            if (left[0] < price) {
-                missing.merge(item, price, Integer::sum);
+            List<Material> lacks = items.stream().filter(item -> purse(item)[0] < price).toList();
+            if (!lacks.isEmpty()) {
+                lacks.forEach(item -> missing.merge(item, price, Integer::sum));
                 return true;
             }
-            left[0] -= price;
+            items.forEach(item -> purse(item)[0] -= price);
             add(x, y, z, there, put);
             if (half != null) {
                 add(hx, hy, hz, look.at(hx, hy, hz), half);
             }
             return true;
+        }
+
+        /** Combien il lui en reste. */
+        private int[] purse(Material item) {
+            return purse.computeIfAbsent(item, k -> new int[] {m.stock.owned(new ItemStack(k))});
         }
 
         private Room room(int x, int y, int z, Kind put) {
@@ -295,14 +316,14 @@ public final class Paste implements ZoneEditor.Edit {
             }
         }
         Report report = new Report(bill.here, bill.blocked, bill.outside, Model.sorted(bill.missing), bill.worn, false, model.size());
-        return ready(m, bill.batch, report, bill.before, bill.now, bill.before.size, null, null);
+        return ready(m, bill.batch, report, bill.before, bill.now, bill.before.size, null, null, Map.of(), Followers.Trip.none(bill.before, bill.now));
     }
 
     private Plan move(Means m) {
         BlockBatch batch = BlockBatch.of(world);
         Copier.Look look = look(batch);
         Set<Material> banned = zones.config().getBannedCut();
-        Copier.Read read = zones.copier().read(look, world, m.area, from.first(), from.last(), true, Integer.MAX_VALUE);
+        Copier.Read read = zones.copier().read(look, world, m.area, from.first(), from.last(), true, Integer.MAX_VALUE, m.followers, m.whole.states().keySet());
         Positions source = read.blocks();
         int n = source.size, blocked = 0, outside = 0;
         int[] at = from.taken().at();
@@ -342,6 +363,7 @@ public final class Paste implements ZoneEditor.Edit {
         }
         Kind air = Kind.of(Material.AIR);
         Positions before = new Positions(2 * n), now = new Positions(2 * n), prior = new Positions(n);
+        Map<Long, BlockState> whole = new HashMap<>();
         for (int i = 0; i < n; i++) {
             if (!coming.contains(source.key(i))) {
                 before.add(source.x[i], source.y[i], source.z[i], source.kind[i]);
@@ -352,12 +374,21 @@ public final class Paste implements ZoneEditor.Edit {
             before.add(to.x[i], to.y[i], to.z[i], there[i]);
             now.add(to.x[i], to.y[i], to.z[i], to.kind[i]);
             prior.add(to.x[i], to.y[i], to.z[i], !leaving.contains(to.key(i)) && there[i].replaceable ? there[i] : air);
+            if (source.kind[i].tile) {
+                whole.put(to.key(i), m.whole.states().get(source.key(i)));
+            }
         }
-        return ready(m, batch, report, before, now, n, new Done(ZoneEditor.Action.SET, m.island, prior, to.kind, source, turn), leaving);
+        Done done = new Done(ZoneEditor.Action.SET, m.island, prior, to.kind, source, turn, m.followers.among(source));
+        return ready(m, batch, report, before, now, n, done, leaving, whole, m.followers.trip(source, to, m.whole.rare(), before, now));
     }
 
-    /** Change ces cases dans le lot et compte tout ce que cela fait. {@code leaving} : celles dont le bloc s'en va plus loin, null pour une copie. */
-    private Plan ready(Means m, BlockBatch batch, Report report, Positions before, Positions now, int blocks, Done move, LongSet leaving) {
+    /**
+     * Change ces cases dans le lot et compte tout ce que cela fait.
+     *
+     * @param leaving celles dont le bloc s'en va plus loin, null pour une copie
+     * @param whole   par case où il arrive, un bloc à contenu avec tout ce qu'il a
+     */
+    private Plan ready(Means m, BlockBatch batch, Report report, Positions before, Positions now, int blocks, Done move, LongSet leaving, Map<Long, BlockState> whole, Followers.Trip trip) {
         int n = before.size;
         if (n == 0) {
             return Plan.nothing(m, null, report);
@@ -367,9 +398,7 @@ public final class Paste implements ZoneEditor.Edit {
         Map<ItemStack, Integer> drops = Blocks.items();
         for (int i = 0; i < n; i++) {
             Kind old = before.kind[i], put = now.kind[i];
-            if (!batch.set(before.x[i], before.y[i], before.z[i], put.state)) {
-                throw new IllegalStateException(old + " ne se change pas en " + put);
-            }
+            Copier.change(batch, before.x[i], before.y[i], before.z[i], old, put, put.tile ? whole.get(now.key(i)) : null);
             boolean leaves = leaving != null && leaving.contains(before.key(i));
             if (put.tall() > 0) {
                 filled.add(before.key(i));
@@ -384,7 +413,7 @@ public final class Paste implements ZoneEditor.Edit {
             if (!put.replaceable) {
                 counts.merge(put.material, put.islandAmount, Integer::sum);
                 if (move == null && put.cutItems > 0) {
-                    price.merge(Copier.paidWith(put), put.cost(old), Integer::sum);
+                    Blocks.paidWith(put).forEach(item -> price.merge(item, put.cost(old), Integer::sum));
                 }
             }
         }
@@ -393,8 +422,8 @@ public final class Paste implements ZoneEditor.Edit {
         counts.values().removeIf(amount -> amount == 0);
         Map<ItemStack, Integer> items = new LinkedHashMap<>();
         price.forEach((item, amount) -> items.put(new ItemStack(item), amount));
-        Done done = move != null ? move : new Done(ZoneEditor.Action.SET, m.island, before, now.kind, null, null);
-        return new Plan(m, null, batch, report, before, now, filled, blocks, items, drops, counts, now.chunks(), done, done.cells.keys());
+        Done done = move != null ? move : new Done(ZoneEditor.Action.SET, m.island, before, now.kind, null, null, new BitSet());
+        return new Plan(m, null, batch, report, filled, blocks, items, drops, counts, now.chunks(), done, done.cells.keys(), trip);
     }
 
     // ------------------------------------------------------------------ d'un coup
@@ -417,11 +446,11 @@ public final class Paste implements ZoneEditor.Edit {
         }
         report = p.report;
         ZoneEditor.Stop stop = !p.report.missing.isEmpty() ? ZoneEditor.Stop.BLOCKS : p.report.worn ? ZoneEditor.Stop.LIMIT : ZoneEditor.Stop.NONE;
-        if (p.before == null) {
+        if (p.batch == null) {
             done = true;
             return nothing(stop);
         }
-        if (p.means.island != island || zones.standing(p.filled, world, island, player) || !p.batch.commit(() -> pay(p))) {
+        if (p.means.island != island || zones.standing(p.filled, world, island, player) || !p.batch.commit(() -> zones.same(world, p.means.whole, zones::tied) && pay(p))) {
             if (++refused >= TRIES) {
                 return refused(zones.text("blocks-moving"));
             }
@@ -432,11 +461,12 @@ public final class Paste implements ZoneEditor.Edit {
         done = true;
         changed = p.blocks;
         paid = p.price;
+        p.trip.done(zones, player, world);
         zones.pockets.give(player, p.drops);
         zones.tally(island).add(p.counts);
         zones.occupied(island, world, p.chunks);
         zones.remember(player, world, null, p.done, p.keys, more);
-        zones.tell(player, world, p.before, p.now);
+        zones.tell(player, world, p.trip);
         return new ZoneEditor.Result(ZoneEditor.Action.SET, p.blocks, 0, p.keys, stop, null);
     }
 

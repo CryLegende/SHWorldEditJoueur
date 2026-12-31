@@ -8,7 +8,7 @@ import org.Cry_Legende.sHWorldEditJoueur.utils.Reader;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
-import org.bukkit.block.data.type.Piston;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.ItemFrame;
@@ -16,20 +16,26 @@ import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
+import org.bxteam.divinemc.block.BlockBatch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.stream.IntStream;
 
 /**
  * Copier ou déplacer tout un morceau d'île. Les blocs d'une sélection deviennent un {@link Model} ; il se pose ailleurs d'un coup ({@link Paste}), payé avec les
- * objets du joueur s'il est copié, sans rien coûter s'il est déplacé. Ce qui garde quelque chose ou que le BuildStick n'a pas le droit de toucher reste où il est.
+ * objets du joueur s'il est copié, sans rien coûter s'il est déplacé.
+ *
+ * <p>Un bloc copié est neuf et vide. Un bloc déplacé garde tout ce qu'on y voit : le texte d'un panneau, les motifs d'une bannière, le délai d'un répéteur. Ce qui
+ * garde des objets, ce que les réglages interdisent et ce qu'un autre plugin retient à sa place restent là, sauf si ce plugin sait les faire suivre ({@link Followers}).
  *
  * <p>Il lui faut les lots de notre serveur ({@link #PRESENT}).
  */
@@ -44,12 +50,21 @@ public final class Copier {
      * @param at    où est son coin dans le monde
      * @param cells leurs cases
      * @param total combien il y en a
-     * @param left  ceux qui restent là, par sorte
+     * @param left  ceux qui restent là, du plus nombreux au moins nombreux
      * @param apart une partie est trop loin de tout joueur pour se lire
      * @param hung  pour un déplacement, cadres et tableaux accrochés à ces blocs : ils ne partiraient pas avec eux
      */
-    public record Taken(Model model, int[] at, long[] cells, int total, Map<Material, Integer> left, boolean apart, int hung) {
+    public record Taken(Model model, int[] at, long[] cells, int total, Map<Left, Integer> left, boolean apart, int hung) {
         static final Taken NOTHING = new Taken(new Model(0, 0, 0, new Positions(0)), new int[3], ZoneManager.NO_CELLS, 0, Map.of(), false, 0);
+    }
+
+    /**
+     * Une sorte de bloc qui ne se prend pas.
+     *
+     * @param name son nom dans le jeu ({@link Kind#name}), vide si messages.yml lui en donne un autre ({@code stick-kept-…}) ; {@code mark} : la métadonnée qui le
+     *             retient, null si ce sont les réglages ou ce qu'il garde
+     */
+    public record Left(String name, String mark) {
     }
 
     /**
@@ -61,6 +76,11 @@ public final class Copier {
     public record From(int[] first, int[] last, Taken taken) {
         LongSet cells() {
             return set(taken.cells);
+        }
+
+        /** Celles dont le bloc peut garder quelque chose. */
+        long[] tiles() {
+            return IntStream.range(0, taken.cells.length).filter(i -> taken.model.blocks.kind[i].tile).mapToLong(i -> taken.cells[i]).toArray();
         }
     }
 
@@ -104,12 +124,29 @@ public final class Copier {
             return;
         }
         List<long[]> hung = moves ? hung(world, first, last) : List.of();
+        Followers followers = moves ? Followers.of(zones, player, world, ZoneManager.box(first, last)) : Followers.NONE;
+        aside("une sélection n'a pas pu être lue", () -> {
+            Read read = read(Reader.of(world)::at, world, new Area(area[0], area[1], area[2], area[3]), first, last, moves, most, followers, null);
+            long[] tiles = read.total > read.blocks.size ? ZoneManager.NO_CELLS : read.tiles();
+            if (tiles.length == 0) {
+                Taken taken = taken(read, hung);
+                zones.later(() -> then.accept(taken));
+                return;
+            }
+            // ce que gardent ces blocs-là ne se lit que sur le fil du serveur
+            zones.later(() -> zones.look(world, tiles, s -> (moves ? zones.tied(s) : Contents.unlike(s, zones.config().getWorthlessData())) ? null : true, free -> aside("une sélection n'a pas pu être lue", () -> {
+                Taken taken = taken(read.only(free.keySet()), hung);
+                zones.later(() -> then.accept(taken));
+            })));
+        });
+    }
+
+    private void aside(String failure, Runnable work) {
         zones.aside(() -> {
             try {
-                Taken taken = taken(read(Reader.of(world)::at, world, new Area(area[0], area[1], area[2], area[3]), first, last, moves, most), hung);
-                zones.later(() -> then.accept(taken));
+                work.run();
             } catch (RuntimeException | LinkageError e) {
-                zones.plugin().getLogger().log(Level.SEVERE, "BuildStick : une sélection n'a pas pu être lue", e);
+                zones.plugin().getLogger().log(Level.SEVERE, "BuildStick : " + failure, e);
             }
         });
     }
@@ -134,17 +171,41 @@ public final class Copier {
     }
 
     /** Les blocs d'une sélection, à leur place dans le monde et dans l'état où ils se poseront ailleurs. */
-    record Read(Positions blocks, int total, Map<Material, Integer> left, boolean apart) {
+    record Read(Positions blocks, int total, Map<Left, Integer> left, boolean apart) {
+
+        /** Les cases dont le bloc peut garder quelque chose. */
+        long[] tiles() {
+            return IntStream.range(0, blocks.size).filter(i -> blocks.kind[i].tile).mapToLong(blocks::key).toArray();
+        }
+
+        /** Parmi les blocs à contenu, ceux de ces cases seulement : ce que gardent les autres les retient. */
+        Read only(Set<Long> free) {
+            Positions kept = new Positions(blocks.size);
+            Map<Left, Integer> more = new HashMap<>(left);
+            for (int i = 0; i < blocks.size; i++) {
+                Kind kind = blocks.kind[i];
+                // les deux moitiés d'un lit ensemble
+                if (!kind.tile || free.contains(blocks.key(i)) && free.contains(Positions.pack(blocks.x[i] + kind.partnerDx, blocks.y[i] + kind.partnerDy, blocks.z[i] + kind.partnerDz))) {
+                    kept.add(blocks.x[i], blocks.y[i], blocks.z[i], kind);
+                } else if (kind.cutItems > 0) {
+                    more.merge(new Left(kind.name(), null), 1, Integer::sum);
+                }
+            }
+            return new Read(kept, kept.size, more, apart);
+        }
     }
 
-    Read read(Look look, World world, Area area, int[] a, int[] b, boolean moves, int most) {
+    /**
+     * @param followers ceux que d'autres plugins font suivre
+     * @param free      les cases dont le bloc à contenu peut partir, null si personne ne les a encore regardées
+     */
+    Read read(Look look, World world, Area area, int[] a, int[] b, boolean moves, int most, Followers followers, Set<Long> free) {
         int minX = Math.max(Math.min(a[0], b[0]), area.minX()), maxX = Math.min(Math.max(a[0], b[0]), area.maxX());
         int minY = Math.max(Math.min(a[1], b[1]), world.getMinHeight()), maxY = Math.min(Math.max(a[1], b[1]), world.getMaxHeight() - 1);
         int minZ = Math.max(Math.min(a[2], b[2]), area.minZ()), maxZ = Math.min(Math.max(a[2], b[2]), area.maxZ());
-        Set<Material> banned = zones.config().getBannedCut();
         Map<Kind, Kind> known = new IdentityHashMap<>();
         Positions blocks = new Positions(256);
-        Map<Material, Integer> left = new EnumMap<>(Material.class);
+        Map<Left, Integer> left = new HashMap<>();
         int total = 0;
         boolean apart = false;
         for (int y = minY; y <= maxY; y++) {
@@ -155,17 +216,21 @@ public final class Copier {
                         apart = true;
                         continue;
                     }
-                    if (kind.replaceable) {
+                    long cell = ZoneEditor.pack(x, y, z);
+                    // un générateur en recharge : sa case est vide, il part quand même
+                    boolean follows = followers.has(cell);
+                    if (kind.replaceable && !follows) {
                         continue;
                     }
-                    Kind put = known.get(kind);
+                    Kind put = follows ? kind : known.get(kind);
                     if (put == null) {
-                        known.put(kind, put = moves ? moved(kind, banned) : copied(kind));
+                        known.put(kind, put = moves ? moved(kind, followers) : copied(kind));
                     }
-                    if (put != STAYS && zones.config().isProtected(world, x, y, z)) {
+                    String mark = follows ? null : zones.config().protectedBy(world, x, y, z);
+                    if (mark != null || free != null && kind.tile && !free.contains(cell)) {
                         put = STAYS;
                     }
-                    if (put != STAYS && kind.twoPart) {
+                    if (put != STAYS && put.twoPart) {
                         // une moitié de porte ne part pas sans l'autre
                         int px = x + kind.partnerDx, py = y + kind.partnerDy, pz = z + kind.partnerDz;
                         boolean inside = px >= minX && px <= maxX && py >= minY && py <= maxY && pz >= minZ && pz <= maxZ;
@@ -175,8 +240,9 @@ public final class Copier {
                         }
                     }
                     if (put == STAYS) {
-                        if (kind.cutItems > 0) {
-                            left.merge(kind.item == null ? kind.material : kind.item, 1, Integer::sum);
+                        if (kind.cutItems > 0 && !UNSEEN.contains(kind.material)) {
+                            // les générateurs portent un seul nom, quel que soit leur bloc du moment
+                            left.merge(new Left(zones.config().names(mark) ? "" : kind.name(), mark), 1, Integer::sum);
                         }
                     } else if (++total <= most) {
                         blocks.add(x, y, z, put);
@@ -189,15 +255,12 @@ public final class Copier {
 
     /** Il ne se prend pas. */
     private static final Kind STAYS = Kind.of(Material.VOID_AIR);
+    /** Personne ne les voit : ce qui reste là ne se compte pas avec eux. */
+    private static final Set<Material> UNSEEN = Set.of(Material.BARRIER, Material.LIGHT, Material.BUBBLE_COLUMN);
 
-    /** L'état qu'il aurait ailleurs, posé neuf avec un objet du joueur. */
+    /** L'état qu'il aurait ailleurs, posé neuf avec les objets du joueur. */
     private Kind copied(Kind kind) {
-        // un pot garni, un chaudron plein, une culture : l'objet qui les pose ne les remplirait pas
-        boolean itself = kind.material == kind.item || kind.item != null && kind.material.name().replace("WALL_", "").equals(kind.item.name());
-        if (!itself || kind.neverCut || !zones.isPlain(kind) || zones.blocks.copyRefusal(new ItemStack(kind.item)) != null) {
-            return STAYS;
-        }
-        Kind placed = kind.placed();
+        Kind placed = zones.blocks.copyable(kind) ? kind.placed() : null;
         return placed == null ? STAYS : placed;
     }
 
@@ -207,16 +270,27 @@ public final class Copier {
         return put == STAYS ? null : put;
     }
 
-    /** Lui-même, s'il peut partir. */
-    private Kind moved(Kind kind, Set<Material> banned) {
-        boolean whole = kind.item != null || Tag.FLOWER_POTS.isTagged(kind.material) || Tag.CANDLE_CAKES.isTagged(kind.material);
-        // un piston sorti laisserait sa tête derrière lui
-        return !whole || kind.data instanceof Piston p && p.isExtended() || !zones.isPlain(kind) || !Blocks.removable(kind, banned) ? STAYS : kind;
+    /** Lui-même, s'il peut partir. Rien ne se gagne ni ne se perd : ce que le BuildStick n'a pas le droit d'enlever peut quand même changer de place. */
+    private Kind moved(Kind kind, Followers followers) {
+        // le feu, un portail : rien ne les pose
+        boolean whole = kind.item != null || kind.twoPart || Tag.FLOWER_POTS.isTagged(kind.material) || Tag.CANDLE_CAKES.isTagged(kind.material);
+        boolean unknown = zones.config().getDataBlocks().contains(kind.material) && !followers.answersFor(kind.material);
+        return !whole || unknown || kind.neverCut || Blocks.isIn(kind, zones.config().getBannedMove()) ? STAYS : kind.released();
     }
 
-    /** L'objet qui paie ce bloc : de la terre pour une terre labourée ou un chemin, que personne n'a en main. */
-    static Material paidWith(Kind kind) {
-        return kind.material == Material.FARMLAND || kind.material == Material.DIRT_PATH ? Material.DIRT : kind.item;
+    /**
+     * Met ce bloc dans cette case du lot.
+     *
+     * @param old   celui qui y est, {@code put} : celui qui y vient
+     * @param whole ce qu'il garde, null pour un bloc neuf
+     */
+    static void change(BlockBatch batch, int x, int y, int z, Kind old, Kind put, BlockState whole) {
+        if (whole != null) {
+            whole.setBlockData(put.data);
+        }
+        if (!(old.plain && put.plain ? batch.set(x, y, z, put.state) : batch.place(x, y, z, whole != null ? whole : put.data.createBlockState()))) {
+            throw new IllegalStateException(old + " ne se change pas en " + put);
+        }
     }
 
     static Taken taken(Read read, List<long[]> hung) {
@@ -289,7 +363,7 @@ public final class Copier {
         if (there == null) {
             return Room.OUT;
         }
-        if (there.stillAsPlaced(put)) {
+        if (!there.replaceable && there.stillAsPlaced(put)) {
             return Room.HERE;
         }
         return gives(there, put, banned, moves) && !zones.config().isProtected(world, x, y, z) ? Room.FREE : Room.BLOCKED;
@@ -314,30 +388,27 @@ public final class Copier {
         }
         Area area = new Area(a[0], a[1], a[2], a[3]);
         Set<Material> banned = zones.config().getBannedCut();
-        zones.aside(() -> {
-            try {
-                Look look = Reader.of(world)::at;
-                LongSet leaving = from == null ? null : from.cells();
-                Positions blocks = model.turned(turn).blocks;
-                Map<Material, Integer> needs = new EnumMap<>(Material.class);
-                int[] n = new int[Room.values().length];
-                for (int i = 0; i < blocks.size; i++) {
-                    int x = corner[0] + blocks.x[i], y = corner[1] + blocks.y[i], z = corner[2] + blocks.z[i];
-                    Kind put = blocks.kind[i];
-                    boolean leaves = leaving != null && leaving.contains(ZoneEditor.pack(x, y, z));
-                    Room room = leaves ? Room.FREE : room(look, world, area, banned, x, y, z, put, from != null);
-                    // déplacé, un bloc a besoin de sa case même si le même y est déjà
-                    room = from != null && room == Room.HERE ? Room.BLOCKED : room;
-                    n[room.ordinal()]++;
-                    if (from == null && room == Room.FREE && put.cutItems > 0) {
-                        needs.merge(paidWith(put), put.cost(look.at(x, y, z)), Integer::sum);
-                    }
+        aside("la place d'un modèle n'a pas pu être lue", () -> {
+            Look look = Reader.of(world)::at;
+            LongSet leaving = from == null ? null : from.cells();
+            Positions blocks = model.turned(turn).blocks;
+            Map<Material, Integer> needs = new EnumMap<>(Material.class);
+            int[] n = new int[Room.values().length];
+            for (int i = 0; i < blocks.size; i++) {
+                int x = corner[0] + blocks.x[i], y = corner[1] + blocks.y[i], z = corner[2] + blocks.z[i];
+                Kind put = blocks.kind[i];
+                boolean leaves = leaving != null && leaving.contains(ZoneEditor.pack(x, y, z));
+                Room room = leaves ? Room.FREE : room(look, world, area, banned, x, y, z, put, from != null);
+                // déplacé, un bloc a besoin de sa case même si le même y est déjà
+                room = from != null && room == Room.HERE ? Room.BLOCKED : room;
+                n[room.ordinal()]++;
+                if (from == null && room == Room.FREE && put.cutItems > 0) {
+                    int price = put.cost(look.at(x, y, z));
+                    Blocks.paidWith(put).forEach(item -> needs.merge(item, price, Integer::sum));
                 }
-                Fit fit = new Fit(n[0], n[1], n[2], n[3], Model.sorted(needs));
-                zones.later(() -> then.accept(fit));
-            } catch (RuntimeException | LinkageError e) {
-                zones.plugin().getLogger().log(Level.SEVERE, "BuildStick : la place d'un modèle n'a pas pu être lue", e);
             }
+            Fit fit = new Fit(n[0], n[1], n[2], n[3], Model.sorted(needs));
+            zones.later(() -> then.accept(fit));
         });
     }
 

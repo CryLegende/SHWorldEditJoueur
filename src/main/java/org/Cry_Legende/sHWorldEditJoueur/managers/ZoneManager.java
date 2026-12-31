@@ -20,6 +20,8 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Sign;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -32,6 +34,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +52,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
@@ -73,7 +77,7 @@ public final class ZoneManager implements ZoneEditor {
     private static final Scan EMPTY = new Scan(NO_CELLS, new BitSet(), 0, 0, false);
     /** Une action plus petite se fait tout de suite, bloc par bloc : la préparer à côté la ferait attendre un tick pour rien. */
     private static final int SWAP = Integer.getInteger("shworldeditjoueur.swap", 32);
-    /** Le temps, par tick, passé à regarder si les coffres des zones lues sont vides (ns). */
+    /** Le temps, par tick, passé à regarder ce que gardent les blocs à contenu (ns). */
     private static final long LOOKING = 100_000;
 
     private final SHWorldEditJoueur plugin;
@@ -94,8 +98,8 @@ public final class ZoneManager implements ZoneEditor {
     /** Lit les zones et prépare ce qui y change. Deux fils : une très grande ne fait pas attendre les autres. */
     private final ExecutorService readers = Executors.newFixedThreadPool(2, named("SHWorldEditJoueur lecture"));
     private final Queue<Runnable> read = new ConcurrentLinkedQueue<>();
-    /** Les zones lues dont il reste à regarder les coffres. Fil principal. */
-    private final Queue<Found> looking = new ArrayDeque<>();
+    /** Ce qui ne se lit que sur le fil principal, quelques blocs par tick. */
+    private final Queue<Slow> looking = new ArrayDeque<>();
     /** Écrit les journaux, dans l'ordre. */
     private final ExecutorService clerk = Executors.newSingleThreadExecutor(named("SHWorldEditJoueur journaux"));
     /** Le fil principal : celui qui active les plugins. */
@@ -242,6 +246,11 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     @Override
+    public boolean full(Block block) {
+        return !isEmpty(block.getWorld(), Kind.of(block), block.getX(), block.getY(), block.getZ());
+    }
+
+    @Override
     public int itemsPerBlock(BlockData block) {
         return costs.computeIfAbsent(block, b -> {
             Kind placed = placeRefusal(b.getMaterial()) == null ? Kind.of(b).placed() : null;
@@ -321,8 +330,18 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /** Le bloc de cette case ne garde rien. Fil principal. */
-    private static boolean isEmpty(World world, Kind kind, int x, int y, int z) {
-        return !kind.tile || !Blocks.holdsSomething(world, x, y, z);
+    private boolean isEmpty(World world, Kind kind, int x, int y, int z) {
+        return !kind.tile || !full(world.getBlockAt(x, y, z).getState(false));
+    }
+
+    /** L'enlever ferait disparaître quelque chose. Fil principal. */
+    boolean full(BlockState state) {
+        return Contents.holds(state, config.getWorthlessData());
+    }
+
+    /** Il ne quitte pas sa place : il garde des objets ou une créature, ou SuperiorSkyblock2 le retrouve par là où il est. Fil principal. */
+    boolean tied(BlockState state) {
+        return Contents.keeps(state, config.getWorthlessData()) || state instanceof Sign && islands.isMarker(state.getLocation());
     }
 
     /** Les joueurs qui se tiennent entre ces deux coins : on ne les emmure pas. Fil principal. */
@@ -463,7 +482,7 @@ public final class ZoneManager implements ZoneEditor {
         aside(() -> {
             try {
                 Found found = find(fate, world, first, last, area, banned, bodies, cap, then);
-                read.add(found.tiles.isEmpty() ? () -> then.accept(found.scan()) : () -> looking.add(found));
+                read.add(found.tiles.isEmpty() ? found::seen : () -> looking.add(found));
             } catch (RuntimeException | LinkageError e) {
                 plugin.getLogger().log(Level.SEVERE, "Une zone n'a pas pu être lue", e);
             }
@@ -491,10 +510,14 @@ public final class ZoneManager implements ZoneEditor {
             guarded(r);
         }
         long until = System.nanoTime() + LOOKING;
-        for (Found found; (found = looking.peek()) != null && found.look(until); ) {
+        for (Slow next; (next = looking.peek()) != null; ) {
+            Slow slow = next;
+            boolean[] waits = {false};
+            guarded(() -> waits[0] = !slow.look(until));
+            if (waits[0]) {
+                break;
+            }
             looking.poll();
-            Found seen = found;
-            guarded(() -> seen.then.accept(seen.scan()));
         }
     }
 
@@ -506,8 +529,82 @@ public final class ZoneManager implements ZoneEditor {
         }
     }
 
-    /** Ce qu'un fil de lecture a trouvé. Ce que gardent les coffres et les autres blocs à contenu ne se lit que sur le fil principal, quelques-uns par tick. */
-    private static final class Found {
+    /** Des blocs à contenu : ce qu'ils gardent ne se lit que sur le fil principal, quelques-uns par tick. */
+    private interface Slow {
+        /** Regarde les suivants, et le dit à qui l'attend une fois tous vus : rend vrai alors. */
+        boolean look(long until);
+    }
+
+    /**
+     * Regarde ces blocs, tout de suite s'ils sont peu nombreux. Fil principal.
+     *
+     * @param keep ce qu'il faut retenir d'un bloc, null s'il ne convient pas
+     * @param then reçoit par case ce qui a été retenu ; ni les autres, ni celles dont le morceau de monde n'est plus là
+     */
+    <T> void look(World world, long[] cells, Function<BlockState, T> keep, Consumer<Map<Long, T>> then) {
+        requireMainThread();
+        Map<Long, T> kept = new HashMap<>(cells.length * 2);
+        int[] looked = {0};
+        Slow slow = until -> {
+            for (; looked[0] < cells.length; looked[0]++) {
+                if (System.nanoTime() > until) {
+                    return false;
+                }
+                long cell = cells[looked[0]];
+                // une panne sur l'un d'eux le laisse où il est
+                guarded(() -> {
+                    T what = world.isChunkLoaded(ZoneEditor.x(cell) >> 4, ZoneEditor.z(cell) >> 4) ? keep.apply(at(world, cell)) : null;
+                    if (what != null) {
+                        kept.put(cell, what);
+                    }
+                });
+            }
+            then.accept(kept);
+            return true;
+        };
+        if (!looking.isEmpty() || !slow.look(System.nanoTime() + LOOKING)) {
+            looking.add(slow);
+        }
+    }
+
+    /**
+     * Des blocs à contenu qui peuvent quitter leur place.
+     *
+     * @param states tout ce que chacun a, par case
+     * @param rare   les cases de ceux qui gardent quelque chose : un bloc neuf ne les remplacerait pas
+     */
+    record Whole(Map<Long, BlockState> states, Set<Long> rare) {
+        static final Whole NONE = new Whole(Map.of(), Set.of());
+    }
+
+    /** Regarde ces blocs, et laisse ceux que {@code stays} retient. Fil principal. */
+    void whole(World world, long[] cells, Predicate<BlockState> stays, Consumer<Whole> then) {
+        Set<Long> rare = new HashSet<>();
+        look(world, cells, s -> {
+            if (stays.test(s)) {
+                return null;
+            }
+            if (full(s)) {
+                rare.add(ZoneEditor.pack(s.getX(), s.getY(), s.getZ()));
+            }
+            return s.copy();
+        }, states -> then.accept(new Whole(states, rare)));
+    }
+
+    /** Ces blocs-là gardent encore ce qu'ils gardaient quand on les a regardés, et rien ne les retient. Fil principal. */
+    boolean same(World world, Whole looked, Predicate<BlockState> stays) {
+        return looked.states.entrySet().stream().allMatch(e -> {
+            BlockState now = at(world, e.getKey());
+            return !stays.test(now) && Contents.look(now).equals(Contents.look(e.getValue()));
+        });
+    }
+
+    private static BlockState at(World world, long cell) {
+        return world.getBlockAt(ZoneEditor.x(cell), ZoneEditor.y(cell), ZoneEditor.z(cell)).getState(false);
+    }
+
+    /** Ce qu'un fil de lecture a trouvé. */
+    private final class Found implements Slow {
         private final World world;
         private final Consumer<Scan> then;
         private final long[] cells;
@@ -538,18 +635,23 @@ public final class ZoneManager implements ZoneEditor {
             cells[count++] = ZoneEditor.pack(x, y, z);
         }
 
-        /** Regarde ce que gardent les suivants. Rend vrai quand tous ont été vus. */
-        private boolean look(long until) {
+        @Override
+        public boolean look(long until) {
             for (int i; (i = tiles.nextSetBit(looked)) >= 0; looked = i + 1) {
                 if (System.nanoTime() > until) {
                     return false;
                 }
-                if (Blocks.holdsSomething(world, ZoneEditor.x(cells[i]), ZoneEditor.y(cells[i]), ZoneEditor.z(cells[i]))) {
+                if (full(world.getBlockAt(ZoneEditor.x(cells[i]), ZoneEditor.y(cells[i]), ZoneEditor.z(cells[i])).getState(false))) {
                     full.set(i);
                     price -= costs[i];
                 }
             }
+            seen();
             return true;
+        }
+
+        private void seen() {
+            then.accept(scan());
         }
 
         /** Toutes, sauf celles dont le bloc garde quelque chose. */
@@ -632,10 +734,16 @@ public final class ZoneManager implements ZoneEditor {
      * évènements-là arrivent hors du fil principal, et personne n'y remplace les objets rendus, aucun de ces blocs ne garde rien.
      */
     void tell(Player player, World world, Positions before, Positions now) {
+        tell(player, world, Followers.Trip.none(before, now));
+    }
+
+    /** Pareil, après un déplacement. */
+    void tell(Player player, World world, Followers.Trip trip) {
         if (PrismHook.present()) {
-            journal(player, world, List.of(new Trace(System.currentTimeMillis(), before.size, before.x, before.y, before.z, before.kind, now.kind)));
+            Positions before = trip.noted().before();
+            journal(player, world, List.of(new Trace(System.currentTimeMillis(), before.size, before.x, before.y, before.z, before.kind, trip.noted().now().kind)));
         }
-        tellFollowers(player, world, before, now);
+        tellFollowers(player, world, trip.told().before(), trip.told().now());
     }
 
     private void tellFollowers(Player player, World world, Positions before, Positions now) {
@@ -1477,7 +1585,7 @@ public final class ZoneManager implements ZoneEditor {
             int x = cells.x[i], y = cells.y[i], z = cells.z[i];
             Kind now = area.contains(x, z) ? reader.at(x, y, z) : null;
             boolean same = now != null && (done.action == Action.REMOVE ? now.replaceable
-                : now.stillAsPlaced(done.placed.get(cells.kind[i])) && !(now.tile && Blocks.wasUsed(job.world, x, y, z)));
+                : now.stillAsPlaced(done.placed.get(cells.kind[i])) && !(now.tile && Contents.used(job.world.getBlockAt(x, y, z).getState(false))));
             if (same && !done.lost.get(i) && !config.isProtected(job.world, x, y, z) && isEmpty(job.world, now, x, y, z)) {
                 intact.set(i);
             }

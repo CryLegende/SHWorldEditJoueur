@@ -5,6 +5,7 @@ import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor.Action;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.BoundingBox;
 
 import java.util.BitSet;
 import java.util.EnumSet;
@@ -35,6 +36,9 @@ final class Done {
     /** Pour un modèle déplacé : d'où vient chacun de ces blocs, et comment il a tourné en venant. Null s'il a été copié. */
     final Positions source;
     final Turn turn;
+    /** Pour un modèle déplacé : numéro des blocs qu'un autre plugin a fait suivre ({@link Followers}), et la boîte où sont tous ses blocs. */
+    final BitSet follow;
+    final BoundingBox box;
     /** Pour un modèle copié : les objets que ses blocs rendraient. */
     final Set<Material> items;
 
@@ -50,17 +54,21 @@ final class Done {
         after = null;
         source = null;
         turn = null;
+        follow = new BitSet();
+        box = null;
         items = Set.of();
     }
 
     /** Un modèle va se poser dans ces cases. Tout fil : le compter sur celui du serveur coûterait autant que ses blocs. */
-    Done(Action action, Island island, Positions cells, Kind[] after, Positions source, Turn turn) {
+    Done(Action action, Island island, Positions cells, Kind[] after, Positions source, Turn turn, BitSet follow) {
         this.action = action;
         this.island = island;
         this.cells = cells;
         this.after = after;
         this.source = source;
         this.turn = turn;
+        this.follow = follow;
+        box = source == null ? null : cells.box();
         template = null;
         placed = Map.of();
         returned = Map.of();
@@ -69,9 +77,14 @@ final class Done {
         items = EnumSet.noneOf(Material.class);
         for (int i = 0; source == null && i < cells.size; i++) {
             if (after[i].cutItems > 0) {
-                items.add(Copier.paidWith(after[i]));
+                items.addAll(Blocks.paidWith(after[i]));
             }
         }
+    }
+
+    /** Pour un modèle : celles de ses cases dont le bloc peut garder quelque chose. */
+    long[] tiles() {
+        return IntStream.range(0, cells.size).filter(i -> after[i].tile).mapToLong(cells::key).toArray();
     }
 
     /** Ce bloc-là s'en est allé, et ses objets avec lui. */

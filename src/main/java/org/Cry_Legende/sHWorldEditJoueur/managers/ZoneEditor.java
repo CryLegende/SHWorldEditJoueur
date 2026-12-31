@@ -136,6 +136,9 @@ public interface ZoneEditor {
     /** Ce bloc peut-il être enlevé ? Ni interdit, ni protégé, ni rempli, cassable en survie. L'île n'est pas regardée ici. */
     boolean removable(@NotNull Block block);
 
+    /** Ce bloc garde-t-il quelque chose que l'enlever ferait disparaître : des objets, un texte, un visage, de l'expérience ? */
+    boolean full(@NotNull Block block);
+
     /**
      * Objets qu'il faut pour poser un bloc dans cet état : 2 pour une dalle double, 4 pour quatre bougies... C'est ce que l'enlever rendrait, donc rien n'est
      * créé en posant puis en enlevant.

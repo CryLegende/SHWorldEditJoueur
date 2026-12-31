@@ -94,7 +94,7 @@ public final class PrismHook {
             }
         }
 
-        /** Prism ne lit d'un bloc que son type et son état. Il ne cherche pas de contenu : un bloc qui en a ne se change pas. */
+        /** Prism ne lit d'un bloc que son type et son état. Il ne cherche pas de contenu : un bloc qui en a ne lui est pas confié. */
         private static BlockState view(Kind kind) {
             return VIEWS.computeIfAbsent(kind, k -> (BlockState) Proxy.newProxyInstance(BlockState.class.getClassLoader(), new Class<?>[] {BlockState.class}, (self, method, args) -> switch (method.getName()) {
                 case "getBlockData" -> k.data.clone();

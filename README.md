@@ -39,7 +39,20 @@ Utilisé sur : **Opale**.
 2. Un clic droit les met au bout de son BuildStick. Ils se dessinent en entier, un peu plus petits, là où il regarde. Clic gauche : un quart de tour. La fenêtre les retourne comme dans un miroir.
 3. Un clic droit les pose. **Copiés**, ils se paient avec les blocs de son inventaire, et ne vont que dans les cases libres ; s'il en manque, la copie attend la suite sur place, même de loin. **Déplacés**, ils ne coûtent que l'usure de l'outil, et partent tous ou aucun : la place prise se montre en rouge.
 
-« Enregistrer » garde ce qu'il tient dans « Mes modèles » (`advanced.saved`), à reprendre sur n'importe quelle île où il peut bâtir. Portes, escaliers et dalles gardent leur sens. Restent où ils sont : ce qui garde quelque chose (coffres, panneaux, machines, têtes), les blocs interdits de `config.yml` et les blocs protégés. Les cadres et les tableaux d'un mur se décrochent avant de le déplacer : le BuildStick le demande. Il lui faut notre fork de DivineMC : ailleurs, les deux gestes ne sont pas proposés.
+« Enregistrer » garde ce qu'il tient dans « Mes modèles » (`advanced.saved`), à reprendre sur n'importe quelle île où il peut bâtir. Portes, escaliers et dalles gardent leur sens. Les cadres et les tableaux d'un mur se décrochent avant de le déplacer : le BuildStick le demande. Il lui faut notre fork de DivineMC : ailleurs, les deux gestes ne sont pas proposés.
+
+**Les blocs qui gardent quelque chose.** Un BuildStick ne fait jamais disparaître ce qu'il y a dans un bloc. Il les reconnaît seul, sans liste à tenir, et dit au joueur ce qui reste là.
+
+| Bloc | Enlever, remplacer | Copier | Déplacer |
+|---|---|---|---|
+| Four, pupitre, étagère, feu de camp… vide | oui, sauf un four qui a encore de l'expérience à rendre | oui, un neuf | oui, avec son réglage et son nom |
+| Les mêmes avec des objets, un verrou ou un butin caché ; une ruche habitée | non | oui, un vide | non |
+| Panneau écrit, bannière à motifs, tête, pot à tessons | non | non | oui, tel qu'il est |
+| Générateur de SHGenerator | non | non | oui, avec son niveau, ses options et son coffre lié |
+| Druse améliorée de SHDruses | oui, son objet garde ses améliorations | non | oui, avec ses améliorations |
+| Coffre, baril, spawner, cœur grinçant, pile de WildStacker, ancre, coffre amélioré, lucky block, panneau de warp, bloc où un autre plugin a écrit | non | non | non |
+
+Les coffres, les piles et les ancres sont dans les listes de `config.yml` (`banned-blocks`), chacune avec sa raison : `cut` pour ce qui ne s'enlève pas, `place` pour ce qui ne se pose ni ne se copie, `move` pour ce qui ne change pas de place.
 
 **Où va une zone.** Son coin est toujours sous le viseur, et un bloc plein arrête la zone comme il arrête le regard : elle ne sort pas d'une pièce.
 
@@ -75,27 +88,28 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 
 - Rien ne fait attendre le joueur. Ce qu'il va changer est montré tout de suite et suit son regard ; un clic agit dans le tick où il arrive, même s'il change d'objet juste après.
 - Rien de long ne se passe sur le fil principal. Une zone se lit, se vérifie et se prépare sur un autre fil, sur une copie du monde : les blocs, leurs raccords, les hauteurs, les paquets, les objets à prendre et à rendre, le compte de l'île. Le fil principal vérifie que rien n'a bougé depuis, prend les objets, échange les morceaux de monde et rend les autres. Une action lui coûte 0,05 à 0,3 ms, une seule fois, pour dix blocs comme pour cinq mille. Si un bloc ou un objet a bougé entre-temps, rien n'est fait et tout se prépare de nouveau.
-- Cet échange passe par `BlockBatch`, une API de [notre fork de DivineMC](https://github.com/CryLegende/DivineMC). Sur un Paper ordinaire, les blocs changent un par un, par tranches, dans le temps que leur donne `zone.work-ms`. C'est aussi ce qui arrive partout aux blocs qui gardent quelque chose : coffres, panneaux, têtes, et ceux de `blocs-avec-donnees`.
+- Cet échange passe par `BlockBatch`, une API de [notre fork de DivineMC](https://github.com/CryLegende/DivineMC). Sur un Paper ordinaire, les blocs changent un par un, par tranches, dans le temps que leur donne `zone.work-ms`. C'est aussi ce qui arrive partout aux blocs qui peuvent garder quelque chose (fours, panneaux, têtes) et à ceux de `blocs-avec-donnees` quand on les enlève ou les remplace. Dans un déplacement, ils partent en un seul échange avec les autres.
 - Ce que voit le porteur (bloc visé, zone, étiquette, textes) se calcule et s'envoie hors du fil principal. Un BuildStick en main lui coûte environ 0,01 ms par tick, et jusqu'à 0,1 ms tant que le joueur promène le coin d'une zone, même de cent mille cases : une zone aussi grande ne se lit que lorsqu'elle s'arrête de bouger.
 - Les journaux (Prism, SHLogs), les évènements et l'enregistrement du compte de l'île suivent sur leurs propres fils.
 - Aucun outil de construction n'est nécessaire. Les joueurs autour ne reçoivent que les blocs changés, environ deux octets chacun : ni chunk renvoyé, ni lumière refaite partout.
 - Rien ne se perd ni ne se crée. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et attend la suite.
 - Défaire rend la dernière action pendant `undo-time` secondes, une seule fois, en partant de la fin. Une zone remplie en plusieurs clics se défait en entier, tant que ses blocs tiennent dans l'inventaire ; le reste se défait la fois d'après. Ne reviennent que les blocs restés tels que le BuildStick les a laissés : un bloc cassé, poussé par un piston, doublé (dalle), entamé (gâteau) ou rempli reste où il est. L'eau et la lave reviennent. L'usure aussi. Perdu à la déconnexion et au redémarrage.
-- Un modèle se pose, se déplace et se défait de la même façon, en un seul échange. Un bloc déplacé quitte sa place et arrive à l'autre dans le même tick : il n'existe jamais deux fois. Ce que le joueur voit au bout de son BuildStick tient en 500 morceaux au plus, les faces cachées ne sont pas envoyées, et un seul message le fait glisser d'une case à l'autre. En tenir un de 8 000 blocs coûte 0,02 à 0,05 ms par tick.
+- Un modèle se pose, se déplace et se défait de la même façon, en un seul échange. Un bloc déplacé quitte sa place et arrive à l'autre dans le même tick : il n'existe jamais deux fois. Juste avant, ce qu'il garde est relu : un objet mis dans un four entre-temps le retient. Ce que le joueur voit au bout de son BuildStick tient en 500 morceaux au plus, les faces cachées ne sont pas envoyées, et un seul message le fait glisser d'une case à l'autre. En tenir un de 8 000 blocs coûte 0,02 à 0,05 ms par tick.
 - Un modèle enregistré est un petit fichier de `models/`, un dossier par joueur : les blocs et leur sens, rien d'autre. Celui qu'une mise à jour du jeu rend illisible est mis de côté sous un nom en `.illisible`, et la console le dit.
 - Seuls des blocs ordinaires se posent (pas d'objet nommé, enchanté, rempli ou propre à un plugin), d'une seule partie (ni porte, ni lit, ni grande fleur ; une copie, elle, reprend aussi les portes). Les feuilles posées ne tombent pas. Celui qui pose là où il se tient monte sur ses blocs (trois au plus, s'il a la place) ; un autre joueur n'est jamais emmuré, sa case reste vide.
-- Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux qui gardent quelque chose : conteneur non vide, pupitre avec livre, ruche habitée, bannière à motifs, feu de camp garni, spawner.
+- Ne s'enlèvent ni les blocs incassables en survie, ni ceux de `banned-blocks.cut`, ni ceux qui portent une métadonnée de `protected-metadata`, ni ceux dont l'objet rendu n'aurait pas tout ce qu'ils gardent (tableau plus haut).
+- Ce qu'un plugin écrit dans un bloc le retient à sa place, même un plugin ajouté demain. `donnees-ignorees` nomme les seules données qui ne valent rien une fois le bloc parti.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
-- Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire.
+- Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire. Un bloc déplacé avec ce qu'il garde n'y est pas noté : Prism ne saurait rendre que son état, un retour en arrière le laisse entier à sa nouvelle place.
 
 Ce que montre le BuildStick est envoyé par PacketEvents à ce joueur, et à ceux qui ont le droit de voir sa zone : rien n'existe sur le serveur.
 
 | Où | Quoi |
 |---|---|
 | `buildstick/` | `StickSession` (ce que fait un joueur), `WorkZone` (la géométrie d'une zone, essayée à part dans un petit monde), `Surroundings` (le monde devant lui), `BlockShapes` et `Placement` (le sens des blocs), `StickSight` et `ZoneDisplay` (ce qu'il voit et lit), `Onlookers` (ce qu'en voient les autres), `Lesson` (les premiers pas), `FarChunks` (remplir de loin), `Cargo` et `Carried` (le modèle qu'il tient et où il se poserait), `ModelDisplay` (ce modèle à l'écran), `Models`, `ModelMenu` et `NameDialog` (ses modèles gardés), `StickItems` (l'objet), `StickManager` (les clics de près), `StickPackets` (les clics de loin) |
-| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Copier` (prendre une sélection, dire si elle tient là), `Paste` et `PasteUndo` (la poser, la défaire), `Model`, `Turn` et `ModelFile` (un modèle, ses quarts de tour, son fichier), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
+| `managers/` | `ZoneEditor` et `ZoneManager` (lire, changer, défaire), `SwapEdit` et `SwapUndo` (préparer à côté, échanger d'un coup), `Copier` (prendre une sélection, dire si elle tient là), `Paste` et `PasteUndo` (la poser, la défaire), `Contents` (ce qu'un bloc garde), `Followers` (les blocs que d'autres plugins font suivre), `Model`, `Turn` et `ModelFile` (un modèle, ses quarts de tour, son fichier), `Blocks` (les règles, le compte de l'île), `Joints` (relier clôtures et murets), `Pockets` et `Stock` (les objets du joueur), `UndoLedger` et `Done` (ce qui peut se défaire), `Lift` (monter sur ses propres blocs) |
 | `utils/` | `Kind` (ce qu'il faut savoir de chaque état de bloc, calculé une fois), `Reader` (lire une zone sans charger de chunk), `Batches` (le lien avec `BlockBatch`) |
 
 ## API
@@ -103,6 +117,7 @@ Ce que montre le BuildStick est envoyé par PacketEvents à ce joueur, et à ceu
 | Classe | Ce qu'elle dit |
 |---|---|
 | `BuildSticks` | Un service de Bukkit : reconnaître un BuildStick (`read`), et savoir ce que ferait celui qu'un joueur a en main (`work`). |
+| `BlockKeeper` | Un service à inscrire par un plugin qui garde quelque chose à l'endroit d'un bloc : il dit quels blocs sont à lui dans une construction, et les fait suivre quand elle se déplace. Sans lui, un bloc marqué (`protected-metadata`) reste où il est. SHGenerator et SHDruses s'en servent. |
 | `PlayerBuildStickEvent` | Ce qu'un joueur en fait : il dessine, il change des blocs, son clic est refusé, l'objet casse. Pour un plugin qui montre le geste, comme SH3DItems. |
 | `PlayerCutBlocksEvent` | Des blocs viennent d'être retirés pour un joueur (enlevés, remplacés, ou posés puis défaits), juste avant de rendre les objets. Un plugin qui garde des données sur un bloc peut remplacer ce qu'il rend avec `setDrops(index, objets)`. |
 | `PlayerPlaceBlocksEvent` | Des blocs viennent d'être posés, seulement si `annoncer-blocs-poses: true` (éteint par défaut). Pour un plugin qui distingue les blocs posés des blocs naturels (métiers, quêtes). |

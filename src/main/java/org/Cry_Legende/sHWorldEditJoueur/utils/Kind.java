@@ -7,8 +7,11 @@ import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.type.Fence;
 import org.bukkit.block.data.type.GlassPane;
+import org.bukkit.block.data.type.Piston;
+import org.bukkit.block.data.type.PistonHead;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.Wall;
@@ -17,6 +20,7 @@ import org.bukkit.util.BoundingBox;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -39,19 +43,28 @@ public final class Kind {
     private static final Set<String> NEUTRAL = Set.of("north", "south", "east", "west", "up", "down", "shape", "snowy",
         "distance", "bottom", "in_wall", "attached", "thickness", "tilt", "waterlogged", "age", "stage",
         "powered", "power", "lit", "signal_fire", "triggered", "enabled", "extended", "locked", "open", "occupied",
-        "delay", "mode", "inverted", "note", "instrument");
+        "delay", "mode", "inverted", "note", "instrument", "copper_golem_pose", "moisture", "bloom", "side_chain", "sculk_sensor_phase", "shrieking");
 
     /** Propriétés dont le nombre est celui des objets posés : bougies, cornichons de mer, œufs, pétales, feuilles mortes. */
     private static final Set<String> COUNTED = Set.of("candles", "pickles", "eggs", "flower_amount", "segment_amount");
 
     /**
-     * Ce qu'un joueur choisit en posant un bloc, en plus du nombre : son sens, sa moitié, ses raccords. Un bloc demandé
-     * dans un état garde ces propriétés-là et elles seules ({@link #placed}). Une propriété absente d'ici, même nouvelle,
-     * revient à celle d'un bloc neuf : une verrue du Nether posée mûre, une ruche ou un composteur posés pleins
-     * rendraient plus que ce qu'ils ont coûté.
+     * Ce qu'un joueur choisit en posant un bloc ou d'un clic dessus, en plus du nombre : son sens, sa moitié, ses raccords, le délai d'un répéteur, la note
+     * d'un bloc musical, la pose d'une statue. Un bloc demandé dans un état garde ces propriétés-là et elles seules ({@link #placed}). Une propriété absente
+     * d'ici, même nouvelle, revient à celle d'un bloc neuf : une verrue du Nether posée mûre, une ruche ou un composteur posés pleins rendraient plus que ce
+     * qu'ils ont coûté.
      */
-    private static final Set<String> CHOSEN = Set.of("axis", "facing", "rotation", "half", "hinge", "shape", "face", "attachment",
-        "orientation", "hanging", "vertical_direction", "open", "north", "south", "east", "west", "up", "down");
+    private static final Set<String> CHOSEN = Set.of("axis", "facing", "rotation", "half", "part", "hinge", "shape", "face", "attachment",
+        "orientation", "hanging", "vertical_direction", "open", "north", "south", "east", "west", "up", "down", "delay", "mode", "inverted", "note",
+        "copper_golem_pose");
+
+    /**
+     * Ce qu'un passant, un bruit ou un voisin met en marche un instant ({@link #released}), et l'état de repos de ces blocs : ils y reviennent au bout d'un moment
+     * retenu avec leur place.
+     */
+    private static final Set<Material> TIMED = EnumSet.of(Material.OBSERVER, Material.DETECTOR_RAIL, Material.TRIPWIRE, Material.TARGET, Material.SCULK_SENSOR,
+        Material.CALIBRATED_SCULK_SENSOR, Material.SCULK_SHRIEKER, Material.BIG_DRIPLEAF);
+    private static final Map<String, String> AT_REST = Map.of("powered", "false", "power", "0", "sculk_sensor_phase", "inactive", "shrieking", "false", "tilt", "none");
 
     /** Les six faces d'un bloc qui s'accroche à ses voisins. */
     private static final Set<String> FACES = Set.of("north", "south", "east", "west", "up", "down");
@@ -69,15 +82,31 @@ public final class Kind {
     private static final Map<Kind, Kind> PLACED = new ConcurrentHashMap<>();
 
     /** Ce qui ne change pas d'un état à l'autre d'un même bloc. */
-    private record Facts(Material item, boolean neverCut, boolean tile) {
+    private record Facts(Material item, boolean grown, boolean neverCut, boolean tile) {
         static Facts of(Material m) {
             return MATERIALS.computeIfAbsent(m, Facts::read);
         }
 
         private static Facts read(Material m) {
-            BlockData data = m.createBlockData();
-            Material item = m.isItem() ? m : data.getPlacementMaterial();
-            return new Facts(item == null || item.isAir() || !item.isItem() ? null : item, m.isAir() || m.getHardness() < 0, data.createBlockState() instanceof TileState);
+            Material item = placer(m), plant = item == null ? plant(m) : null;
+            return new Facts(plant == null ? item : plant, plant != null, m.isAir() || m.getHardness() < 0, m.createBlockData().createBlockState() instanceof TileState);
+        }
+
+        /** L'objet qui pose ce bloc. Le blé planté et le blé récolté ont le même nom, mais ce sont les graines qui posent le premier. */
+        private static Material placer(Material m) {
+            Material item = m.createBlockData().getPlacementMaterial();
+            return item != null && !item.isAir() && item.isItem() ? item : m.isItem() && !m.isAir() ? m : null;
+        }
+
+        /** Un corps de liane, une tige accrochée à son fruit, une pousse de bambou n'ont pas d'objet à eux : celui de la plante dont ils sont un morceau. */
+        private static Material plant(Material m) {
+            for (String part : List.of("_PLANT", "ATTACHED_", "TALL_", "_SAPLING")) {
+                Material whole = m.name().contains(part) ? Material.getMaterial(m.name().replace(part, "")) : null;
+                if (whole != null && whole.isBlock()) {
+                    return placer(whole);
+                }
+            }
+            return null;
         }
     }
 
@@ -86,9 +115,11 @@ public final class Kind {
     public final Material material;
     /**
      * Objet qui pose ce bloc (torche murale : torche, carottes : carotte, varech : varech...), null s'il n'y en a pas.
-     * Sert aux objets rendus et aux interdictions de banned-blocks.cut, écrites avec des noms d'objets.
+     * Sert aux objets rendus et aux interdictions de banned-blocks, écrites avec des noms d'objets.
      */
     public final Material item;
+    /** Il a poussé de lui-même (corps d'une liane, tige accrochée à son fruit) : aucun objet ne le pose tel quel. */
+    public final boolean grown;
     /** Air, eau ou lave (tous niveaux) : on peut y poser. */
     public final boolean replaceable;
     /** Herbe, neige, liane... : à la main, un bloc posé là prend sa place. */
@@ -103,14 +134,14 @@ public final class Kind {
     /** Clôture, muret, vitre, escalier : il se relie à ses voisins. */
     public final boolean joins;
     /**
-     * Objets rendus quand on enlève ce bloc : 0 pour la moitié haute d'une porte ou d'une grande plante et la tête
-     * d'un lit (l'autre moitié rend l'objet), 2 pour une dalle double, le nombre de bougies, cornichons de mer, œufs,
+     * Objets rendus quand on enlève ce bloc : 0 pour la moitié haute d'une porte ou d'une grande plante, la tête
+     * d'un lit ou d'un piston sorti (l'autre moitié rend l'objet), 2 pour une dalle double, le nombre de bougies, cornichons de mer, œufs,
      * pétales ou couches de neige, 1 sinon.
      */
     public final int cutItems;
     /** Blocs retirés du compte de l'île par SuperiorSkyblock2 : 2 pour une dalle double, 1 sinon (comme son calcul). */
     public final int islandAmount;
-    /** Bloc en deux parties (porte, grande plante, lit) : décalage vers l'autre moitié. */
+    /** Bloc en deux parties (porte, grande plante, lit, piston sorti) : décalage vers l'autre moitié. */
     public final boolean twoPart;
     public final int partnerDx, partnerDy, partnerDz;
 
@@ -126,6 +157,7 @@ public final class Kind {
         properties = properties(data);
         Facts facts = Facts.of(material);
         item = facts.item;
+        grown = facts.grown;
         neverCut = facts.neverCut;
         tile = facts.tile;
         replaceable = FREE.contains(material);
@@ -144,6 +176,12 @@ public final class Kind {
             int sign = "foot".equals(part) ? 1 : -1;   // la tête est devant le pied, dans le sens de facing
             dx = sign * switch (facing) { case "east" -> 1; case "west" -> -1; default -> 0; };
             dz = sign * switch (facing) { case "south" -> 1; case "north" -> -1; default -> 0; };
+        } else if (data instanceof PistonHead || data instanceof Piston p && p.isExtended()) {
+            // la tête d'un piston sorti est devant lui
+            int sign = data instanceof PistonHead ? -1 : 1;
+            dx = sign * ((Directional) data).getFacing().getModX();
+            dy = sign * ((Directional) data).getFacing().getModY();
+            dz = sign * ((Directional) data).getFacing().getModZ();
         }
         partnerDx = dx;
         partnerDy = dy;
@@ -287,6 +325,16 @@ public final class Kind {
         return t;
     }
 
+    /** Le même au repos : un bouton enfoncé ou une plaque sous un pied, déplacés tels quels, le resteraient pour toujours. */
+    public Kind released() {
+        if (!TIMED.contains(material) && !Tag.BUTTONS.isTagged(material) && !Tag.PRESSURE_PLATES.isTagged(material)) {
+            return this;
+        }
+        Map<String, String> rest = new LinkedHashMap<>(properties);
+        rest.replaceAll((name, value) -> AT_REST.getOrDefault(name, value));
+        return with(rest);
+    }
+
     /** Objets qu'il faut pour que cet état prenne la place de celui-là. */
     public int cost(Kind before) {
         return addsTo(before) ? cutItems - before.cutItems : cutItems;
@@ -300,10 +348,24 @@ public final class Kind {
         return family(material).equals(family(other.material));
     }
 
-    /** Ces deux états sont-ils les deux moitiés d'une même porte, grande plante ou lit ? */
+    /** Ces deux états sont-ils les deux moitiés d'une même porte, d'une grande plante, d'un lit ou d'un piston sorti ? */
     public boolean twins(Kind other) {
-        return twoPart && other.twoPart && material == other.material
+        boolean same = material == other.material || data instanceof PistonHead && other.data instanceof Piston || data instanceof Piston && other.data instanceof PistonHead;
+        return twoPart && other.twoPart && same
             && other.partnerDx == -partnerDx && other.partnerDy == -partnerDy && other.partnerDz == -partnerDz;
+    }
+
+    /**
+     * Ce qu'un joueur en lit, dans sa langue : le nom de l'objet s'il porte le même que le bloc (une torche murale est une torche), sinon celui du bloc (des
+     * carottes plantées ne sont pas une carotte). Une clé de traduction du jeu.
+     */
+    public String name() {
+        return sameName() ? item.translationKey() : material.asBlockType().translationKey();
+    }
+
+    /** L'objet qui le pose a son nom, au mur près. */
+    public boolean sameName() {
+        return item != null && material.name().replace("WALL_", "").equals(item.name());
     }
 
     @Override
@@ -321,7 +383,7 @@ public final class Kind {
 
     private int cutItems() {
         // Portes, grandes fleurs, hautes herbes, plante carnivore, petite feuille tombante : la moitié haute ne rend rien
-        if ("upper".equals(properties.get("half")) || "head".equals(properties.get("part"))) return 0;
+        if ("upper".equals(properties.get("half")) || "head".equals(properties.get("part")) || data instanceof PistonHead) return 0;
         for (Map.Entry<String, String> p : properties.entrySet()) {
             if (isCount(p.getKey())) return Integer.parseInt(p.getValue());
         }

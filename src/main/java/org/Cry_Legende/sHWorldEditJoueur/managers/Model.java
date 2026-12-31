@@ -10,6 +10,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -72,7 +73,7 @@ public final class Model {
         Map<Material, Integer> needs = new EnumMap<>(Material.class);
         blocks.kinds().forEach((kind, n) -> {
             if (kind.cutItems > 0) {
-                needs.merge(Copier.paidWith(kind), n * kind.cutItems, Integer::sum);
+                Blocks.paidWith(kind).forEach(item -> needs.merge(item, n * kind.cutItems, Integer::sum));
             }
         });
         return sorted(needs);
@@ -82,7 +83,7 @@ public final class Model {
     public BlockData main() {
         BlockData known = main;
         if (known == null) {
-            main = known = blocks.kinds().entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> e.getKey().data).orElseGet(Material.STONE::createBlockData);
+            main = known = blocks.kinds().entrySet().stream().filter(e -> !e.getKey().replaceable).max(Map.Entry.comparingByValue()).map(e -> e.getKey().data).orElseGet(Material.STONE::createBlockData);
         }
         return known;
     }
@@ -100,9 +101,10 @@ public final class Model {
         return new Model(sx, sy, sz, kept);
     }
 
-    static Map<Material, Integer> sorted(Map<Material, Integer> amounts) {
-        Map<Material, Integer> sorted = new java.util.LinkedHashMap<>();
-        amounts.entrySet().stream().sorted(Map.Entry.<Material, Integer>comparingByValue().reversed()).forEach(e -> sorted.put(e.getKey(), e.getValue()));
+    /** Du plus nombreux au moins nombreux. */
+    static <K> Map<K, Integer> sorted(Map<K, Integer> amounts) {
+        Map<K, Integer> sorted = new LinkedHashMap<>();
+        amounts.entrySet().stream().sorted(Map.Entry.<K, Integer>comparingByValue().reversed()).forEach(e -> sorted.put(e.getKey(), e.getValue()));
         return sorted;
     }
 
@@ -118,6 +120,10 @@ public final class Model {
         Map<Kind, Boolean> full = new IdentityHashMap<>();
         List<Integer> seen = new ArrayList<>();
         for (int i = 0; i < blocks.size; i++) {
+            // la case vide d'un générateur en recharge
+            if (blocks.kind[i].replaceable) {
+                continue;
+            }
             for (int[] d : AROUND) {
                 Kind beside = at.get(Positions.pack(blocks.x[i] + d[0], blocks.y[i] + d[1], blocks.z[i] + d[2]));
                 if (beside == null || !full.computeIfAbsent(beside, k -> k.data.isOccluding())) {

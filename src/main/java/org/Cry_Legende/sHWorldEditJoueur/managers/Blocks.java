@@ -10,23 +10,14 @@ import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.World;
-import org.bukkit.block.Banner;
-import org.bukkit.block.BlockState;
-import org.bukkit.block.BrewingStand;
-import org.bukkit.block.Campfire;
-import org.bukkit.block.CreatureSpawner;
-import org.bukkit.block.DecoratedPot;
-import org.bukkit.block.EntityBlockStorage;
-import org.bukkit.block.Furnace;
-import org.bukkit.block.Skull;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Bed;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
@@ -36,10 +27,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
-/** Ce qu'on a le droit de faire de chaque bloc, ce qu'il garde, ce qu'il rend, et le compte de l'île. */
+/** Ce qu'on a le droit de faire de chaque bloc, ce qu'il coûte, ce qu'il rend, et le compte de l'île. Ce qu'il garde : {@link Contents}. */
 final class Blocks {
 
     private final SHWorldEditJoueur plugin;
@@ -52,15 +44,6 @@ final class Blocks {
 
     /** Pourquoi cet objet ne peut pas être posé (clé de message), ou null s'il peut l'être. */
     String placeRefusal(ItemStack item) {
-        return refusal(item, false);
-    }
-
-    /** Pareil pour un bloc copié : ses deux moitiés viennent ensemble, une porte ou une grande fleur tient. */
-    String copyRefusal(ItemStack item) {
-        return refusal(item, true);
-    }
-
-    private String refusal(ItemStack item, boolean halves) {
         Material type = item.getType();
         if (!type.isBlock() || type.isAir()) {
             return "invalid-block";
@@ -74,7 +57,7 @@ final class Blocks {
             return "invalid-block";
         }
         // Porte, lit, grande fleur : une moitié seule ne tiendrait pas
-        if (data instanceof Bed || !halves && data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor)) {
+        if (data instanceof Bed || data instanceof Bisected && !(data instanceof Stairs) && !(data instanceof TrapDoor)) {
             return "invalid-block";
         }
         // Seuls les blocs ordinaires : un objet nommé, enchanté, rempli (boîte de shulker) ou marqué par un plugin (générateur...) serait retiré de
@@ -84,73 +67,65 @@ final class Blocks {
 
     /** Bloc qu'on a le droit d'enlever : ni air, ni incassable en survie, ni interdit par banned-blocks.cut. Tout fil. */
     static boolean removable(Kind block, Set<Material> banned) {
-        // Interdiction par bloc ou par l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD
-        return !block.neverCut && !banned.contains(block.material) && (block.item == null || !banned.contains(block.item));
+        return !block.neverCut && !isIn(block, banned);
+    }
+
+    /** Cette liste nomme ce bloc, ou l'objet qui le pose : KELP couvre KELP_PLANT, PLAYER_HEAD PLAYER_WALL_HEAD. */
+    static boolean isIn(Kind block, Set<Material> list) {
+        return list.contains(block.material) || block.item != null && list.contains(block.item);
     }
 
     /**
-     * Le bloc garde quelque chose que l'enlever ferait disparaître (contenu d'un conteneur, livre d'un pupitre, disque, abeilles, motifs d'une bannière,
-     * tessons d'un pot décoré, profil d'une tête, nourriture d'un feu de camp, créature d'un spawner). Il reste en place. Fil principal.
+     * Copié, il se pose ailleurs avec les objets du joueur. Un corps de liane ou un chaudron plein ne se posent pas ainsi, ce qu'un autre plugin retient à sa place
+     * non plus. Tout fil.
      */
-    static boolean holdsSomething(World world, int x, int y, int z) {
-        BlockState state = world.getBlockAt(x, y, z).getState(false);
-        if (state instanceof InventoryHolder holder && !holder.getInventory().isEmpty()) {
-            return true;
-        }
-        if (state instanceof EntityBlockStorage<?> storage && storage.getEntityCount() > 0) {
-            return true;
-        }
-        // La créature, et le nombre de spawners empilés par un autre plugin, ne sont pas dans l'objet rendu
-        if (state instanceof CreatureSpawner) {
-            return true;
-        }
-        if (state instanceof Banner banner && banner.numberOfPatterns() > 0) {
-            return true;
-        }
-        if (state instanceof DecoratedPot pot && pot.getSherds().values().stream().anyMatch(m -> m != Material.BRICK)) {
-            return true;
-        }
-        if (state instanceof Skull skull && skull.getProfile() != null) {
-            return true;
-        }
-        if (state instanceof Campfire campfire) {
-            for (int i = 0; i < campfire.getSize(); i++) {
-                ItemStack item = campfire.getItem(i);
-                if (item != null && !item.getType().isAir()) {
-                    return true;
-                }
+    boolean copyable(Kind block) {
+        Set<Material> never = plugin.getConfigManager().getBannedPlace();
+        List<Material> price = paidWith(block);
+        return !block.neverCut && !price.isEmpty() && !isIn(block, never) && price.stream().noneMatch(never::contains) && !isIn(block, plugin.getConfigManager().getBannedMove());
+    }
+
+    // ------------------------------------------------------------------ ce qu'il coûte et ce qu'il rend
+
+    private static final Map<Material, List<Material>> PRICES = new ConcurrentHashMap<>();
+
+    /** Les objets qui paient ce bloc copié, un de chaque ({@link Kind#cost} fois). Vide : aucun objet ne le pose tel quel. Tout fil. */
+    static List<Material> paidWith(Kind block) {
+        return PRICES.computeIfAbsent(block.material, m -> {
+            // personne n'a en main de la terre labourée ni un chemin
+            if (m == Material.FARMLAND || m == Material.DIRT_PATH) {
+                return List.of(Material.DIRT);
             }
-        }
-        return false;
+            Material inside = inside(m);
+            if (inside != null) {
+                return List.of(Tag.CANDLE_CAKES.isTagged(m) ? Material.CAKE : Material.FLOWER_POT, inside);
+            }
+            // une graine, une ficelle, de la redstone ; un chaudron ou un seau ne poseraient pas ce qu'il y a dedans
+            boolean itself = block.item != null && !block.grown && (block.item.isBlock() ? block.sameName() : !block.item.name().endsWith("_BUCKET"));
+            return itself ? List.of(block.item) : List.of();
+        });
     }
 
-    /** Four ou alambic qui a servi, même vidé (combustible allumé, expérience des cuissons en attente). Fil principal. */
-    static boolean wasUsed(World world, int x, int y, int z) {
-        BlockState state = world.getBlockAt(x, y, z).getState(false);
-        if (state instanceof Furnace furnace) {
-            return furnace.getBurnTime() > 0 || furnace.getCookTime() > 0 || !furnace.getRecipesUsed().isEmpty();
-        }
-        return state instanceof BrewingStand stand && (stand.getFuelLevel() > 0 || stand.getBrewingTime() > 0);
+    /** La plante d'un pot garni, la bougie d'un gâteau à bougie ; null pour les autres blocs. */
+    private static Material inside(Material block) {
+        String name = Tag.CANDLE_CAKES.isTagged(block) ? block.name().replace("_CAKE", "")
+            : block.name().startsWith("POTTED_") ? block.name().substring("POTTED_".length()).replace("AZALEA_BUSH", "AZALEA") : null;
+        Material inside = name == null ? null : Material.getMaterial(name);
+        return inside != null && inside.isItem() ? inside : null;
     }
 
-    // ------------------------------------------------------------------ ce qu'il rend
-
-    /** Objets rendus pour un bloc enlevé : replace-give de la config, sinon l'objet qui pose le bloc. Un pot de fleur garni rend le pot et la plante. */
+    /**
+     * Objets rendus pour un bloc enlevé : replace-give de la config, sinon l'objet qui pose le bloc. Un pot de fleur garni rend le pot et la plante, un gâteau à bougie
+     * sa bougie, comme à la main.
+     */
     List<ItemStack> dropsOf(Material material) {
         ItemStack custom = plugin.getConfigManager().getCustomDrop(material);
         if (custom != null) {
             return custom.getType().isAir() ? List.of() : List.of(custom.clone());
         }
-        String name = material.name();
-        if (name.startsWith("POTTED_")) {
-            List<ItemStack> drops = new ArrayList<>(2);
-            drops.add(new ItemStack(Material.FLOWER_POT));
-            String plant = name.substring("POTTED_".length()).replace("FLOWERING_AZALEA_BUSH", "FLOWERING_AZALEA").replace("AZALEA_BUSH", "AZALEA");
-            Material plantMaterial = Material.matchMaterial(plant);
-            if (plantMaterial != null && plantMaterial.isItem()) {
-                drops.add(new ItemStack(plantMaterial));
-            }
-            return drops;
+        Material inside = inside(material);
+        if (inside != null) {
+            return Tag.CANDLE_CAKES.isTagged(material) ? List.of(new ItemStack(inside)) : List.of(new ItemStack(Material.FLOWER_POT), new ItemStack(inside));
         }
         // Le bloc lui-même, sinon l'objet qui le pose (torche murale : torche, carottes : carotte...). Eau, lave : rien
         Material item = Kind.itemOf(material);

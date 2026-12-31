@@ -163,6 +163,8 @@ stick-bar-wait-move: "&f%button% &7: prendre les blocs &8• %pull% &8• &f%bac
 stick-bar-far: "{icone:block/scaffolding_top} &7Vous avez de quoi avancer vos chantiers &8• %menu% &7: les continuer d'ici"
 # Il tient un modèle, à copier ou à déplacer, tant qu'il ne l'a pas posé ou lâché.
 stick-bar-carry: "&fClic droit &7: poser &8• &fClic gauche &7: tourner &8• %menu% &7: le menu"
+# Devant l'un de ses chantiers, ce modèle se cache : ses clics sont pour le chantier, dont l'étiquette dit ce qu'ils font.
+stick-bar-carry-site: "{icone:block/scaffolding_top} &7Vous visez un chantier &8• &fRegardez à côté &7: poser ce que vous tenez"
 stick-pull-hold: "&fMaintenir &7: tirer un côté"
 stick-pull-tap: "&fAccroupi + clic &7: tirer un côté"
 # C'est fait. %amount% blocs, %left% : ce que ce BuildStick peut encore changer. %s% : un « s » quand %amount% est plus grand que 1.

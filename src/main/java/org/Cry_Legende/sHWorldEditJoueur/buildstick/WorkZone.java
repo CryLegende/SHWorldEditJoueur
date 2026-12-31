@@ -177,8 +177,8 @@ final class WorkZone {
     private Grip held;
     private double[] grip;
     private int[] heldMin, heldMax, heldAt;
-    /** La face est bien en face de lui : voir {@link #target}. */
-    private boolean facing;
+    /** La face est bien en face de lui : voir {@link #target} ; {@code outside} : et il était devant elle, pas dans la zone. */
+    private boolean facing, outside;
 
     /**
      * @param surface où est la face cliquée le long de son axe
@@ -951,6 +951,7 @@ final class WorkZone {
         for (int k = 0; k < 3; k++) heldAt[k] = Math.clamp((int) Math.floor(p[k]), min[k], max[k]);
         at = heldAt.clone();
         facing = i != 1 && Math.abs(look[i]) > 0.9 && eye[1] > min[1] + 0.2;
+        outside = before(eye);
         cut = null;
     }
 
@@ -995,14 +996,16 @@ final class WorkZone {
     private boolean thicken(double[] eye, double[] look, View view) {
         int i = held.face / 2;
         boolean high = held.face % 2 == 0;
-        double lifted = facing ? Math.asin(Math.clamp(look[1], -1, 1)) - Math.asin(Math.clamp(heldLook, -1, 1)) - LIFTS : 0;
+        // passé de l'autre côté de ce mur, à pied ou en vol, il en voit la profondeur
+        boolean front = facing && (!outside || before(eye));
+        double lifted = front ? Math.asin(Math.clamp(look[1], -1, 1)) - Math.asin(Math.clamp(heldLook, -1, 1)) - LIFTS : 0;
         if (lifted > 0) {
             // un mur bien en face de lui ne dit pas jusqu'où aller derrière : lever les yeux l'enfonce, rangée par rangée
             int far = high ? heldMin[i] : heldMax[i], way = high ? -1 : 1, more = (int) Math.ceil(lifted / DEEPER);
             for (int k = 1; !place.front() && k <= more; k++) if (empty(view, i, far + way * k)) more = k - 1;
             return reach(i, high ? heldMax[i] : heldMin[i], way * (heldMax[i] - heldMin[i] + more));
         }
-        double v = target(eye, look, i, high);
+        double v = target(eye, look, view, i, high, front);
         if (Double.isNaN(v)) return false;
         double from = high ? heldMax[i] + 1 : heldMin[i];
         // vers le ciel ou sous ses pieds, une hauteur n'a de limite que la sienne
@@ -1014,6 +1017,12 @@ final class WorkZone {
         int now = max[i] - base > 0 ? max[i] - base : min[i] - base;
         double wants = up > 0 ? up : down > 0 ? -down : 0;
         return reach(i, base, Math.abs(wants - now) < 0.62 ? now : (int) Math.rint(wants));
+    }
+
+    /** Il est devant la face qu'il tient, telle qu'il l'a prise. */
+    private boolean before(double[] eye) {
+        int i = held.face / 2;
+        return held.face % 2 == 0 ? eye[i] > heldMax[i] + 1 : eye[i] < heldMin[i];
     }
 
     /** Il n'y a rien à enlever dans cette rangée-là. */
@@ -1030,15 +1039,28 @@ final class WorkZone {
     }
 
     /** Où le regard veut cette face, le long de son axe. NaN : il ne le dit pas. */
-    private double target(double[] eye, double[] look, int i, boolean high) {
+    private double target(double[] eye, double[] look, View view, int i, boolean high, boolean front) {
         double from = high ? heldMax[i] + 1 : heldMin[i];
         // de face, un regard ne dit pas de combien un mur s'avance : le joueur montre le sol où il doit venir ; vers le fond, voir {@link #thicken}
-        if (facing) {
+        if (front) {
             if (look[1] > -0.02) return from;
             double p = eye[i] + look[i] * (heldMin[1] - eye[1]) / look[1];
             return high ? Math.max(from, p) : Math.min(from, p);
         }
-        // sinon, le point de l'axe qui passe par la prise le plus proche de son regard
+        double[] grip = this.grip;
+        if (facing) {
+            // il a contourné ce mur, ou le survole : le long du bord qu'il a sous les yeux ; juste derrière lui, jusqu'à ce qu'il vise
+            grip = grip.clone();
+            double off = 0;
+            for (int k = 0; k < 3; k++) {
+                if (k != i) off += Math.abs((grip[k] = Math.clamp(eye[k], heldMin[k], heldMax[k] + 1)) - eye[k]);
+            }
+            if (off < 0.5) {
+                Hit h = view.hit(eye, look, limits.reach);
+                return h == null ? Double.NaN : eye[i] + look[i] * h.far();
+            }
+        }
+        // le point de l'axe qui passe par la prise le plus proche de son regard
         double b = look[i], denom = 1 - b * b;
         // droit au-dessus de lui ou sous ses pieds : jusqu'au ciel, ou jusqu'au fond, s'il a levé ou baissé les yeux pour le demander
         if (denom < 0.004) return i != 1 || Math.abs(heldLook) > 0.99 ? Double.NaN : b > 0 ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
@@ -1050,9 +1072,11 @@ final class WorkZone {
         return grip[i] + s;
     }
 
-    /** Ce qu'il en tient en ce moment : un bord tiré plus loin que celui d'en face est passé de l'autre côté. */
+    /** Ce qu'il en tient en ce moment : un bord tiré plus loin que celui d'en face est passé de l'autre côté, et la face poussée vers le fond est celle du fond. */
     Grip holds() {
-        return new Grip(held.face, side(held.first(), held.a), side(held.second(), held.b));
+        int i = held.face / 2;
+        boolean through = held.middle() && (held.face % 2 == 0 ? min[i] < heldMin[i] : max[i] > heldMax[i]);
+        return new Grip(through ? held.face ^ 1 : held.face, side(held.first(), held.a), side(held.second(), held.b));
     }
 
     private int side(int k, int side) {

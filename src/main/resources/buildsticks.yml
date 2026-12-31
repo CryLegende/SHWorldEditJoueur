@@ -16,7 +16,8 @@
 #                               chantier. Choisir un autre bloc ne la change pas : il est pour la suite. Le choisir encore, juste après, l'y met aussi.
 #   Maintenu sur la zone        L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et
 #                               d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, elle monte jusqu'au ciel s'il lève les yeux,
-#                               descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux.
+#                               descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux, ou quand il en fait
+#                               le tour ou le survole sans lâcher : c'est ainsi qu'une maison se prend entière, depuis sa façade.
 #   Clic molette                Le bloc visé devient celui qu'il pose, même s'il n'en a pas. Rien ne bouge dans son inventaire.
 #   Touche F                    Ouvre la fenêtre, et la referme : remplacer au lieu de poser, choisir le bloc, recharger, voir ses chantiers, et défaire, déjà sous
 #                               la souris. Pendant qu'il dessine, elle dresse la zone en mur, ou la couche.
@@ -39,8 +40,8 @@
 # Ce qui ne tenait qu'aux blocs enlevés, remplacés ou déplacés (torches, rails, tapis, portes, plantes) part avec eux dans son inventaire, sans user l'outil, et
 # « Défaire » le remet. Le sable, le gravier et les blocs interdits à l'outil restent où ils sont.
 #
-# Copier et déplacer sont deux gestes de plus dans la fenêtre, pour qui y a droit (voir advanced). Le joueur dessine une zone autour de ce qui est
-# bâti, et un clic droit lui met ces blocs au bout du BuildStick :
+# Copier et déplacer sont deux gestes de plus dans la fenêtre, pour tous les joueurs (advanced les réserve à une permission). Le joueur dessine une zone
+# autour de ce qui est bâti, et un clic droit lui met ces blocs au bout du BuildStick :
 #   Clic droit                  Les pose là où il regarde. Copiés, ils se paient avec les blocs de son inventaire, et s'il en manque la suite devient un
 #                               chantier. Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
 #   Clic gauche                 Les tourne d'un quart de tour. La fenêtre les retourne comme dans un miroir, les enregistre dans ses modèles ou les lâche.
@@ -151,7 +152,7 @@ sites:
 # Copier et déplacer des blocs, et garder ses copies.
 advanced:
   # true : tous les joueurs. false : seulement ceux qui ont la permission shworldeditjoueur.advanced.
-  open: false
+  open: true
   # Blocs d'un modèle au plus. Une plus grande zone se dessine, mais ne se prend pas.
   max-blocks: 30000
   # Modèles qu'un joueur peut enregistrer (14 au plus, 0 : aucun).

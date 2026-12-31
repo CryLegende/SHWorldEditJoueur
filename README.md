@@ -26,7 +26,7 @@ Utilisé sur : **Opale**.
 | Clic gauche | Enlève le bloc visé, quel que soit le geste choisi, même sans bloc choisi |
 | Maintenir l'un ou l'autre | Dessine une zone, à remplir ou à vider, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher, à pied ou en volant : elle le suit, jusqu'à 400 blocs de côté |
 | Une zone attend | Le bouton qui l'a dessinée la remplit ou la vide, où que le joueur regarde ; l'autre l'annule. S'il n'y a rien à y changer, elle s'en va avec ce clic. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur. Ce qu'il ne peut pas finir devient un chantier |
-| Maintenir sur la zone | L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, une tour monte jusqu'au ciel s'il lève les yeux, un trou descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux |
+| Maintenir sur la zone | L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, une tour monte jusqu'au ciel s'il lève les yeux, un trou descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux, ou quand il en fait le tour ou le survole sans lâcher : c'est ainsi qu'une maison se prend entière, depuis sa façade |
 | Clic molette | Le bloc visé, ou celui que montre un cadre, devient celui qu'il pose, même s'il n'en a pas. Rien ne bouge dans son inventaire |
 | Touche F | Ouvre la fenêtre, et la referme : poser ou remplacer, choisir le bloc, recharger, voir ses chantiers, défaire la dernière fois (la souris y est déjà : F, puis un clic). Pendant qu'il dessine, elle dresse la zone en mur ou la remet à plat |
 | Un bloc posé dessus à la souris | Dans l'inventaire, c'est celui qu'il pose. Aucun n'est pris, la pile retourne à sa place |
@@ -47,9 +47,9 @@ Un bouton relâché en moins de 0,2 s est un clic, même si le regard file déj�
 
 **Bâtir à plusieurs.** Les autres membres de l'île (coop compris) et le staff voient la zone pendant qu'il la dessine, et ses chantiers tant qu'il a l'outil en main, avec son pseudo et ce qu'il fait. Rien ne s'affiche pour qui a réduit ses effets visuels (`/shworldeditjoueur others off <joueur>`), et la zone d'un membre de l'équipe caché reste cachée comme lui.
 
-**Copier et déplacer.** Deux gestes de plus dans la fenêtre, pour tous (`advanced.open`) ou pour qui a la permission `shworldeditjoueur.advanced`.
+**Copier et déplacer.** Deux gestes de plus dans la fenêtre, pour tous les joueurs. Avec `advanced.open: false`, seuls ceux qui ont la permission `shworldeditjoueur.advanced` les voient.
 
-1. Le joueur dessine une zone autour de ce qui est bâti. L'étiquette compte les blocs qui partent, et ceux qui restent là.
+1. Le joueur dessine une zone sur la façade de ce qui est bâti, la maintient et en fait le tour : elle va jusqu'au fond. L'étiquette compte les blocs qui partent, et ceux qui restent là.
 2. Un clic droit les met au bout de son BuildStick. Ils se dessinent en entier, un peu plus petits, là où il regarde. Clic gauche : un quart de tour. La fenêtre les retourne comme dans un miroir.
 3. Un clic droit les pose. **Copiés**, ils se paient avec les blocs de son inventaire, et ne vont que dans les cases libres ; s'il en manque, la suite devient un chantier. **Déplacés**, ils ne coûtent que l'usure de l'outil, et partent tous ou aucun : la place prise se montre en rouge.
 
@@ -101,7 +101,7 @@ Les coffres, les piles et les ancres sont dans les listes de `config.yml` (`bann
 - Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc, moins cher pour certains grades, et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
 - Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
 - Il ne sert ni d'ingrédient, ni d'outil, ni d'objet à enchanter. De plus loin que d'habitude, il n'ouvre ni coffre ni porte.
-- Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence alors par un clic droit, accroupi, et se finit par un autre ; un clic gauche entre les deux la dresse en mur. « Enlever » se choisit dans la fenêtre pour une zone, et accroupi + clic gauche ouvre cette fenêtre.
+- Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence alors par un clic droit, accroupi, et se finit par un autre ; un clic gauche entre les deux la dresse en mur. « Enlever » se choisit dans la fenêtre pour une zone, et accroupi + clic gauche ouvre cette fenêtre. Ils ne savent pas non plus que l'outil porte à trente blocs, et parlent d'un clic dans le vide : le plugin cherche alors lui-même ce que le joueur vise.
 
 Il porte à trente blocs. Un clic plus lointain que la main est pris avant que le serveur ne le lise : aucun autre plugin ne le voit, donc un shop, un coffre ou une tête à trouver ne répondent pas de si loin. De près, une porte s'ouvre et une île se protège comme avec n'importe quel objet.
 

@@ -83,6 +83,8 @@ class WorkZoneTest {
         Limits limits = OPEN;
         WorkZone zone;
         double[] at;
+        /** La face allumée quand il l'a lâchée. */
+        int lit;
 
         Player(World world, double x, double y, double z) {
             this.world = world;
@@ -164,6 +166,22 @@ class WorkZoneTest {
             }
             zone.drop();
             return g;
+        }
+
+        /** Il la prend de là où il est en visant {@code a}, puis va là-bas sans la lâcher, et y regarde {@code b}. */
+        Player walk(double[] a, double[] there, double[] b) {
+            zone.drop();
+            double[] look = to(eye, a), from = eye.clone();
+            Grip g = zone.grip(eye, look, world.hit(eye, look, limits.reach()).far() + 0.2);
+            assertTrue(g.middle(), "il en tient un bord");
+            zone.take(g, eye, look);
+            for (int i = 1; i <= 25; i++) {
+                for (int k = 0; k < 3; k++) eye[k] = from[k] + (there[k] - from[k]) * Math.min(1, i / 20.0);
+                zone.pull(eye, to(eye, b), world);
+            }
+            lit = zone.holds().face();
+            zone.drop();
+            return this;
         }
     }
 
@@ -841,6 +859,35 @@ class WorkZoneTest {
         p.is(-4, 1, 4, 4, 3, 9);
     }
 
+    /** La façade d'une maison, prise de face : il en fait le tour ou la survole sans lâcher, et montre le fond. */
+    @Test
+    void ilContourneLaMaison() {
+        World w = floor().with(0, 1, 8, 4, 4, 12);
+        double[] face = {2.5, 3, 8};
+        double[][] places = {{11, 2.62, 10.5}, {-6, 2.62, 9}, {2.5, 11, 9.5}, {8, 9, 15}, {2.5, 2.62, 19}, {7, 2.62, 18}};
+        double[][] ends = {{5, 2.5, 12.9}, {0, 2.5, 12.9}, {2.5, 5, 12.9}, {5, 5, 12.9}, {2.5, 2, 13}, {5, 2.62, 13}};
+        for (int i = 0; i < places.length; i++) {
+            Player p = new Player(w, 2.5, 1, .5).mode(Place.IN).press(.5, 1.5, 8).look(4.5, 4.5, 8);
+            p.is(0, 1, 8, 4, 4, 8);
+            p.walk(face, places[i], ends[i]).is(0, 1, 8, 4, 4, 12);
+            assertEquals(4, p.lit, "le fond s'allume");
+        }
+        // à mi-chemin, elle s'arrête où il regarde ; de face, il n'a rien demandé
+        Player half = new Player(w, 2.5, 1, .5).mode(Place.IN).press(.5, 1.5, 8).look(4.5, 4.5, 8);
+        half.walk(face, new double[] {11, 2.62, 10.5}, new double[] {5, 2.5, 10.9}).is(0, 1, 8, 4, 4, 10);
+        Player still = new Player(w, 2.5, 1, .5).mode(Place.IN).press(.5, 1.5, 8).look(4.5, 4.5, 8);
+        still.walk(face, new double[] {6.5, 2.62, 3}, face).is(0, 1, 8, 4, 4, 8);
+        assertEquals(5, still.lit, "la façade s'allume");
+        // dans sa zone, il en tire le côté d'en face : rien ne saute quand il le prend, puis il montre le sol où il doit venir
+        Player in = new Player(floor(), .5, 1, .5).press(-4.5, 1, 3.5).look(5.5, 1, 11.5);
+        in.pull(new double[] {.5, 1, 7.5}, new double[] {.5, 5.2, 7.5});
+        in.eye[2] = 5.5;
+        in.pull(new double[] {.5, 2.5, 12}, new double[] {.5, 2.5, 12});
+        in.is(-5, 1, 3, 5, 4, 11);
+        in.pull(new double[] {.5, 2.5, 12}, new double[] {.5, 1, 15.5});
+        in.is(-5, 1, 3, 5, 4, 15);
+    }
+
     @Test
     void uneTourMonteJusquAuCiel() {
         // une base de 17 sur 16 ; il la tient par le milieu et lève les yeux, puis reprend son bord du haut et regarde plus haut encore
@@ -992,7 +1039,8 @@ class WorkZoneTest {
                 for (int r = 0; r < 10; r++) {
                     z.pull(eye, to(new double[3], look[0] + h.nextGaussian() * 0.4, look[1] + h.nextGaussian() * 0.4, look[2] + h.nextGaussian() * 0.4), w);
                     bounds(z, l, at);
-                    assertEquals(g.face(), z.holds().face());
+                    // un bord reste sur sa face ; une face poussée vers le fond devient celle du fond
+                    assertEquals(g.middle() ? g.face() / 2 : g.face(), g.middle() ? z.holds().face() / 2 : z.holds().face());
                 }
                 z.drop();
             }

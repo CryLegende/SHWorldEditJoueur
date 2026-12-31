@@ -37,6 +37,8 @@ final class StickPackets extends PacketListenerAbstract {
 
     /** Son jeu dit « je me sers de mon objet » juste après son clic sur un bloc ou une créature, dans le même envoi (ns). */
     private static final long SAME_CLICK = 25_000_000L;
+    /** Le bras d'un joueur Bedrock bouge un ou deux ticks après son clic droit : ce n'est pas un clic gauche. */
+    private static final long ITS_ARM = 150_000_000L;
 
     private final StickManager manager;
 
@@ -113,7 +115,7 @@ final class StickPackets extends PacketListenerAbstract {
                     if (!session.button.swing(now) && alone) {
                         session.swing();
                     }
-                } else if (alone && now - session.dugAt >= SAME_CLICK) {
+                } else if (alone && now - session.dugAt >= SAME_CLICK && now - Math.max(session.usedAt, Math.max(session.closeAt, session.farAt)) >= ITS_ARM) {
                     manager.leftClick(session, null, null);
                 }
             }
@@ -138,6 +140,7 @@ final class StickPackets extends PacketListenerAbstract {
                 return click.getSequence();
             }
             case USE_ITEM -> {
+                session.usedAt = now;
                 WrapperPlayClientUseItem use = new WrapperPlayClientUseItem(event);
                 if (use.getHand() != InteractionHand.MAIN_HAND) {
                     return -1;

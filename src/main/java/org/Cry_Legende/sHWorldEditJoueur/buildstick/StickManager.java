@@ -615,8 +615,8 @@ public final class StickManager implements Listener, BuildSticks {
         }
         event.setCancelled(true);
         StickSession session = sessions.get(event.getPlayer().getUniqueId());
-        // chez les autres, ses paquets l'ont déjà dit
-        if (session != null && !session.canHold()) {
+        // chez les autres, ou dans le vide, ses paquets l'ont déjà dit
+        if (session != null && !session.canHold() && event.getClickedBlock() != null) {
             leftClick(session, event.getClickedBlock(), event.getBlockFace());
         }
     }

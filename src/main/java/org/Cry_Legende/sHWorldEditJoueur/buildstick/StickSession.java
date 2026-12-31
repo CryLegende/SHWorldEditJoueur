@@ -251,8 +251,8 @@ final class StickSession {
     private volatile boolean wiped;
     /** Son dernier coup de bras (ns). */
     private volatile long swungAt = System.nanoTime() - 1_000_000_000L;
-    /** Son dernier clic sur un bloc de près, sur un bloc de loin, sur une créature, et le dernier bloc frappé (ns). Pour le seul fil réseau. */
-    long closeAt = swungAt, farAt = swungAt, touchedAt = swungAt, dugAt = swungAt;
+    /** Son dernier clic sur un bloc de près, sur un bloc de loin, sur une créature, le dernier bloc frappé, et son dernier clic droit (ns). Pour le seul fil réseau. */
+    long closeAt = swungAt, farAt = swungAt, touchedAt = swungAt, dugAt = swungAt, usedAt = swungAt;
 
     /** Son bouton gauche. Fil réseau, sauf {@link LeftButton#again}. */
     final LeftButton button = new LeftButton();
@@ -426,8 +426,8 @@ final class StickSession {
     }
 
     private Curtain curtain;
-    /** Un texte lui dit quoi faire maintenant, jusqu'à {@code hintUntil} ; {@code bare} : il dit aussi qu'il n'a plus de ce bloc. */
-    private boolean hinted, bare;
+    /** Un texte lui dit quoi faire maintenant, jusqu'à {@code hintUntil} ; {@code bare} : il dit aussi qu'il n'a plus de ce bloc ; {@code onSite} : que ses clics sont pour un chantier. */
+    private boolean hinted, bare, onSite;
     private int hintUntil, explainedAt = -1000, changedAt = -1000, clickedAt = -1000, blindUntil, emptiedUntil = -1000;
     /** Quand il a choisi un autre bloc que celui de la zone qui l'attendait. */
     private int choseAt = -1000;
@@ -615,8 +615,13 @@ final class StickSession {
             Location now = sight.eyes();
             now.setYaw(yaw);
             now.setPitch(pitch);
-            press(null, now, false, false, at);
+            press(beyond(now), now, false, false, at);
         });
+    }
+
+    /** Ce qu'il vise quand son jeu parle du vide : un vieux jeu et Bedrock ne savent pas que le BuildStick porte plus loin que la main. Null : vraiment rien. */
+    private Aim beyond(Location eyes) {
+        return canHold ? null : StickSight.aim(player.getWorld(), eyes, config.getSticks().reach);
     }
 
     /** « Je creuse » : son bouton gauche s'enfonce, ou change de bloc. */
@@ -646,7 +651,11 @@ final class StickSession {
             } else if (block != null) {
                 dig(block, face, clock);
             } else {
-                press(null, sight.eyes(), true, false, clock);
+                Location eyes = sight.eyes();
+                Aim a = beyond(eyes);
+                // à portée de main, son jeu aurait nommé ce bloc : ce n'est que son bras qui bouge encore
+                boolean near = a != null && a.point.distance(eyes.toVector()) < StickItems.HAND - 0.25;
+                press(near ? null : a, eyes, true, false, clock);
             }
         });
     }
@@ -862,6 +871,10 @@ final class StickSession {
                 sight.others(manager.onlookers(player, eyes -> shown.distance(corner, eyes)));
             }
             boolean again = tick % HINT == 0;
+            if (hinted && cargo != null && onSite != sight.aiming()) {
+                // devant un chantier, le modèle qu'il tient se cache et ses clics changent de sens
+                hint(tick);
+            }
             if (hinted && (again || pockets)) {
                 pockets = false;
                 if (tick > hintUntil) {
@@ -3439,8 +3452,9 @@ final class StickSession {
             hintUntil = Integer.MAX_VALUE;
         }
         bare = bare();
+        onSite = cargo != null && sight.aiming();
         String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
-            : cargo != null ? "stick-bar-carry"
+            : cargo != null ? onSite ? "stick-bar-carry-site" : "stick-bar-carry"
             : held ? pulling ? "stick-bar-pull" : trace != null && trace.upright() ? "stick-bar-draw-wall" : "stick-bar-draw-floor"
             : visible && plan != null ? "stick-bar-wait-" + plan.mode.key
             : remind && sites.awaits() && editor.refusal(player, player.getWorld()) == null ? "stick-bar-far" : "stick-bar-" + base.key + (bare ? "-none" : "");

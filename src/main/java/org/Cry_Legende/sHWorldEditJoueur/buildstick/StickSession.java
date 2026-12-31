@@ -771,6 +771,8 @@ final class StickSession {
         }
         if (visible) {
             hideZone();
+            // d'ici, ses clics ne la touchent plus : la barre dit où elle est, et comment la finir
+            hint(tick);
         } else if (whenRead != null && tick - readingSince < 2 * REREAD) {
             // elle est en train de se lire
             return;
@@ -867,11 +869,16 @@ final class StickSession {
             hideZone();
             return;
         }
+        boolean back = !visible;
         visible = true;
         sight.zone(plan.zone, mode.veil, 0, player.getEyeLocation());
         ghosts();
         label(true);
         again();
+        if (back && hinted) {
+            // la barre disait encore ce que feraient ses clics sans elle
+            hint(Bukkit.getCurrentTick());
+        }
     }
 
     /** Une fois par seconde, ce qui a changé dans la zone, quatre fois moins souvent si elle est très grande ; deux fois, son étiquette. */
@@ -1557,9 +1564,12 @@ final class StickSession {
             drop();
             return;
         }
-        if (c.pinned != null && carried(c).distance(c.pinned, player.getEyeLocation()) > config.getSticks().visible) {
+        if (leftBehind(c)) {
             // il est parti chercher ce qui lui manque : la suite l'attend là-bas
-            hideCargo();
+            if (c.shown) {
+                hideCargo();
+                hint(tick);
+            }
             return;
         }
         if (c.wakes(player.getEyeLocation()) && c.shown) {
@@ -1570,6 +1580,10 @@ final class StickSession {
         }
         if (!c.shown) {
             showCargo();
+            if (c.pinned != null && hinted) {
+                // de retour près d'elle, un clic la continue de nouveau
+                hint(tick);
+            }
         }
         int[] corner = sight.corner();
         if (corner == null || c.asking || Arrays.equals(corner, c.fitted) && tick - c.askedAt < REREAD) {
@@ -1829,7 +1843,7 @@ final class StickSession {
         sound("minecraft:ui.button.click", 0.25f, 1.0f);
         follow();
         learn();
-        hint(Bukkit.getCurrentTick());
+        hint(Bukkit.getCurrentTick(), false);
     }
 
     /** Il vient de changer de geste ou de bloc : sa zone le suit. Une zone finie garde son voile encore un instant, mais il n'y a plus rien à y faire. */
@@ -1991,6 +2005,16 @@ final class StickSession {
     }
 
     // ------------------------------------------------------------------ remplir de loin
+
+    /** Sa zone l'attend là où un clic d'ici ne la touche pas : elle se finit par la fenêtre. */
+    private boolean leftBehind() {
+        return chosen() && zone() != null && !besideZone() && editor.refusal(player, player.getWorld()) == null;
+    }
+
+    /** La suite de cette copie l'attend trop loin pour qu'un clic la pose. */
+    private boolean leftBehind(Cargo c) {
+        return c.pinned != null && carried(c).distance(c.pinned, player.getEyeLocation()) > config.getSticks().visible;
+    }
 
     /** Sa zone, montrée ou non ; null s'il n'en a pas dans ce monde. */
     WorkZone zone() {
@@ -2392,6 +2416,11 @@ final class StickSession {
 
     /** Quoi faire maintenant, sous ses yeux pendant quelques secondes. Ses premiers pas le lui disent au viseur : une seule consigne à la fois. */
     private void hint(int tick) {
+        hint(tick, true);
+    }
+
+    /** {@code remind} : quand sa zone l'attend plus loin, c'est elle que la barre lui rappelle. */
+    private void hint(int tick, boolean remind) {
         if (lesson.speaks() && !held) {
             hinted = false;
             sight.silence();
@@ -2404,9 +2433,10 @@ final class StickSession {
             hintUntil = Integer.MAX_VALUE;
         }
         String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
-            : cargo != null ? cargo.pinned != null ? "stick-bar-pinned" : "stick-bar-carry"
+            : cargo != null ? cargo.pinned == null ? "stick-bar-carry" : leftBehind(cargo) ? "stick-bar-pinned-far" : "stick-bar-pinned"
             : held ? pulling ? "stick-bar-pull" : "stick-bar-draw"
-            : visible && plan != null ? "stick-bar-wait-" + mode.key : "stick-bar-" + mode.key;
+            : visible && plan != null ? "stick-bar-wait-" + mode.key
+            : remind && leftBehind() ? "stick-bar-far-" + mode.key : "stick-bar-" + mode.key;
         Material block = stick == null ? null : stick.block();
         Message text = Message.icon(config, key).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how));
         if (block != null) {

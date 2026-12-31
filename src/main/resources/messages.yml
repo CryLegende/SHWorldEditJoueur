@@ -132,6 +132,10 @@ stick-bar-wait-replace: "&fClic droit &7: remplacer &8• %pull% &8• &fClic ga
 stick-bar-wait-remove: "&fClic droit &7: enlever &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-copy: "&fClic droit &7: prendre la copie &8• %pull% &8• &fClic gauche &7: effacer"
 stick-bar-wait-move: "&fClic droit &7: prendre les blocs &8• %pull% &8• &fClic gauche &7: effacer"
+# Elle l'attend à plus de visible-distance blocs (buildsticks.yml) : un clic d'ici ne la touche pas, la fenêtre si.
+stick-bar-far-set: "&7Votre zone vous attend plus loin &8• &fAccroupi + clic gauche &7: la remplir d'ici"
+stick-bar-far-replace: "&7Votre zone vous attend plus loin &8• &fAccroupi + clic gauche &7: y remplacer d'ici"
+stick-bar-far-remove: "&7Votre zone vous attend plus loin &8• &fAccroupi + clic gauche &7: la vider d'ici"
 # Il tient un modèle, à copier ou à déplacer, tant qu'il ne l'a pas posé ou lâché. Puis une copie à qui il manque des objets : elle attend là où elle est.
 stick-bar-carry: "&fClic droit &7: poser &8• &fClic gauche &7: tourner &8• &fAccroupi + clic gauche &7: le menu"
 stick-bar-pinned: "&fClic droit &7: continuer la copie &8• &fClic gauche &7: la reprendre en main"

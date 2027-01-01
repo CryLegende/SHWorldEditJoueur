@@ -812,6 +812,36 @@ class WorkZoneTest {
         assertNull(q.zone.grip(q.eye, to(q.eye, 7.5, 1, 7.5), dist(q.eye, 7.5, 1, 7.5)));
     }
 
+    @Test
+    void sesTouchesPoussentCeQuIlTient() {
+        // neuf sur neuf, sur un sol, tenue par son coin du fond à droite
+        Player p = new Player(floor(), .5, 1, .5).press(-3.5, 1, 5.5).look(4.5, 1, 13.5);
+        p.is(-4, 1, 5, 4, 1, 13);
+        double[] look = to(p.eye, 4.5, 1, 13.5);
+        p.zone.take(new Grip(2, 1, 1), p.eye, look);
+        assertEquals(1, p.zone.pulls(0));
+        assertEquals(0, p.zone.pulls(1), "sa hauteur n'est pas ce qu'il tient");
+        assertEquals(1, p.zone.pulls(2));
+        assertTrue(p.zone.nudge(0, 1));
+        assertTrue(p.zone.nudge(2, -1));
+        assertFalse(p.zone.nudge(1, 1));
+        p.is(-4, 1, 5, 5, 1, 12);
+        // poussé au-delà du bord d'en face, il passe de l'autre côté, sans sauter de case
+        for (int i = 0; i < 11; i++) assertTrue(p.zone.nudge(0, -1));
+        p.is(-6, 1, 5, -4, 1, 12);
+        p.zone.drop();
+        // par le milieu du dessus, elle monte et redescend
+        p.zone.take(new Grip(2, 0, 0), p.eye, look);
+        assertEquals(1, p.zone.pulls(1));
+        assertTrue(p.zone.nudge(1, 1));
+        assertTrue(p.zone.nudge(1, 1));
+        p.is(-6, 1, 5, -4, 3, 12);
+        assertEquals(3.5, p.zone.corner()[1], "son étiquette suit le côté qu'il pousse");
+        assertTrue(p.zone.nudge(1, -1));
+        p.is(-6, 1, 5, -4, 2, 12);
+        p.zone.drop();
+    }
+
     private static double dist(double[] a, double... b) {
         return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
     }

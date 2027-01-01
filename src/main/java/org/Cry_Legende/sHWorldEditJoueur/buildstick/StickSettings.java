@@ -125,15 +125,17 @@ public final class StickSettings {
      *
      * @param most   combien il peut en avoir à la fois
      * @param kept   combien de temps reste celui auquel il ne touche plus (ms), 0 : sans fin
+     * @param forget et le reste d'une copie dont il n'a aucun bloc (ms)
      * @param pieces morceaux qu'il en voit, tous ensemble
      */
-    record Sites(int most, long kept, int pieces) {
+    record Sites(int most, long kept, long forget, int pieces) {
 
         /** Ce que la fenêtre a de place. */
         static final int MOST = 14;
 
         static Sites read(YamlConfiguration yaml) {
-            return new Sites(Math.clamp(yaml.getInt("sites.max"), 1, MOST), Math.max(0, yaml.getLong("sites.keep-days")) * 86_400_000L, Math.clamp(yaml.getInt("sites.pieces"), 0, 2000));
+            return new Sites(Math.clamp(yaml.getInt("sites.max"), 1, MOST), Math.max(0, yaml.getLong("sites.keep-days")) * 86_400_000L,
+                Math.max(0, yaml.getLong("sites.forget-minutes")) * 60_000L, Math.clamp(yaml.getInt("sites.pieces"), 0, 2000));
         }
     }
 

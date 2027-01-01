@@ -13,6 +13,9 @@ import org.bukkit.entity.Player;
 
 public class SuperiorSkyblockHook {
 
+    /** La permission de la commande /is admin bypass. */
+    private static final String BYPASS = "superior.admin.bypass";
+
     private final SHWorldEditJoueur plugin;
 
     public SuperiorSkyblockHook(SHWorldEditJoueur plugin) {
@@ -27,9 +30,19 @@ public class SuperiorSkyblockHook {
         return false;
     }
 
+    /** L'île où ce joueur travaille : la sienne ; pour le staff dont le bypass est allumé, celle où il se tient. */
     public Island getIsland(Player player) {
         SuperiorPlayer superiorPlayer = SuperiorSkyblockAPI.getPlayer(player);
-        return superiorPlayer != null ? superiorPlayer.getIsland() : null;
+        if (superiorPlayer == null) return null;
+        Island here = superiorPlayer.hasBypassModeEnabled() ? SuperiorSkyblockAPI.getIslandAt(player.getLocation()) : null;
+        return here != null && !here.isSpawn() ? here : superiorPlayer.getIsland();
+    }
+
+    /** Il est du staff, sur l'île d'un autre, et son bypass est éteint : il lui suffirait de l'allumer. */
+    public boolean couldBypass(Player player) {
+        SuperiorPlayer superiorPlayer = player.hasPermission(BYPASS) ? SuperiorSkyblockAPI.getPlayer(player) : null;
+        Island here = superiorPlayer == null || superiorPlayer.hasBypassModeEnabled() ? null : SuperiorSkyblockAPI.getIslandAt(player.getLocation());
+        return here != null && !here.isSpawn();
     }
 
     /** Ces deux joueurs bâtissent-ils sur la même île ? Le second en est membre, ou coop. */
@@ -53,16 +66,16 @@ public class SuperiorSkyblockHook {
     }
 
     /**
-     * Le rôle du joueur a-t-il le privilège d'île SHWORLDEDIT_USE ? Le propriétaire l'a toujours. Privilège
-     * introuvable : refusé.
+     * Le rôle du joueur a-t-il le privilège d'île SHWORLDEDIT_USE ? Le propriétaire et le staff en bypass l'ont toujours.
+     * Privilège introuvable : refusé.
      */
     public boolean hasPermission(Player player, Island island) {
         if (island == null) return false;
         SuperiorPlayer sPlayer = SuperiorSkyblockAPI.getPlayer(player);
         if (sPlayer == null) return false;
 
-        // Le propriétaire a toujours la permission.
-        if (island.getOwner().equals(sPlayer)) {
+        // Le propriétaire a toujours la permission, et le staff en bypass aussi.
+        if (island.getOwner().equals(sPlayer) || sPlayer.hasBypassModeEnabled()) {
             return true;
         }
 

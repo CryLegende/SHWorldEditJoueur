@@ -119,6 +119,10 @@ final class StickSession {
     private static final int ONE_PUT = 10;
     /** Bouton tenu moins longtemps (ticks), c'est un clic, même un peu lent sur une zone qui n'a pas bougé. */
     private static final int CLICK = 4, SLOW_CLICK = 12;
+    /** Bouton droit tenu aussi longtemps sur le modèle qu'il tient (ticks), il le règle au bloc près au lieu de le poser. */
+    private static final int ADJUST = 6;
+    /** Des copies posées l'une après l'autre au même écart : un clic de trop ne s'oublie que pendant tant de ticks. */
+    private static final int IN_A_ROW = 5;
     /** Pendant un clic un peu lent, une main qui tremble de moins de 0,6° (cosinus) n'a pas bougé : à vingt blocs, c'est déjà deux rangées. */
     private static final double STEADY = 0.999945;
     /** Il garde le bouton et avance sans tourner la tête : passé tant de blocs, le bord qu'il tient le suit. */
@@ -471,6 +475,12 @@ final class StickSession {
     /** Le modèle qu'il tient, null : aucun. Sa sélection, cachée, l'attend s'il le lâche. */
     private Cargo cargo;
     private int putAt = -1000;
+    /** Ses touches de déplacement, et lui qui reste sur place pendant qu'elles bougent ce qu'il tient. */
+    private final Steps steps = new Steps();
+    private final Freeze freeze;
+    /** Il règle au bloc près, à ses touches, le modèle ou le côté de zone qu'il tient. {@code quarter} : l'axe qu'« avancer » suit alors ; {@code limited} : il est au bout de sa portée. */
+    private boolean precise, limited;
+    private int quarter;
     private final boolean bedrock;
 
     StickSession(StickManager manager, Player player, Plan kept) {
@@ -487,6 +497,7 @@ final class StickSession {
             base = sweeps(kept.mode) ? Mode.SET : kept.mode;
         }
         phase = player.getEntityId() & 0xFFFF;
+        freeze = new Freeze(player, user);
         sight = new StickSight(manager, player, user);
         lesson = new Lesson(manager, player, sight, canHold, this::opens);
         sites = new Sites(manager, this, sight, bedrock);
@@ -534,6 +545,11 @@ final class StickSession {
     /** Son jeu dit où il est et où il regarde. NaN : comme avant. */
     void moved(double x, double y, double z, float yaw, float pitch) {
         sight.moved(x, y, z, yaw, pitch);
+    }
+
+    /** Ses touches de déplacement enfoncées, un bit chacune ({@link Steps}). */
+    void keys(int down) {
+        steps.keys(down, clock);
     }
 
     StickSight sight() {
@@ -601,7 +617,9 @@ final class StickSession {
     /** Une fenêtre s'ouvre : son jeu lâche ses boutons, et ne le dit pas toujours. Ce qu'il dessinait l'attend, un simple clic n'était pas pour l'outil. */
     void interrupted() {
         request(hand, () -> {
-            if (held) {
+            if (gripped()) {
+                letCargo(precise, false);
+            } else if (held) {
                 burst |= !drawing && !moved;
                 letGo(null);
             }
@@ -756,9 +774,12 @@ final class StickSession {
         return canHold && m == Mode.REMOVE;
     }
 
-    /** La touche F : sa fenêtre ; pendant qu'il dessine, un mur au lieu d'un sol. */
+    /** La touche F : sa fenêtre ; pendant qu'il dessine, un mur au lieu d'un sol ; pendant qu'il règle un modèle, un quart de tour. */
     void key() {
-        if (held) {
+        if (gripped()) {
+            adjust();
+            turn();
+        } else if (held) {
             turnOver();
         } else {
             menu(false);
@@ -787,6 +808,9 @@ final class StickSession {
         return bedrock ? Message.icon(config, "stick-open-bedrock").text() : keyText();
     }
 
+    /** Ses quatre touches pour marcher, telles qu'il les a réglées : « ZQSD ». */
+    private static final Component WALK = Component.textOfChildren(Component.keybind("key.forward"), Component.keybind("key.left"), Component.keybind("key.back"), Component.keybind("key.right"));
+
     private Component keyText() {
         return Message.icon(config, "stick-open").part("key", Component.keybind("key.swapOffhand")).text();
     }
@@ -809,7 +833,14 @@ final class StickSession {
             wiped = false;
             sites.wiped();
             hideZone();
+            if (gripped()) {
+                letCargo(false, false);
+            }
             hideCargo();
+            if (cargo != null) {
+                // il est peut-être ailleurs
+                cargo.free();
+            }
             stopWatching();
             again();
             // le temps que son jeu ait de nouveau le monde autour de lui
@@ -893,6 +924,10 @@ final class StickSession {
         }
         if (tour != null) {
             tour(tick);
+        }
+        if (!held || !precise) {
+            // quoi qu'il se soit passé, personne ne reste sur place
+            freeze.release();
         }
         sites.tick(tick, stick != null, held);
     }
@@ -1030,8 +1065,12 @@ final class StickSession {
         using = false;
         reopenAt = 0;
         tour = null;
+        if (gripped()) {
+            letCargo(precise, false);
+        }
         if (held) {
             held = drawing = pulling = lost = false;
+            unprecise();
             letDown();
         }
         if (plan != null && !plan.mode.selects() && curtain == null) {
@@ -1463,7 +1502,8 @@ final class StickSession {
         // il clique plus vite que ce qu'il a fini ne se referme : un bloc de plus, là, serait de trop. Maintenu, il en dessine quand même une autre
         burst = momentum.takes(tick, left, pressedLook);
         grip = zoneGrip(now, a);
-        aimed = grip != null ? null : sites.at(now, a);
+        // le modèle qu'il a calé quelque part se pose d'où qu'il regarde
+        aimed = grip != null || cargo != null && cargo.pinned() ? null : sites.at(now, a);
         onZone = grip != null;
         waits = !onZone && aimed == null && waiting();
         if (left && aimed == null && (cargo != null || base.selects())) {
@@ -1486,7 +1526,7 @@ final class StickSession {
         }
         if (cargo != null && aimed == null) {
             byLeft = false;
-            pressCargo(eyes, tick);
+            pressCargo(now, tick, at);
             return;
         }
         byLeft = left;
@@ -1683,6 +1723,13 @@ final class StickSession {
             }
             now = sight.eyes();
         }
+        if (gripped()) {
+            if (precise || clock - downAt >= ADJUST) {
+                adjust();
+                push(tick, now);
+            }
+            return;
+        }
         if (now == null || (canHold ? clock - downAt : tick - pressedAt) < CLICK) {
             return;
         }
@@ -1707,7 +1754,9 @@ final class StickSession {
             plan.zone.take(grip, eye, look);
             hint(Bukkit.getCurrentTick());
         }
-        if (moved || !steady) {
+        if (precise) {
+            push(Bukkit.getCurrentTick(), now);
+        } else if (moved || !steady) {
             pull(eye, look);
         } else {
             // d'où il partira vraiment : elle ne saute pas quand il se met à tirer
@@ -1797,14 +1846,164 @@ final class StickSession {
 
     // ------------------------------------------------------------------ dessiner, étirer
 
-    /** Il la dresse en mur, ou la couche, où qu'il regarde. Vu d'en haut, un regard touche toujours le sol : il ne demanderait jamais de mur. */
+    /**
+     * Il la dresse en mur, ou la couche, où qu'il regarde. Vu d'en haut, un regard touche toujours le sol : il ne demanderait jamais de mur. S'il en tire un côté, ce côté
+     * ne suit plus que ses touches.
+     */
     private void turnOver() {
-        if (onZone || trace == null) {
+        if (onZone) {
+            if (pulling && !precise && precisely()) {
+                refine();
+            }
+            return;
+        }
+        if (trace == null) {
             return;
         }
         trace.flip();
         flipped = true;
         sound(Cue.FLIP);
+    }
+
+    // ------------------------------------------------------------------ au bloc près
+
+    /** Ses touches peuvent régler ce qu'il tient : son jeu les dit, et dira quand il relâche. Bouton gauche dans le vide, il ne le dirait pas. */
+    private boolean precisely() {
+        return canHold && !byLeft;
+    }
+
+    /** Le côté qu'il tire ne suit plus son regard : ses touches le poussent d'une case. */
+    private void refine() {
+        Location eyes = sight.eyes();
+        precise = moved = true;
+        quarter = -1;
+        steps.start();
+        plan.zone.take(plan.zone.holds(), WorkZone.eye(eyes), WorkZone.look(eyes));
+        sight.light(plan.zone.holds());
+        sound(Cue.FLIP);
+        hint(Bukkit.getCurrentTick());
+    }
+
+    /** Le bouton reste enfoncé sur le modèle : ses touches le poussent d'une case, et lui ne bouge plus. */
+    private void adjust() {
+        if (precise) {
+            return;
+        }
+        precise = true;
+        limited = false;
+        quarter = -1;
+        cargo.quiet = false;
+        if (cargo.shown) {
+            labelCargo();
+        } else {
+            showCargo();
+        }
+        sound(Cue.FLIP);
+        hint(Bukkit.getCurrentTick());
+    }
+
+    /** À chaque tick où il règle : ce que ses touches ont poussé depuis le tick d'avant. */
+    private void push(int tick, Location eyes) {
+        quarter = Steps.quarter(eyes.getYaw(), quarter);
+        boolean still = freeze.hold(tick);
+        if (still) {
+            int[] by = steps.take(clock, quarter);
+            if (gripped()) {
+                pushCargo(by, eyes);
+            } else if (pushZone(by)) {
+                resized();
+            } else {
+                retell();
+            }
+        } else {
+            // il tombe : elles sont encore pour lui
+            steps.start();
+        }
+        sight.keys(!still ? null : gripped() ? around(carried(cargo), eyes) : along(eyes));
+        if (gripped()) {
+            weigh(tick);
+        }
+    }
+
+    private boolean pushZone(int[] by) {
+        boolean changed = false;
+        for (int i = 0; i < 3; i++) {
+            for (int n = Math.abs(by[i]); n > 0; n--) {
+                changed |= plan.zone.nudge(i, Integer.signum(by[i]));
+            }
+        }
+        return changed;
+    }
+
+    /** Il ne s'éloigne pas plus que le BuildStick ne porte, et reste dans la hauteur du monde. */
+    private void pushCargo(int[] by, Location eyes) {
+        Carried now = carried(cargo);
+        boolean changed = false, before = limited;
+        for (int i = 0; i < 3; i++) {
+            for (int n = Math.abs(by[i]); n > 0; n--) {
+                int[] step = new int[3], to = cargo.at().clone();
+                step[i] = Integer.signum(by[i]);
+                to[i] += step[i];
+                double far = now.distance(to, eyes);
+                limited = far > now.reach() && far > now.distance(cargo.at(), eyes);
+                if (limited || now.inside(to[1]) != to[1]) {
+                    break;
+                }
+                cargo.push(step);
+                changed = true;
+            }
+        }
+        if (changed) {
+            carryOn();
+            sound(Cue.DRAW);
+        }
+        if (changed || limited != before) {
+            labelCargo();
+        }
+    }
+
+    /** Où écrire les touches qui bougent le modèle : autour de sa base, celles qui le montent et le descendent à sa droite. */
+    private double[][] around(Carried c, Location eyes) {
+        int[] low = c.fixed(), high = c.end(low);
+        double x = (low[0] + high[0] + 1) / 2.0, y = low[1] + 0.3, z = (low[2] + high[2] + 1) / 2.0, gap = gap(x, y, z, eyes);
+        double[][] at = new double[Steps.KEYS][];
+        for (int k = 0; k < Steps.UP; k++) {
+            int[] way = Steps.way(k, quarter);
+            at[k] = new double[] {x + way[0] * (c.sx() / 2.0 + gap), y, z + way[2] * (c.sz() / 2.0 + gap)};
+        }
+        double[] right = at[Steps.RIGHT];
+        at[Steps.UP] = new double[] {right[0], y + gap * 1.2, right[2]};
+        at[Steps.DOWN] = new double[] {right[0], y - gap * 1.2, right[2]};
+        return at;
+    }
+
+    /** Et celles qui bougent le côté de zone qu'il tient : des deux côtés de ce bord, le long de chaque axe où il peut aller. */
+    private double[][] along(Location eyes) {
+        double[] c = plan.zone.corner();
+        double gap = gap(c[0], c[1], c[2], eyes);
+        double[][] at = new double[Steps.KEYS][];
+        for (int k = 0; k < Steps.KEYS; k++) {
+            int[] way = Steps.way(k, quarter);
+            int axis = way[0] != 0 ? 0 : way[1] != 0 ? 1 : 2;
+            if (plan.zone.pulls(axis) != 0) {
+                at[k] = new double[] {c[0] + way[0] * gap, c[1] + way[1] * gap, c[2] + way[2] * gap};
+            }
+        }
+        return at;
+    }
+
+    /** De loin, elles s'écartent : leur taille à l'écran ne change pas. */
+    private static double gap(double x, double y, double z, Location eyes) {
+        return 0.6 + 0.06 * Math.sqrt(Math.pow(x - eyes.getX(), 2) + Math.pow(y - eyes.getY(), 2) + Math.pow(z - eyes.getZ(), 2));
+    }
+
+    /** Ses touches sont de nouveau pour lui. */
+    private void unprecise() {
+        if (precise) {
+            precise = false;
+            freeze.release();
+            sight.keys(null);
+        }
     }
 
     /** De combien son regard a tourné depuis le clic (cosinus). */
@@ -1940,9 +2139,10 @@ final class StickSession {
     /** Le bouton est relâché, les yeux là ; null : là où elle en est. Ce qui s'était préparé en l'enfonçant a servi, ou ne servira plus. */
     private void letGo(Location eyes) {
         lost = false;
-        if (eyes != null) {
+        if (eyes != null && !precise) {
             catchUp(eyes);
         }
+        unprecise();
         released();
         ready = null;
     }
@@ -1953,6 +2153,11 @@ final class StickSession {
      * @param at le tick de son jeu
      */
     private void rise(Location eyes, int at) {
+        if (gripped()) {
+            boolean click = !precise && (right.deaf() ? !right.held(at) : at - downAt < ADJUST);
+            letCargo(!click, click && !burst);
+            return;
+        }
         if (byLeft || !canHold) {
             letGo(eyes);
             return;
@@ -2175,6 +2380,11 @@ final class StickSession {
         return c.carried(player.getWorld(), settings.reach, c.blocked() ? settings.blocked : settings.colours.get(c.moves() ? Mode.MOVE : Mode.COPY).site());
     }
 
+    /** Il se montre tel qu'il est maintenant. */
+    private void carryOn() {
+        sight.carry(carried(cargo), cargo.root());
+    }
+
     private void showCargo() {
         Cargo c = cargo;
         c.shown = true;
@@ -2182,7 +2392,7 @@ final class StickSession {
         c.fit = null;
         Carried now = carried(c);
         labelCargo();
-        sight.carry(now);
+        sight.carry(now, c.root());
         // un joueur Bedrock n'en voit que la boîte : son jeu ne sait pas faire glisser des blocs portés par un autre
         if (!bedrock) {
             Turn turn = c.turn;
@@ -2237,16 +2447,19 @@ final class StickSession {
         hint(Bukkit.getCurrentTick());
     }
 
-    /** À chaque tick : ce que le poser là où il regarde ferait, dès que la réponse d'avant est arrivée. */
+    /** À chaque tick où aucun bouton n'est enfoncé. */
     private void carry(int tick) {
         Cargo c = cargo;
-        World w = player.getWorld();
-        if (c.moves() && w != c.home) {
+        if (c.moves() && player.getWorld() != c.home) {
             drop();
             return;
         }
-        if (c.wakes(player.getEyeLocation()) && c.shown) {
-            sight.carry(carried(c));
+        Location eyes = player.getEyeLocation();
+        if (c.pinned() && carried(c).distance(c.at(), eyes) > config.getSticks().visible) {
+            // il s'en est éloigné sans le poser
+            takeBack();
+        } else if (c.wakes(eyes) && c.shown) {
+            carryOn();
         }
         if (c.quiet) {
             return;
@@ -2254,6 +2467,13 @@ final class StickSession {
         if (!c.shown) {
             showCargo();
         }
+        weigh(tick);
+    }
+
+    /** Ce que le poser là où il se montre ferait, dès que la réponse d'avant est arrivée. */
+    private void weigh(int tick) {
+        Cargo c = cargo;
+        World w = player.getWorld();
         int[] corner = sight.corner();
         if (corner == null || c.asking || Arrays.equals(corner, c.fitted) && tick - c.askedAt < REREAD) {
             return;
@@ -2275,21 +2495,24 @@ final class StickSession {
                 c.missing = manager.copier().lacks(player, fit.needs());
             }
             if (c.blocked() != blocked) {
-                sight.carry(carried(c));
+                carryOn();
             }
             labelCargo();
         }));
     }
 
-    /** L'étiquette de son modèle : ses mesures, ce qui se poserait, et ce qui l'en empêche. */
+    /** L'étiquette de son modèle : ses mesures, son décalage s'il l'a réglé, ce qui se poserait, et ce qui l'en empêche. */
     private void labelCargo() {
         Cargo c = cargo;
         String key = c.moves() ? Mode.MOVE.key : Mode.COPY.key;
         Copier.Fit fit = c.fit;
         int left = stick == null ? 0 : stick.left(), others = c.missing.size() < 2 ? 0 : c.missing.values().stream().skip(1).mapToInt(i -> i).sum();
         Map.Entry<Material, Integer> first = c.missing.isEmpty() ? null : c.missing.entrySet().iterator().next();
-        String next, amount = "";
-        if (fit == null) {
+        boolean set = c.pinned() || precise;
+        String next, amount = "", lacks = c.penniless() ? "stick-label-lacks" : "stick-label-without";
+        if (precise && limited) {
+            next = "stick-label-far";
+        } else if (fit == null) {
             next = "stick-label-looking";
         } else if (c.blocked()) {
             next = fit.outside() > 0 ? "stick-label-outside" : "stick-label-blocked";
@@ -2297,35 +2520,90 @@ final class StickSession {
         } else if (!c.moves() && fit.places() == 0) {
             next = "stick-label-here";
         } else if (first != null) {
-            next = others > 0 ? "stick-label-lacks-more" : "stick-label-lacks";
+            next = others > 0 ? lacks + "-more" : lacks;
             amount = Common.number(first.getValue());
         } else if (!c.moves() && fit.places() > left) {
             next = "stick-label-worn";
             amount = Common.number(left);
         } else {
-            next = "stick-label-click-put";
+            next = precise ? "stick-label-set" : set ? "stick-label-click-here" : "stick-label-click-put";
         }
-        String sizes = carried(c).sizes(), said = config.getText(next).replace("%amount%", amount).replace("%others%", Common.number(others));
+        String sizes = carried(c).sizes(), shift = set ? shift(c.shift(c.at())) : "", said = config.getText(next).replace("%amount%", amount).replace("%others%", Common.number(others));
         int blocks = c.model.size();
         sight.carriedLabel(() -> {
-            Message text = Message.icon(config, "stick-label-carry-" + key).with("sizes", sizes).with("amount", Common.number(blocks)).with("next", said);
+            Message text = Message.icon(config, "stick-label-carry-" + key).with("sizes", sizes).with("amount", Common.number(blocks)).with("shift", shift).with("next", said);
             return first == null ? text : text.block("type", first.getKey());
         }, () -> Message.icon(config, "stick-label-seen-" + key).with("player", player.getName()).with("sizes", sizes));
     }
 
-    /** Le bouton droit s'enfonce : il pose ce qu'il tient, une seule fois tant qu'il ne le relâche pas. */
-    private void pressCargo(Location eyes, int tick) {
-        held = canHold;
-        onZone = drawing = pulling = moved = waits = false;
+    /** « 8 blocs plus loin, bien aligné », ou de combien il est décalé sur chaque axe. {@code by} : en x, y et z, null s'il n'est parti de nulle part. */
+    private String shift(int[] by) {
+        int axes = by == null ? 0 : Cargo.axes(by);
+        if (axes == 0) {
+            return "";
+        }
+        if (axes > 1) {
+            return config.getText("stick-label-shift").replace("%shift%", Math.abs(by[0]) + " × " + Math.abs(by[2]) + " × " + Math.abs(by[1]));
+        }
+        int far = Math.abs(by[0] + by[1] + by[2]);
+        return config.getText("stick-label-shift-" + (by[1] > 0 ? "above" : by[1] < 0 ? "below" : "aligned")).replace("%amount%", Common.number(far)).replace("%s%", far > 1 ? "s" : "");
+    }
+
+    /** Le bouton droit est enfoncé sur le modèle qu'il tient. */
+    private boolean gripped() {
+        return cargo != null && cargo.gripped();
+    }
+
+    /**
+     * Le bouton droit s'enfonce : le modèle ne bouge plus. Relâché aussitôt, il se pose là ; gardé, ses touches le règlent. Un jeu qui ne dit pas quand il relâche le bouton le
+     * pose tout de suite, une seule fois tant qu'il redit son clic.
+     */
+    private void pressCargo(Location eyes, int tick, int at) {
+        onZone = drawing = pulling = moved = waits = precise = false;
         trace = null;
         pressed = null;
         pressedAt = heardAt = tick;
-        boolean again = burst || !canHold && tick - putAt < ONE_PUT;
-        putAt = tick;
-        if (again) {
+        downAt = at;
+        int[] corner = sight.corner(carried(cargo), eyes);
+        if (!canHold) {
+            boolean again = burst || tick - putAt < ONE_PUT;
+            putAt = tick;
+            if (!again) {
+                put(corner);
+            }
             return;
         }
-        put(carried(cargo).corner(eyes));
+        held = true;
+        steps.start();
+        cargo.grip(corner);
+        if (cargo.shown) {
+            carryOn();
+        }
+    }
+
+    /** Le bouton droit est relâché. {@code pin} : il l'a réglé, le modèle reste là ; {@code puts} : c'était un clic, il se pose. */
+    private void letCargo(boolean pin, boolean puts) {
+        int[] corner = cargo.at();
+        held = false;
+        stale = true;
+        unprecise();
+        cargo.ungrip(pin, player.getEyeLocation());
+        if (pin) {
+            labelCargo();
+            hint(Bukkit.getCurrentTick());
+        } else if (puts) {
+            put(corner);
+        }
+    }
+
+    /** Le modèle qu'il avait calé suit de nouveau son regard. */
+    private void takeBack() {
+        cargo.free();
+        if (cargo.shown) {
+            carryOn();
+            labelCargo();
+        }
+        hint(Bukkit.getCurrentTick());
     }
 
     /** Pose le modèle à ce coin. */
@@ -2404,7 +2682,9 @@ final class StickSession {
         Map.Entry<Material, Integer> first = r.missing().entrySet().iterator().next();
         int others = r.missing().values().stream().skip(1).mapToInt(i -> i).sum();
         hinted = false;
-        bar(Message.icon(config, others > 0 ? "stick-bar-lacks-more" : "stick-bar-lacks").with("others", Common.number(others)).with("amount", Common.number(first.getValue())).block("type", first.getKey()));
+        // ce qu'il avait est posé : ce qui manque n'est peut-être pas voulu
+        bar(Message.icon(config, (w.changed > 0 ? "stick-bar-done-copy-without" : "stick-bar-lacks") + (others > 0 ? "-more" : "")).with("others", Common.number(others)).with("lack", Common.number(first.getValue()))
+            .with("amount", Common.number(w.changed > 0 ? w.changed : first.getValue())).block("type", first.getKey()));
     }
 
     private void doneCopy(Paste.Report r, Work w) {
@@ -2466,8 +2746,8 @@ final class StickSession {
             sound(Cue.DONE);
         }
         if (!c.moves() && (!r.missing().isEmpty() || r.worn())) {
-            // la suite l'attend là, et il peut déjà en poser une autre plus loin
-            Site s = sites.add(Order.copy(w.world.getUID(), c.model, c.turn, corner), null, null);
+            // la suite l'attend là, et il peut déjà en poser une autre plus loin. Ce qu'il avait est posé : s'il ne voulait pas du reste, il n'a rien à annuler
+            Site s = sites.rest(Order.copy(w.world.getUID(), c.model, c.turn, corner), w.changed > 0 && !r.missing().isEmpty());
             if (s == null) {
                 full();
                 return;
@@ -2476,7 +2756,7 @@ final class StickSession {
             if (w.changed > 0) {
                 begun = s;
             }
-            quiet(c, corner);
+            settle(c, corner);
             tell(Moment.CHOICE);
             lacking(r, w);
             return;
@@ -2507,23 +2787,34 @@ final class StickSession {
             hinted = false;
             bar(Message.icon(config, "stick-bar-done-move").with("left", Common.number(payer == null ? 0 : payer.left())).with("amount", Common.number(w.changed)));
         } else {
-            quiet(c, corner);
+            settle(c, corner);
             doneCopy(r, w);
         }
     }
 
-    /** Il vient d'en poser une copie là : celle qu'il tient toujours ne la cache pas, elle se remontre dès qu'il regarde ailleurs. */
-    private void quiet(Cargo c, int[] corner) {
-        hideCargo();
-        c.rest(player.getEyeLocation(), corner);
-        c.quiet = true;
+    /** Il vient d'en poser une copie là : la suivante se propose au même écart si ses touches l'avaient amenée, sinon elle se remontre dès qu'il regarde ailleurs. */
+    private void settle(Cargo c, int[] corner) {
+        c.fit = null;
+        c.countAt = 0;
+        if (!c.placed(player.getEyeLocation(), corner)) {
+            hideCargo();
+            return;
+        }
+        momentum.until(Bukkit.getCurrentTick() + IN_A_ROW);
+        if (c.shown) {
+            carryOn();
+            labelCargo();
+        }
     }
 
     // ------------------------------------------------------------------ changer de mode ou de bloc
 
-    /** Clic gauche quand il copie ou déplace : tourne le modèle qu'il tient, renonce à ce qu'il a choisi, ou revient à « poser ». */
+    /** Clic gauche quand il copie ou déplace : reprend en main le modèle qu'il a calé, tourne celui qu'il tient, renonce à ce qu'il a choisi, ou revient à « poser ». */
     private void aside() {
-        if (cargo != null) {
+        if (cargo != null && cargo.pinned()) {
+            takeBack();
+            sound(Cue.HOLD);
+        } else if (cargo != null) {
             turn();
         } else if (waiting()) {
             giveUp();
@@ -3441,13 +3732,15 @@ final class StickSession {
         bare = bare();
         onSite = cargo != null && sight.aiming();
         String key = stick != null && stick.left() == 0 ? refills() ? "stick-bar-empty" : "stick-bar-empty-merge"
-            : cargo != null ? onSite ? "stick-bar-carry-site" : "stick-bar-carry"
-            : held ? pulling ? "stick-bar-pull" : trace != null && trace.upright() ? "stick-bar-draw-wall" : "stick-bar-draw-floor"
+            : cargo != null ? precise ? "stick-bar-carry-keys" : cargo.pinned() ? "stick-bar-carry-pinned" : onSite ? "stick-bar-carry-site" : "stick-bar-carry"
+            : held ? precise ? "stick-bar-pull-keys" : pulling ? "stick-bar-pull" : trace != null && trace.upright() ? "stick-bar-draw-wall" : "stick-bar-draw-floor"
             : visible && plan != null ? "stick-bar-wait-" + plan.mode.key
             : remind && sites.awaits() && editor.refusal(player, player.getWorld()) == null ? "stick-bar-far" : "stick-bar-" + base.key + (bare ? "-none" : "");
         Material block = stick == null ? null : stick.block();
         Message text = Message.icon(config, key).with("later", config.getText("stick-later-" + (sites.full() ? "full" : how))).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how))
-            .with("button", config.getText("stick-right")).with("back", config.getText("stick-left")).part("menu", opens()).part("flip", canHold ? keyText() : Message.icon(config, "stick-left").text());
+            .with("precise", cargo != null ? canHold ? config.getText("stick-precise-hold") : "" : precisely() ? config.getText("stick-precise-key") : "")
+            .with("button", config.getText("stick-right")).with("back", config.getText("stick-left")).part("menu", opens()).part("flip", canHold ? keyText() : Message.icon(config, "stick-left").text())
+            .part("keys", WALK).part("up", Component.keybind("key.jump")).part("down", Component.keybind("key.sneak"));
         if (block != null) {
             text.block("type", block);
         }

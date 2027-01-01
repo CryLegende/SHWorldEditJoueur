@@ -92,12 +92,14 @@ final class StickSight {
     private final GhostBlocks ghosts = new GhostBlocks(batch), filled = new GhostBlocks(batch);
     private final ZoneDisplay display = new ZoneDisplay(true);
     private final ModelDisplay model = new ModelDisplay();
+    private final KeysDisplay keys = new KeysDisplay();
     private final Onlookers others;
     private final Guide guide = new Guide();
     /** Le modèle qu'il tient, null : aucun. */
     private volatile Carried carried;
-    /** Le coin où il se montre. */
+    /** Le coin où il se montre, et à quelle distance il se tient. */
     private volatile int[] corner;
+    private volatile Follow follow = Follow.at(0);
     private Carried placed;
     /** Ses chantiers proches, par numéro. */
     private final Map<Integer, SiteView> sites = new HashMap<>();
@@ -353,6 +355,15 @@ final class StickSight {
         });
     }
 
+    /** Ce chantier dort : seuls ses blocs se montrent. */
+    void siteAsleep(int id) {
+        run(() -> {
+            tangled = true;
+            aimed = aimed == id ? 0 : aimed;
+            sites.computeIfAbsent(id, i -> new SiteView(manager, this, i)).bare(batch);
+        });
+    }
+
     /** Ses blocs, comptés depuis ce coin. {@code over} : ils recouvrent ceux du monde. */
     void sitePieces(int id, List<Model.Piece> pieces, int[] corner, boolean over) {
         run(() -> {
@@ -456,10 +467,18 @@ final class StickSight {
 
     // ------------------------------------------------------------------ le modèle qu'il tient
 
-    /** Il le tient maintenant ainsi : sa boîte suit son regard, ses blocs avec elle dès qu'ils sont là ({@link #pieces}). */
-    void carry(Carried next) {
+    /** Il le tient maintenant ainsi : sa boîte suit son regard, ses blocs avec elle dès qu'ils sont là ({@link #pieces}). {@code root} : le coin d'où il vient, null : aucun. */
+    void carry(Carried next, int[] root) {
         run(() -> {
+            // là où il se tient d'abord, puis la distance suit son regard
+            int[] from = next.fixed() != null ? next.fixed() : carried == null ? root : carried.fixed();
+            if (from != null || carried == null) {
+                follow = next.start(from, eyes());
+            }
             carried = next;
+            if (next.claims()) {
+                aim(0, eyes());
+            }
             // plus aucun côté ne se tire
             display.light(null, batch);
             if (aimed == 0) {
@@ -504,6 +523,22 @@ final class StickSight {
         return corner;
     }
 
+    /** Où il serait pour ces yeux-là, ceux d'un clic : son jeu les dit plus tôt que son mouvement. */
+    int[] corner(Carried c, Location eyes) {
+        return c.fixed() != null ? c.fixed() : c.spot(follow, corner, eyes, System.nanoTime()).corner();
+    }
+
+    /** Les touches qui bougent ce qu'il tient, chacune à ce point ; null : elles ne bougent que lui. */
+    void keys(double[][] at) {
+        run(() -> {
+            if (at == null) {
+                keys.hide(batch);
+            } else {
+                keys.show(at, eyes(), manager.config(), batch);
+            }
+        });
+    }
+
     /** Là-haut, rien de lui ne se voit. */
     private int[] away() {
         Location eyes = eyes();
@@ -527,7 +562,16 @@ final class StickSight {
         if (eyes.getWorld() != c.world()) {
             return;
         }
-        int[] at = c.corner(eyes);
+        int[] at = c.fixed();
+        if (at == null) {
+            Carried.Spot spot = c.spot(follow, corner, eyes, System.nanoTime());
+            if (spot.follow().waits() && !follow.waits()) {
+                // s'il ne bouge plus, rien d'autre ne le ferait regarder de nouveau
+                later(this::see, Follow.WAIT + 10);
+            }
+            follow = spot.follow();
+            at = spot.corner();
+        }
         if (c != placed || !Arrays.equals(at, corner)) {
             placed = c;
             corner = at;
@@ -712,7 +756,7 @@ final class StickSight {
         double before = before(eyes, a, reach);
         Grip grip = s == null || s.zone == null ? null : s.zone.grip(WorkZone.eye(eyes), WorkZone.look(eyes), before);
         if (!still && !near.isEmpty()) {
-            Target t = grip != null ? null : Target.aimed(near, WorkZone.eye(eyes), WorkZone.look(eyes), Math.min(before, reach));
+            Target t = grip != null || c != null && c.claims() ? null : Target.aimed(near, WorkZone.eye(eyes), WorkZone.look(eyes), Math.min(before, reach));
             aim(t == null ? 0 : t.id(), eyes);
         }
         if (c != null) {

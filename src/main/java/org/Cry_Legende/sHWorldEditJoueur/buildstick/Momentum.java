@@ -21,6 +21,11 @@ final class Momentum {
         this.look = look;
     }
 
+    /** Il ne dure pas au-delà de ce tick : le clic suivant est attendu. */
+    void until(int tick) {
+        until = Math.min(until, tick);
+    }
+
     /** Ce clic n'est que la suite de celui-là. */
     boolean takes(int tick, boolean left, double[] look) {
         return tick < until && left == this.left && look[0] * this.look[0] + look[1] * this.look[1] + look[2] * this.look[2] > STILL;

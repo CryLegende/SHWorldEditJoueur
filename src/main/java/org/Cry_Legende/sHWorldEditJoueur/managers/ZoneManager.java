@@ -176,7 +176,7 @@ public final class ZoneManager implements ZoneEditor {
             return text("other-world");
         }
         if (island == null || !island.isInside(player.getLocation())) {
-            return text("no-island");
+            return text(islands.couldBypass(player) ? "no-island-bypass" : "no-island");
         }
         if (!islands.hasPermission(player, island)) {
             return text("no-island-perm");

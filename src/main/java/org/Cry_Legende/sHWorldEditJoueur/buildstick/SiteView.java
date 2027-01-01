@@ -70,6 +70,13 @@ final class SiteView {
         say(eyes, batch);
     }
 
+    /** Seuls ses blocs à venir se montrent : ni cadre, ni étiquette. */
+    void bare(List<PacketWrapper<?>> batch) {
+        aimed = false;
+        display.hide(batch);
+        others.hide();
+    }
+
     /**
      * @param brief   ce qui s'y lit de loin, {@code full} : quand il le vise
      * @param changes un clic changerait son bloc

@@ -18,6 +18,8 @@ no-perm: "&7&l« &c&lSH &8&l» &cVous n'avez pas la permission de faire ça."
 
 # Le joueur n'est pas sur son île.
 no-island: "&7&l« &c&lSH &8&l» &cLe BuildStick ne marche que sur votre île."
+# Pour le staff, sur l'île d'un autre : avec son bypass allumé, le BuildStick y marche comme chez lui.
+no-island-bypass: "&7&l« &c&lSH &8&l» &7Pour bâtir sur cette île, allumez votre bypass : &e/is admin bypass"
 
 # Le rôle du joueur n'a pas le privilège d'île SHWORLDEDIT_USE.
 no-island-perm: "&7&l« &c&lSH &8&l» &cVotre rôle sur l'île n'a pas ce droit. &7(/is permissions)"
@@ -147,7 +149,10 @@ stick-zone-tap: "&fAccroupi + clic &7: une zone"
 # Il dessine sa zone, à plat puis en mur, ou en tire un côté, celui qui s'allume. %flip% : le bouton qui la dresse ou la couche, %end% : stick-end-*
 stick-bar-draw-floor: "&fRegardez &7ou &favancez &7jusqu'au bout &8• &f%flip% &7: en mur &8• %end%"
 stick-bar-draw-wall: "&fRegardez &7ou &favancez &7jusqu'au bout &8• &f%flip% &7: à plat &8• %end%"
-stick-bar-pull: "&fRegardez &7ou &favancez &7jusqu'où l'étirer &8• %end%"
+stick-bar-pull: "&fRegardez &7ou &favancez &7jusqu'où l'étirer &8• %precise%%end%"
+stick-precise-key: "&f%flip% &7: au bloc près &8• "
+# Il règle au bloc près, à ses touches, le côté qu'il tire : lui ne bouge plus. Seules celles qui le poussent s'écrivent autour (stick-key).
+stick-bar-pull-keys: "&fLes touches affichées &7: un bloc &8• %end%"
 stick-end-hold: "&fRelâchez &7pour garder"
 stick-end-tap: "&fClic droit &7pour garder"
 # Une zone attend. %button% : le clic droit, qui la finit toujours, %back% : le gauche, qui l'annule, %pull% : stick-pull-*
@@ -159,7 +164,16 @@ stick-bar-wait-move: "&f%button% &7: prendre les blocs &8• %pull% &8• &f%bac
 # Des chantiers l'attendent trop loin pour un clic, et il a sur lui de quoi en continuer un : la fenêtre le fait d'ici.
 stick-bar-far: "{icone:block/scaffolding_top} &7Vous avez de quoi avancer vos chantiers &8• %menu% &7: les continuer d'ici"
 # Il tient un modèle, à copier ou à déplacer, tant qu'il ne l'a pas posé ou lâché.
-stick-bar-carry: "&fClic droit &7: poser &8• &fClic gauche &7: tourner &8• %menu% &7: le menu"
+stick-bar-carry: "&fClic droit &7: poser &8• %precise%&fClic gauche &7: tourner &8• %menu% &7: le menu"
+stick-precise-hold: "&fMaintenir &7: au bloc près &8• "
+# Clic droit maintenu : ses touches déplacent le modèle bloc par bloc, et lui ne bouge plus. Relâché, le modèle reste calé là. %keys% : ses touches pour marcher,
+# %up% et %down% : sauter et s'accroupir, %flip% : la touche qui le tourne.
+stick-bar-carry-keys: "&f%keys%&7, &f%up%&7, &f%down% &7: un bloc &8• &f%flip% &7: tourner &8• &fRelâchez &7: il reste là"
+stick-bar-carry-pinned: "&fClic droit &7: poser ici &8• &fMaintenir &7: au bloc près &8• &fClic gauche &7: le reprendre"
+# Ces touches, écrites autour de ce qu'il règle, chacune du côté où elle pousse.
+stick-key: "&f&l %key% "
+stick-key-up: "&a&l▲ &f&l%key% "
+stick-key-down: "&c&l▼ &f&l%key% "
 # Devant l'un de ses chantiers, ce modèle se cache : ses clics sont pour le chantier, dont l'étiquette dit ce qu'ils font.
 stick-bar-carry-site: "{icone:block/scaffolding_top} &7Vous visez un chantier &8• &fRegardez à côté &7: poser ce que vous tenez"
 stick-pull-hold: "&fMaintenir &7: tirer un côté"
@@ -170,6 +184,9 @@ stick-bar-done-remove: "&#ffb066%amount% bloc%s% enlevé%s% &8• &7encore &f%le
 stick-bar-done-copy: "&#b57bff%amount% bloc%s% copié%s% &8• &7encore &f%left% &7dans ce BuildStick"
 # %others% : ceux qui n'avaient pas la place, ou hors de l'île.
 stick-bar-done-copy-part: "&#b57bff%amount% bloc%s% copié%s% &8• &7pas de place pour &f%others% &7de plus"
+# Il n'avait pas tout : ce qu'il avait est posé, et le reste ne le gêne pas. %lack% × %type% : ce qui manque le plus, %others% : combien d'autres blocs.
+stick-bar-done-copy-without: "&#b57bff%amount% bloc%s% copié%s% &8• &7sans &#ffcf5c%lack% × %type%"
+stick-bar-done-copy-without-more: "&#b57bff%amount% bloc%s% copié%s% &8• &7sans &#ffcf5c%lack% × %type% &7et &#ffcf5c%others% &7autres"
 stick-bar-done-move: "&#ffd24a%amount% bloc%s% déplacé%s% &8• &7encore &f%left% &7dans ce BuildStick"
 stick-bar-undone: "{icone:item/clock_00} &7Défait : &a%amount% bloc%s% &7comme avant"
 # Il n'a plus les objets des autres : ceux-là attendent encore.
@@ -280,17 +297,31 @@ stick-label-click-copy: "&7%button% : prendre la copie"
 stick-label-click-move: "&7%button% : prendre les blocs"
 stick-label-nothing-select: "&7Rien à prendre ici"
 stick-label-big: "&#ffcf5c%amount% blocs au plus"
-# Le modèle qu'il tient. %next% : l'une des lignes d'après, selon l'endroit qu'il regarde et ce qu'il a sur lui.
+# Le modèle qu'il tient. %shift% : une fois réglé au bloc près, de combien il est décalé de ce qu'il a copié ou de la copie d'avant (stick-label-shift*).
+# %next% : l'une des lignes d'après, selon l'endroit qu'il regarde et ce qu'il a sur lui.
 stick-label-carry-copy:
   - "&#b57bff&l%sizes%"
   - "&fCopie de %amount% bloc%s%"
+  - "%shift%"
   - "%next%"
 stick-label-carry-move:
   - "&#ffd24a&l%sizes%"
   - "&f%amount% bloc%s% à déplacer"
+  - "%shift%"
   - "%next%"
+# Sur un seul axe : la copie suivante se proposera au même écart. Puis sur plusieurs (%shift% : « 8 × 1 × 0 », au sol d'abord, la hauteur à la fin).
+stick-label-shift-aligned: "&#8fe39a%amount% bloc%s% plus loin, bien aligné"
+stick-label-shift-above: "&#8fe39a%amount% bloc%s% plus haut, bien aligné"
+stick-label-shift-below: "&#8fe39a%amount% bloc%s% plus bas, bien aligné"
+stick-label-shift: "&7Décalé de &f%shift%"
 stick-label-looking: "&7…"
 stick-label-click-put: "&7Clic droit : poser"
+stick-label-click-here: "&7Clic droit : poser ici"
+# Pendant qu'il le règle, rien ne l'empêche de se poser là.
+stick-label-set: ""
+# Il n'a pas tout : son clic pose ce qu'il a. S'il n'en a rien, voir stick-label-lacks.
+stick-label-without: "&7Clic droit : poser sans &#ffcf5c%amount% × %type%"
+stick-label-without-more: "&7Clic droit : poser sans &#ffcf5c%amount% × %type% &7et &#ffcf5c%others% &7autres"
 stick-label-here: "&7Déjà posé ici"
 stick-label-blocked: "&#ff7b7bLa place est prise"
 stick-label-outside: "&#ff7b7bÇa dépasse de votre île"
@@ -399,7 +430,9 @@ stick-menu-copy-lore:
   - ""
   - "&8&l« &7Dessinez une zone autour de ce qui est bâti,"
   - "&7puis &dposez-en des copies &7où vous regardez."
-  - "&7Les blocs viennent de votre inventaire &8&l»"
+  - "&7Les blocs viennent de votre inventaire."
+  - "&fMaintenez clic droit &7: vos touches le"
+  - "&7déplacent &dbloc par bloc&7, même en l'air &8&l»"
   - ""
   - "%choice%"
 stick-menu-move-name: "&eDéplacer"
@@ -407,7 +440,9 @@ stick-menu-move-lore:
   - ""
   - "&8&l« &7Dessinez une zone autour de ce qui est bâti,"
   - "&7puis &eposez-le ailleurs &7sur votre île. Il ne"
-  - "&7vous faut aucun bloc de plus &8&l»"
+  - "&7vous faut aucun bloc de plus."
+  - "&fMaintenez clic droit &7: vos touches le"
+  - "&7déplacent &ebloc par bloc&7, même en l'air &8&l»"
   - ""
   - "%choice%"
 stick-menu-models-name: "&bMes modèles"
@@ -467,8 +502,8 @@ stick-menu-sites-lore:
   - "&7trouver les blocs. Continuez-les &ad'ici&7, même"
   - "&7de l'autre bout de votre île &8&l»"
   - ""
-  - "&8• &7Visez un chantier : &fle bouton qui l'a dessiné"
-  - "&7le continue, et &fl'autre bouton &7l'efface"
+  - "&8• &7Visez un chantier : &fle clic droit &7le continue,"
+  - "&7et &fle clic gauche &7l'efface"
 stick-menu-sites-end:
   - ""
   - "&7&o(( &a&oClic gauche pour tous les continuer d'ici &7&o))"

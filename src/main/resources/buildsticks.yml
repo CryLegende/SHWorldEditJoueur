@@ -42,8 +42,12 @@
 #
 # Copier et déplacer sont deux gestes de plus dans la fenêtre, pour tous les joueurs (advanced les réserve à une permission). Le joueur dessine une zone
 # autour de ce qui est bâti, et un clic droit lui met ces blocs au bout du BuildStick :
-#   Clic droit                  Les pose là où il regarde. Copiés, ils se paient avec les blocs de son inventaire, et s'il en manque la suite devient un
-#                               chantier. Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
+#   Clic droit                  Les pose là où il regarde, même en l'air : dans le vide, ils restent à la distance où ils étaient. Copiés, ils se paient avec les
+#                               blocs de son inventaire ; s'il n'a pas tout, ce qu'il a se pose et le reste ne le gêne pas (sites.forget-minutes).
+#                               Déplacés, ils ne coûtent rien, et ne partent que si tous ont leur place.
+#   Maintenir le clic droit     Les règle au bloc près : il reste sur place, et ses touches pour marcher, sauter et s'accroupir les poussent d'un bloc, F les
+#                               tourne. Relâchés, ils restent calés là, où qu'il regarde : un clic droit les pose, un clic gauche les reprend en main. Posée
+#                               ainsi, une copie propose la suivante au même écart : dix étages, dix clics. En tirant un côté de zone, F fait pareil avec ce côté.
 #   Clic gauche                 Les tourne d'un quart de tour. La fenêtre les retourne comme dans un miroir, les enregistre dans ses modèles ou les lâche.
 #                               Sans rien au bout du BuildStick, il annule la zone, puis revient à « poser ».
 # Coffres, panneaux, machines et blocs interdits (config.yml) restent où ils sont. Les cadres et les tableaux d'un mur se décrochent avant
@@ -145,6 +149,9 @@ sites:
   max: 10
   # Jours pendant lesquels un chantier auquel il ne touche plus est gardé (0 : sans fin).
   keep-days: 7
+  # Le reste d'une copie dont il n'a aucun des blocs qui manquent s'efface devant lui : ni cadre, ni étiquette, et ses clics passent au travers. Il redevient un
+  # chantier dès que le joueur a l'un de ces blocs sur lui. Minutes après lesquelles il s'oublie, si personne n'y a rien ajouté.
+  forget-minutes: 30
   # Blocs à venir qu'il en voit, tous chantiers ensemble (0 : seulement leur cadre). S'il y en a plus, les blocs pareils qui se touchent n'en font qu'un. Un joueur
   # Bedrock, ou qui a coupé les effets visuels, en voit 120 au plus.
   pieces: 600

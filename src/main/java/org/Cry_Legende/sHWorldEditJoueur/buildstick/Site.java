@@ -132,8 +132,15 @@ final class Site {
     /** Ce qui lui manque pour le finir ; faux : ce qui en reste vient de changer, son étiquette est à écrire. */
     Map<Material, Integer> lacks = Map.of();
     boolean told;
-    /** Il en est tout près. */
-    boolean close;
+    /** Il en est tout près ; il en est assez près pour le voir. */
+    boolean close, beside;
+    /**
+     * Une copie commencée, dont il n'a sur lui aucun des blocs qui manquent : il n'en veut peut-être pas. Elle ne prend plus ses clics, et ses blocs à venir ne se montrent que tant
+     * qu'il tient un modèle. Elle se réveille dès qu'il a l'un d'eux, et s'oublie s'il n'y revient pas ({@link StickSettings.Sites#forget}).
+     */
+    boolean asleep;
+    /** Ce qui en manquait quand elle s'est endormie, 0 : elle ne dort pas. */
+    private int rested;
     /** Son modèle tel qu'il s'écrit dans un fichier, une fois pour toutes. Fil des fichiers. */
     byte[] written;
 
@@ -204,6 +211,17 @@ final class Site {
 
     Target target() {
         return target;
+    }
+
+    /** Elle dort s'il lui manque tout cela. */
+    boolean sleeps(Map<Material, Integer> lacks) {
+        return order.copies() && left != null && left.price > 0 && left.total < order.model().size() && lacks.values().stream().mapToInt(i -> i).sum() >= left.price;
+    }
+
+    /** Vrai si l'on a cassé, depuis qu'elle dort, de ce qui en était posé : personne n'en veut plus, et son fantôme n'a pas à revenir. */
+    boolean broken() {
+        rested = !asleep || left == null ? 0 : rested == 0 ? left.total : rested;
+        return rested != 0 && left.total > rested;
     }
 
     boolean in(World world) {

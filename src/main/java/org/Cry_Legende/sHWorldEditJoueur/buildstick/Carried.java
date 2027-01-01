@@ -10,65 +10,87 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 /**
- * Où va le modèle qu'un joueur tient, selon où il regarde : posé sur le sol, contre un mur, pendu sous un plafond, le milieu là où il vise. Dans le vide, il
- * glisse à la hauteur d'où il vient, et flotte devant lui s'il regarde plus haut. Tout fil.
+ * Où va le modèle qu'un joueur tient, selon où il regarde : posé sur le sol, contre un mur, pendu sous un plafond, le milieu là où il vise. Dans le vide, il reste à
+ * la distance où il était ({@link Follow}), la base au viseur, sans descendre plus bas que la hauteur d'où il vient. Tout fil.
  *
  * @param sx     largeur, hauteur ({@code sy}) et profondeur ({@code sz}) du modèle
  * @param ground la hauteur de sa base là d'où il vient
  * @param fixed  son coin, s'il ne suit pas le regard ; null sinon
+ * @param claims il est calé, ou le joueur le règle : ses clics sont pour lui, même devant un chantier
  * @param lifted la boîte d'où ses blocs vont partir, deux coins à la suite : on vise au travers, comme si elle était déjà soulevée. Null s'ils restent
  * @param look   ses couleurs
  */
-record Carried(World world, int sx, int sy, int sz, int ground, double reach, int[] fixed, int[] lifted, Look look) {
+record Carried(World world, int sx, int sy, int sz, int ground, double reach, int[] fixed, boolean claims, int[] lifted, Look look) {
 
-    /** Dans le vide, il flotte à cette distance, plus sa largeur. */
+    /** Un modèle repris de ses copies enregistrées flotte d'abord à cette distance, plus sa largeur. */
     private static final double AHEAD = 5;
+    /** Dans le vide, il ne vient pas plus près que cela de ses yeux, plus la moitié de sa largeur : il l'entourerait. */
+    private static final double NEAR = 3;
+    /** Entre deux cases, il garde la sienne tant que le regard n'a pas dépassé le milieu de ce dont une main tremble. */
+    private static final double KEEPS = 0.62;
 
-    /** Son coin quand il regarde par là. */
-    int[] corner(Location eyes) {
-        if (fixed != null) {
-            return fixed;
-        }
-        Vector look = eyes.getDirection(), from = eyes.toVector();
+    /** Son coin, et à quelle distance il se tient. */
+    record Spot(int[] corner, Follow follow) {
+    }
+
+    /**
+     * Où il va quand il suit ce regard.
+     *
+     * @param before à quelle distance il se tenait, {@code last} : le coin qu'il avait, null s'il ne se montrait pas encore
+     */
+    Spot spot(Follow before, int[] last, Location eyes, long now) {
+        Vector look = eyes.getDirection();
         RayTraceResult hit = world.rayTraceBlocks(eyes, look, reach, FluidCollisionMode.NEVER, true, block -> !lifts(block));
-        if (hit != null && hit.getHitBlock() != null && hit.getHitBlockFace() != null) {
-            return against(hit.getHitBlock(), hit.getHitBlockFace(), hit.getHitPosition());
+        int[] there = hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null ? null : against(hit.getHitBlock(), hit.getHitBlockFace(), hit.getHitPosition(), last);
+        Follow follow = before.next(there == null ? Double.POSITIVE_INFINITY : far(there, eyes), now);
+        if (there != null && !follow.waits()) {
+            return new Spot(there, follow);
         }
-        double up = ground - from.getY(), far = up / look.getY();
-        if (up * look.getY() > 0) {
-            // la hauteur d'où il vient, aussi loin que le BuildStick porte
-            Vector at = from.add(look.multiply(Math.min(far, reach)));
-            return at(at.getX(), ground, at.getZ());
-        }
-        Vector at = from.add(look.multiply(Math.min(reach, AHEAD + Math.max(sx, sz))));
-        return at(at.getX(), at.getY() - sy / 2.0, at.getZ());
+        // vers le bas, il s'arrête à la hauteur d'où il vient
+        double up = ground - eyes.getY(), far = up * look.getY() > 0 ? Math.min(up / look.getY(), follow.far()) : follow.far();
+        Vector at = eyes.toVector().add(look.multiply(far));
+        return new Spot(new int[] {middle(at.getX(), sx, last, 0), inside(settled(at.getY(), last, 1)), middle(at.getZ(), sz, last, 2)}, follow);
+    }
+
+    /** La distance où il se tient d'abord. {@code corner} : d'où il part, null si c'est de nulle part. */
+    Follow start(int[] corner, Location eyes) {
+        return corner == null ? Follow.ahead(AHEAD + Math.max(sx, sz)) : Follow.at(far(corner, eyes));
+    }
+
+    /** À quelle distance est le milieu de sa base quand il a ce coin, le long de ce regard. */
+    private double far(int[] corner, Location eyes) {
+        double near = NEAR + Math.max(sx, sz) / 2.0;
+        Vector to = new Vector(corner[0] + sx / 2.0, corner[1], corner[2] + sz / 2.0).subtract(eyes.toVector());
+        return Math.clamp(to.dot(eyes.getDirection()), near, Math.max(near, reach));
     }
 
     private boolean lifts(Block b) {
         return lifted != null && b.getX() >= lifted[0] && b.getY() >= lifted[1] && b.getZ() >= lifted[2] && b.getX() <= lifted[3] && b.getY() <= lifted[4] && b.getZ() <= lifted[5];
     }
 
-    private int[] against(Block b, BlockFace face, Vector hit) {
+    private int[] against(Block b, BlockFace face, Vector hit, int[] last) {
+        int x = middle(hit.getX(), sx, last, 0), z = middle(hit.getZ(), sz, last, 2);
         return switch (face) {
-            case UP -> at(hit.getX(), b.getY() + 1, hit.getZ());
-            case DOWN -> at(hit.getX(), b.getY() - sy, hit.getZ());
-            case EAST -> new int[] {b.getX() + 1, inside(b.getY()), middle(hit.getZ(), sz)};
-            case WEST -> new int[] {b.getX() - sx, inside(b.getY()), middle(hit.getZ(), sz)};
-            case SOUTH -> new int[] {middle(hit.getX(), sx), inside(b.getY()), b.getZ() + 1};
-            default -> new int[] {middle(hit.getX(), sx), inside(b.getY()), b.getZ() - sz};
+            case UP -> new int[] {x, inside(b.getY() + 1), z};
+            case DOWN -> new int[] {x, inside(b.getY() - sy), z};
+            case EAST -> new int[] {b.getX() + 1, inside(b.getY()), z};
+            case WEST -> new int[] {b.getX() - sx, inside(b.getY()), z};
+            case SOUTH -> new int[] {x, inside(b.getY()), b.getZ() + 1};
+            default -> new int[] {x, inside(b.getY()), b.getZ() - sz};
         };
     }
 
-    private int[] at(double x, double y, double z) {
-        return new int[] {middle(x, sx), inside((int) Math.round(y)), middle(z, sz)};
+    /** Le coin qui met son milieu là. */
+    private static int middle(double at, int size, int[] last, int i) {
+        return settled(at - size / 2.0, last, i);
     }
 
-    private static int middle(double at, int size) {
-        return (int) Math.round(at - size / 2.0);
+    private static int settled(double at, int[] last, int i) {
+        return last != null && Math.abs(at - last[i]) < KEEPS ? last[i] : (int) Math.round(at);
     }
 
     /** Toute sa hauteur reste dans le monde. */
-    private int inside(int y) {
+    int inside(int y) {
         return Math.max(world.getMinHeight(), Math.min(y, world.getMaxHeight() - sy));
     }
 

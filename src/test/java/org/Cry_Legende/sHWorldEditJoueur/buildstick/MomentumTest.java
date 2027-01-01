@@ -45,6 +45,14 @@ class MomentumTest {
     }
 
     @Test
+    void laCopieSuivanteEstAttendue() {
+        momentum.done(100, false, look(0, 40));
+        momentum.until(105);
+        assertTrue(momentum.takes(104, false, look(0, 40)), "un double clic ne pose pas deux étages");
+        assertFalse(momentum.takes(105, false, look(0, 40)));
+    }
+
+    @Test
     void lAutreBouton() {
         momentum.done(100, false, look(0, 40));
         assertFalse(momentum.takes(103, true, look(0, 40)));

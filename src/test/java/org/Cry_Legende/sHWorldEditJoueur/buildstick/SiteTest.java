@@ -3,6 +3,7 @@ package org.Cry_Legende.sHWorldEditJoueur.buildstick;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.Site.Left;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.Site.Order;
 import org.Cry_Legende.sHWorldEditJoueur.buildstick.StickSession.Mode;
+import org.Cry_Legende.sHWorldEditJoueur.managers.Boxes;
 import org.Cry_Legende.sHWorldEditJoueur.managers.Turn;
 import org.Cry_Legende.sHWorldEditJoueur.managers.ZoneEditor;
 import org.bukkit.Location;
@@ -93,6 +94,33 @@ class SiteTest {
         site.left(left(true, 1, ZoneEditor.pack(3, 2, 4)));
         assertTrue(site.target().has(80, 8, 80));
         assertArrayEquals(p(99, 9, 99), site.max());
+    }
+
+    @Test
+    void leResteDUneCopieDort() {
+        Site site = new Site(1, Order.copy(WORLD, Boxes.full(3, 1, 3), Turn.NONE, p(0, 0, 0)), 0);
+        Map<Material, Integer> all = Map.of(Material.RED_CARPET, 9), carpets = Map.of(Material.RED_CARPET, 4);
+        assertFalse(site.sleeps(all), "il n'est pas encore lu");
+        site.left(Left.remembered(9, all));
+        assertFalse(site.sleeps(all), "rien n'en est posé : c'est un projet, il reste devant ses yeux");
+        site.left(Left.remembered(4, carpets));
+        assertTrue(site.sleeps(carpets), "il n'a aucun tapis");
+        assertFalse(site.sleeps(Map.of(Material.RED_CARPET, 3)), "il en a un : il se réveille");
+        assertFalse(site.sleeps(Map.of()));
+        // endormi, il ne revient pas hanter celui qui casse ce qui en était posé
+        assertFalse(site.broken());
+        site.asleep = true;
+        assertFalse(site.broken());
+        site.left(Left.remembered(3, Map.of(Material.RED_CARPET, 3)));
+        assertFalse(site.broken(), "quelqu'un en a posé un");
+        site.left(Left.remembered(7, Map.of(Material.RED_CARPET, 4, Material.OAK_PLANKS, 3)));
+        assertTrue(site.broken());
+        site.asleep = false;
+        assertFalse(site.broken());
+        // une zone à remplir n'est jamais laissée de côté
+        Site zone = new Site(2, order(p(0, 0, 0), p(2, 0, 2)), 0);
+        zone.left(Left.remembered(4, carpets));
+        assertFalse(zone.sleeps(carpets));
     }
 
     @Test

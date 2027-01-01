@@ -15,6 +15,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPi
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerDigging;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerInput;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientUseItem;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerAcknowledgeBlockChanges;
 import org.bukkit.block.Block;
@@ -31,7 +32,7 @@ import java.util.logging.Level;
  *
  * <p>Les deux boutons tenus et relâchés se lisent ici aussi, comme le clic molette et la touche F : le serveur mettrait le bloc visé à la place du BuildStick, ou le passerait
  * dans l'autre main, et un autre plugin répond à cette touche même quand personne ne la lui laisse. Un clic gauche n'arrive jamais au serveur, même de près : personne n'y creuse
- * ({@link LeftButton}). Tout tourne sur le fil réseau du joueur : rien n'y touche au monde, tout est demandé à sa {@link StickSession}.
+ * ({@link LeftButton}). Ses touches de déplacement ne font que s'y lire ({@link Steps}). Tout tourne sur le fil réseau du joueur : rien n'y touche au monde, tout est demandé à sa {@link StickSession}.
  */
 final class StickPackets extends PacketListenerAbstract {
 
@@ -55,7 +56,7 @@ final class StickPackets extends PacketListenerAbstract {
         }
         boolean moves = false;
         switch (type) {
-            case CLIENT_TICK_END, PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, ATTACK, PUNCH, ANIMATION, HELD_ITEM_CHANGE, PICK_ITEM_FROM_BLOCK, PICK_ITEM_FROM_ENTITY -> {
+            case CLIENT_TICK_END, PLAYER_BLOCK_PLACEMENT, USE_ITEM, PLAYER_DIGGING, INTERACT_ENTITY, ATTACK, PUNCH, ANIMATION, HELD_ITEM_CHANGE, PICK_ITEM_FROM_BLOCK, PICK_ITEM_FROM_ENTITY, PLAYER_INPUT -> {
             }
             case PLAYER_ROTATION, PLAYER_POSITION, PLAYER_POSITION_AND_ROTATION -> moves = true;
             default -> {
@@ -84,6 +85,10 @@ final class StickPackets extends PacketListenerAbstract {
                 }
             } else if (type == PacketType.Play.Client.HELD_ITEM_CHANGE) {
                 session.hand(new WrapperPlayClientHeldItemChange(event).getSlot());
+            } else if (type == PacketType.Play.Client.PLAYER_INPUT) {
+                WrapperPlayClientPlayerInput in = new WrapperPlayClientPlayerInput(event);
+                session.keys(bit(in.isForward(), Steps.FORWARD) | bit(in.isBackward(), Steps.BACK) | bit(in.isLeft(), Steps.LEFT) | bit(in.isRight(), Steps.RIGHT)
+                    | bit(in.isJump(), Steps.UP) | bit(in.isShift(), Steps.DOWN));
             }
             int sequence = !moves && session.holds() ? take(event, type, session) : -1;
             if (type == PacketType.Play.Client.PUNCH || type == PacketType.Play.Client.ANIMATION) {
@@ -219,6 +224,10 @@ final class StickPackets extends PacketListenerAbstract {
             }
         }
         return -1;
+    }
+
+    private static int bit(boolean on, int i) {
+        return on ? 1 << i : 0;
     }
 
     private static BlockFace face(int id) {

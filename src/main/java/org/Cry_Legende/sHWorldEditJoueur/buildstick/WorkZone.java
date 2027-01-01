@@ -1072,6 +1072,23 @@ final class WorkZone {
         return grip[i] + s;
     }
 
+    /** De quel côté est ce qu'il en tient le long de cet axe (1 ou -1), 0 : rien n'y bouge. */
+    int pulls(int i) {
+        return i == held.face / 2 ? held.middle() ? held.face % 2 == 0 ? 1 : -1 : 0 : i == held.first() ? held.a : held.b;
+    }
+
+    /** Ce qu'il tient avance d'une case le long de cet axe, ou recule, sans que son regard compte. Rend vrai si la zone a changé. */
+    boolean nudge(int i, int way) {
+        int side = pulls(i);
+        if (side == 0) return false;
+        cut = null;
+        // la rangée qui ne bouge pas, et celle qu'il pousse : elle a pu passer de l'autre côté
+        int base = side > 0 ? heldMin[i] : heldMax[i], now = max[i] > base ? max[i] : min[i];
+        if (!reach(i, base, now + way - base)) return false;
+        grip[i] = now + way + 0.5;
+        return true;
+    }
+
     /** Ce qu'il en tient en ce moment : un bord tiré plus loin que celui d'en face est passé de l'autre côté, et la face poussée vers le fond est celle du fond. */
     Grip holds() {
         int i = held.face / 2;

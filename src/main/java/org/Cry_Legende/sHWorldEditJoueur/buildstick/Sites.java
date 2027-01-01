@@ -54,6 +54,8 @@ final class Sites {
     private static final int GESTURES = 10;
     /** Au bout de combien de ticks ce qui a changé s'écrit dans son fichier, et après combien son jeu a retrouvé le monde autour de lui. */
     private static final int SAVE = 100, BLIND = 20;
+    /** Tous les combien de ticks s'oublient les restes de copies dont il ne veut pas. */
+    private static final int FORGET = 200;
     /** Un joueur Bedrock, ou qui a coupé les effets visuels, en voit moins de morceaux. */
     private static final int FEW = 120;
 
@@ -112,8 +114,9 @@ final class Sites {
         return all.contains(site);
     }
 
+    /** Un reste de copie qui dort n'empêche pas d'en commencer un autre. */
     boolean full() {
-        return all.size() >= config.getSticks().sites.most();
+        return all.stream().filter(s -> !s.asleep).count() >= config.getSticks().sites.most();
     }
 
     /** Ceux de ce monde, du plus proche au plus éloigné. */
@@ -122,14 +125,14 @@ final class Sites {
         return all.stream().filter(s -> s.in(player.getWorld())).sorted(Comparator.comparingDouble(s -> s.distance(eyes))).toList();
     }
 
-    /** Ceux qu'il voit. */
+    /** Ceux qu'il voit, et dont un clic est pour eux. */
     private List<Site> near() {
-        return all.stream().filter(s -> s.shown && !s.masked).toList();
+        return all.stream().filter(s -> s.shown && !s.masked && !s.asleep).toList();
     }
 
     /** Il en voit au moins un. */
     boolean here() {
-        return all.stream().anyMatch(s -> s.shown);
+        return all.stream().anyMatch(s -> s.shown && !s.asleep);
     }
 
     /** Il n'en voit aucun d'ici, et il a sur lui de quoi en continuer au moins un dans ce monde. */
@@ -175,12 +178,35 @@ final class Sites {
      * @param draft voir {@link Site#draft}
      */
     Site add(Order order, Left left, Plan draft) {
+        return add(order, left, draft, false);
+    }
+
+    /** Ce qui manque à une copie. {@code asleep} : il en a posé tout ce qu'il pouvait, le reste ne le gêne pas ({@link Site#asleep}). */
+    Site rest(Order order, boolean asleep) {
+        Site site = add(order, null, null, asleep);
+        if (site != null && site.asleep) {
+            // il ne se montre pas : personne d'autre ne le lirait
+            guarded(site, () -> read(site, null));
+        }
+        return site;
+    }
+
+    private Site add(Order order, Left left, Plan draft, boolean asleep) {
         Site site = all.stream().filter(s -> s.order.same(order)).findFirst().orElse(null);
         if (site == null) {
-            if (full()) {
+            if (!asleep && full()) {
                 return null;
             }
+            if (all.size() >= StickSettings.Sites.MOST) {
+                // la fenêtre n'en montre pas plus : le plus vieux de ceux qui dorment laisse sa place
+                Site old = all.stream().filter(s -> s.asleep).min(Comparator.comparingLong(s -> s.touched)).orElse(null);
+                if (old == null) {
+                    return null;
+                }
+                remove(old);
+            }
             all.add(site = new Site(++last, order, 0));
+            site.asleep = asleep;
         }
         settleDraft();
         site.draft = draft;
@@ -356,8 +382,16 @@ final class Sites {
             carries = carrying;
             instead = block;
             near().forEach(s -> guarded(s, () -> label(s)));
+            if (all.stream().anyMatch(s -> s.asleep)) {
+                // ceux qui dorment ne se montrent que tant qu'il tient un modèle
+                all().forEach(this::watch);
+            }
         }
         if (!all.isEmpty() && tick >= blindUntil) {
+            if ((tick + phase) % FORGET == 0) {
+                long since = System.currentTimeMillis() - config.getSticks().sites.forget();
+                all().stream().filter(s -> s.asleep && s.touched < since).forEach(this::remove);
+            }
             if ((tick + phase) % NEAR == 0) {
                 World world = player.getWorld();
                 Location eyes = player.getEyeLocation();
@@ -406,7 +440,7 @@ final class Sites {
     private void count(int tick) {
         pockets = recount = false;
         countedAt = tick;
-        List<Site> near = near();
+        List<Site> near = all.stream().filter(s -> s.beside && !s.masked).toList();
         Map<Material, Integer> most = new HashMap<>();
         for (Site s : near) {
             if (s.left() != null) {
@@ -418,12 +452,26 @@ final class Sites {
             if (s.left() == null) {
                 continue;
             }
+            if (s.broken()) {
+                remove(s);
+                continue;
+            }
             Map<Material, Integer> lacks = Copier.lacks(s.left().needs(), owned);
-            if (!s.told || !lacks.equals(s.lacks)) {
-                s.lacks = lacks;
+            boolean sleeps = s.sleeps(lacks);
+            if (sleeps != s.asleep) {
+                s.asleep = sleeps;
+                s.told = false;
+                stale = true;
+                // il se montre, se cache, ou change de tête
+                hide(s);
+                watch(s);
+            }
+            if (s.shown && !s.asleep && (!s.told || !lacks.equals(s.lacks))) {
                 s.told = true;
+                s.lacks = lacks;
                 guarded(s, () -> label(s));
             }
+            s.lacks = lacks;
         }
     }
 
@@ -448,6 +496,12 @@ final class Sites {
         double far = s.in(world) ? s.distance(eyes) : Double.POSITIVE_INFINITY;
         boolean near = far <= config.getSticks().visible + (s.shown ? BEYOND : 0);
         s.close = far <= CLOSE;
+        if (near && !s.beside) {
+            // ce qu'il a sur lui dira s'il dort
+            recount = true;
+        }
+        s.beside = near;
+        near &= !s.asleep || carries;
         if (near && !s.shown) {
             s.shown = true;
             guarded(s, () -> {
@@ -543,7 +597,7 @@ final class Sites {
                 s.touched = System.currentTimeMillis();
             }
             s.left(left, shape);
-            stale = true;
+            stale = recount = true;
             changed();
             if (s.shown) {
                 guarded(s, () -> draw(s));
@@ -591,7 +645,10 @@ final class Sites {
     }
 
     private void draw(Site s) {
-        if (!s.masked) {
+        if (!s.masked && s.asleep) {
+            sight.siteAsleep(s.id);
+            pieces(s);
+        } else if (!s.masked) {
             outline(s, player.getEyeLocation());
             pieces(s);
             // son étiquette vient au prochain compte, dans ce tick
@@ -605,10 +662,15 @@ final class Sites {
         sight.site(s.id, s.min(), s.max(), manager.config().getSticks().colours.get(s.order.mode()).site(), 2, eyes);
     }
 
+    /** Ceux dont il voit les blocs à venir, même endormis. */
+    private List<Site> drawn() {
+        return all.stream().filter(s -> s.shown && !s.masked).toList();
+    }
+
     /** Plus il en voit, moins chacun a de morceaux. */
     void share() {
         int most = most();
-        for (Site s : near()) {
+        for (Site s : drawn()) {
             if (s.most != most) {
                 pieces(s);
             }
@@ -617,7 +679,7 @@ final class Sites {
 
     private int most() {
         int in = bedrock || manager.fewer(player) ? Math.min(FEW, config.getSticks().sites.pieces()) : config.getSticks().sites.pieces(), n = 1;
-        for (int near = near().size(); n < near; ) {
+        for (int near = drawn().size(); n < near; ) {
             n *= 2;
         }
         return in / n;

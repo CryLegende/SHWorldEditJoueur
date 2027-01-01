@@ -317,8 +317,6 @@ stick-label-shift: "&7Décalé de &f%shift%"
 stick-label-looking: "&7…"
 stick-label-click-put: "&7Clic droit : poser"
 stick-label-click-here: "&7Clic droit : poser ici"
-# Pendant qu'il le règle, rien ne l'empêche de se poser là.
-stick-label-set: ""
 # Il n'a pas tout : son clic pose ce qu'il a. S'il n'en a rien, voir stick-label-lacks.
 stick-label-without: "&7Clic droit : poser sans &#ffcf5c%amount% × %type%"
 stick-label-without-more: "&7Clic droit : poser sans &#ffcf5c%amount% × %type% &7et &#ffcf5c%others% &7autres"

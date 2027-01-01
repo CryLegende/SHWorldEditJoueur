@@ -2526,9 +2526,10 @@ final class StickSession {
             next = "stick-label-worn";
             amount = Common.number(left);
         } else {
-            next = precise ? "stick-label-set" : set ? "stick-label-click-here" : "stick-label-click-put";
+            // pendant qu'il le règle, rien ne l'empêche de se poser là : rien à dire
+            next = precise ? null : set ? "stick-label-click-here" : "stick-label-click-put";
         }
-        String sizes = carried(c).sizes(), shift = set ? shift(c.shift(c.at())) : "", said = config.getText(next).replace("%amount%", amount).replace("%others%", Common.number(others));
+        String sizes = carried(c).sizes(), shift = set ? shift(c.shift(c.at())) : "", said = next == null ? "" : config.getText(next).replace("%amount%", amount).replace("%others%", Common.number(others));
         int blocks = c.model.size();
         sight.carriedLabel(() -> {
             Message text = Message.icon(config, "stick-label-carry-" + key).with("sizes", sizes).with("amount", Common.number(blocks)).with("shift", shift).with("next", said);

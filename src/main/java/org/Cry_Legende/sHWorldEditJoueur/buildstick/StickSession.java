@@ -3027,7 +3027,8 @@ final class StickSession {
         double far = Math.sqrt(Math.pow(q[0] - now.getX(), 2) + Math.pow(q[1] - now.getY(), 2) + Math.pow(q[2] - now.getZ(), 2));
         // au-dessus de la zone ; en dessous quand il l'a tirée vers le bas et la regarde d'en bas
         boolean under = z.climbs() < 0 || z.climbs() == 0 && z.side(1) > 2 && q[1] < (z.min[1] + z.max[1] + 1) / 2.0 && now.getY() <= z.max[1] + 1;
-        q[1] = under ? z.min[1] - 0.25 - 0.16 * far : z.max[1] + 1.35;
+        // plus haut quand ses touches sont écrites autour de ce bord : elle n'en cache aucune
+        q[1] = under ? z.min[1] - 0.25 - 0.16 * far : z.max[1] + 1.35 + (precise ? 0.1 * far : 0);
         if (waits && !under && (far > READABLE || q[1] - now.getY() > TALL)) {
             q = z.beside(WorkZone.eye(now), WorkZone.look(now));
             far = Math.sqrt(Math.pow(q[0] - now.getX(), 2) + Math.pow(q[1] - now.getY(), 2) + Math.pow(q[2] - now.getZ(), 2));

@@ -22,13 +22,13 @@ Utilisé sur : **Opale**.
 
 | Geste | Effet |
 |---|---|
-| Clic droit | Pose : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Avec « remplacer », choisi dans la fenêtre : à la place du bloc visé |
+| Clic droit | Pose : met son bloc contre la face visée, comme à la main, jusqu'à 30 blocs de distance. Avec « remplacer » ou « enlever », choisi dans la fenêtre : met son bloc à la place du bloc visé, ou le reprend |
 | Clic gauche | Enlève le bloc visé, quel que soit le geste choisi, même sans bloc choisi |
 | Maintenir l'un ou l'autre | Dessine une zone, à remplir ou à vider, du bloc visé jusqu'où il regarde. Pour une grande zone, il avance sans relâcher, à pied ou en volant : elle le suit, jusqu'à 400 blocs de côté |
-| Une zone attend | Le bouton qui l'a dessinée la remplit ou la vide, où que le joueur regarde ; l'autre l'annule. S'il n'y a rien à y changer, elle s'en va avec ce clic. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur. Ce qu'il ne peut pas finir devient un chantier |
+| Une zone attend | Le clic droit la finit, qu'elle pose, remplace ou enlève, où que le joueur regarde ; le clic gauche l'annule. S'il n'y a rien à y changer, elle s'en va avec ce clic. « Poser » n'y touche que les cases libres, « remplacer » que les blocs déjà là, qui reviennent au joueur. Ce qu'il ne peut pas finir devient un chantier |
 | Maintenir sur la zone | L'étire : le côté qui s'allume est celui qui bouge. C'est celui qu'il vise, ou, au bord d'une zone plate et d'un côté qu'il ne voit pas, celui de ce bord. Par le dessus, une tour monte jusqu'au ciel s'il lève les yeux, un trou descend jusqu'au fond s'il les baisse. Un mur vu de face s'enfonce quand il lève les yeux, ou quand il en fait le tour ou le survole sans lâcher : c'est ainsi qu'une maison se prend entière, depuis sa façade |
 | Clic molette | Le bloc visé, ou celui que montre un cadre, devient celui qu'il pose, même s'il n'en a pas. Rien ne bouge dans son inventaire |
-| Touche F | Ouvre la fenêtre, et la referme : poser ou remplacer, choisir le bloc, recharger, voir ses chantiers, défaire la dernière fois (la souris y est déjà : F, puis un clic). Pendant qu'il dessine, elle dresse la zone en mur ou la remet à plat |
+| Touche F | Ouvre la fenêtre, et la referme : poser, remplacer ou enlever, choisir le bloc, recharger, voir ses chantiers, défaire la dernière fois (la souris y est déjà : F, puis un clic). Pendant qu'il dessine, elle dresse la zone en mur ou la remet à plat |
 | Un bloc posé dessus à la souris | Dans l'inventaire, c'est celui qu'il pose. Aucun n'est pris, la pile retourne à sa place |
 
 Les gestes sont ceux du mode créatif, et aucun ne demande de s'accroupir : un BuildStick sert presque toujours en vol, où s'accroupir fait descendre.
@@ -40,7 +40,7 @@ Un bouton relâché en moins de 0,2 s est un clic, même si le regard file déj�
 **Les chantiers.** Ce qu'un joueur ne finit pas tout de suite, une zone ou une copie, reste dessiné à sa place : ses blocs à venir en petit, et ce qui lui manque. Il le voit même sans l'outil en main, même après une déconnexion ou un redémarrage, et peut en avoir plusieurs à la fois, chacun avec son bloc (`sites` de `buildsticks.yml` : dix, gardés sept jours).
 
 - Une zone devient un chantier s'il la clique sans avoir tous les blocs, s'il en dessine une autre avant de l'avoir remplie, s'il s'en éloigne ou s'il se déconnecte. S'il la redessine seulement mieux placée, avec le même bloc, la première s'efface.
-- En le visant, le bouton qui l'a dessiné le continue avec ce qu'il a, quel que soit le bloc choisi ; l'autre l'efface. Ce qui est déjà bâti reste, et « défaire » remet le chantier. Avec « remplacer » et un autre bloc choisi, le même clic lui donne ce bloc.
+- En le visant, le clic droit le continue avec ce qu'il a, quel que soit le bloc choisi ; le gauche l'efface. Ce qui est déjà bâti reste, et « défaire » remet le chantier. Avec « remplacer » et un autre bloc choisi, le même clic lui donne ce bloc.
 - Maintenir le clic droit sur ses blocs à venir dessine une autre zone contre eux, comme contre de vrais blocs.
 - La fenêtre dit ce qui manque en tout, et les continue tous de l'endroit où il est, du plus proche au plus loin, même à l'autre bout de son île. Un clic droit en montre la liste.
 - Ce qui s'y bâtit à la main compte aussi : un chantier fini s'efface seul.
@@ -101,7 +101,7 @@ Les coffres, les piles et les ancres sont dans les listes de `config.yml` (`bann
 - Il se recharge contre des SHCoins depuis sa fenêtre (`refill` de `buildsticks.yml` : prix d'un bloc, moins cher pour certains grades, et quantités proposées). Sans Vault, ou à 0, le bouton n'est pas là.
 - Deux BuildSticks se réunissent dans l'inventaire : l'un posé sur l'autre, ou tous d'un double clic. Leurs blocs s'additionnent.
 - Il ne sert ni d'ingrédient, ni d'outil, ni d'objet à enchanter. De plus loin que d'habitude, il n'ouvre ni coffre ni porte.
-- Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence alors par un clic droit, accroupi, et se finit par un autre ; un clic gauche entre les deux la dresse en mur. « Enlever » se choisit dans la fenêtre pour une zone, et accroupi + clic gauche ouvre cette fenêtre. Ils ne savent pas non plus que l'outil porte à trente blocs, et parlent d'un clic dans le vide : le plugin cherche alors lui-même ce que le joueur vise.
+- Joueur Bedrock, ou jeu d'avant la 1.21.2 : ces jeux ne disent pas quand le bouton est relâché. Une zone se commence alors par un clic droit, accroupi, et se finit par un autre ; un clic gauche entre les deux la dresse en mur. Leur clic gauche n'enlève qu'un bloc : pour une zone, ils choisissent « Enlever » dans la fenêtre, et accroupi + clic gauche ouvre cette fenêtre. Ils ne savent pas non plus que l'outil porte à trente blocs, et parlent d'un clic dans le vide : le plugin cherche alors lui-même ce que le joueur vise.
 
 Il porte à trente blocs. Un clic plus lointain que la main est pris avant que le serveur ne le lise : aucun autre plugin ne le voit, donc un shop, un coffre ou une tête à trouver ne répondent pas de si loin. De près, une porte s'ouvre et une île se protège comme avec n'importe quel objet.
 

@@ -125,9 +125,7 @@ final class StickMenu implements InventoryHolder {
 
     private ItemStack mode(StickSession.Mode mode) {
         boolean on = session.mode() == mode;
-        // le clic gauche enlève déjà : ici, il n'y a que la zone qui attend à changer
-        String choice = session.left(mode) ? session.converts() ? "stick-menu-left-zone" : "stick-menu-left" : on ? "stick-menu-on" : "stick-menu-choose";
-        return icon(config.getSticks().icon(mode.key), "stick-menu-" + mode.key, null, choice, on);
+        return icon(config.getSticks().icon(mode.key), "stick-menu-" + mode.key, null, on ? "stick-menu-on" : "stick-menu-choose", on);
     }
 
     private ItemStack icon(String image, String key, String choice) {
@@ -136,9 +134,8 @@ final class StickMenu implements InventoryHolder {
 
     /** Faite la première fois, puis gardée telle quelle : la fenêtre en prend une copie. */
     private ItemStack icon(Material material, String key, Material block, String choice, boolean shines) {
-        String button = session.left(StickSession.Mode.REMOVE) ? "stick-left" : "stick-right";
-        return config.getSticks().ready.computeIfAbsent(key + ' ' + block + ' ' + choice + ' ' + button + ' ' + shines, k -> {
-            Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice)).with("button", config.getText(button));
+        return config.getSticks().ready.computeIfAbsent(key + ' ' + block + ' ' + choice + ' ' + shines, k -> {
+            Message name = Message.icon(config, key + "-name"), lore = Message.icon(config, key + "-lore").with("choice", choice == null ? "" : config.getText(choice));
             if (block != null) {
                 name.block("type", block);
                 lore.block("type", block);

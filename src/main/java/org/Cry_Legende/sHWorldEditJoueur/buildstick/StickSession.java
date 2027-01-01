@@ -82,7 +82,7 @@ import java.util.logging.Level;
  */
 final class StickSession {
 
-    /** Ce que fait un bouton. Le gauche enlève ; le droit fait ce que dit la fenêtre. */
+    /** Ce que fait un bouton. Le gauche enlève ; le droit fait ce que dit la fenêtre, et finit toutes les zones. */
     enum Mode {
         /** Met son bloc contre la face visée, comme à la main. */
         SET(Action.SET),
@@ -484,7 +484,7 @@ final class StickSession {
         canHold = user != null && !bedrock && user.getClientVersion().isNewerThanOrEquals(ClientVersion.V_1_21_2);
         if (kept != null && (!kept.mode.selects() || manager.advanced(player))) {
             plan = kept;
-            base = left(kept.mode) ? Mode.SET : kept.mode;
+            base = sweeps(kept.mode) ? Mode.SET : kept.mode;
         }
         phase = player.getEntityId() & 0xFFFF;
         sight = new StickSight(manager, player, user);
@@ -751,8 +751,8 @@ final class StickSession {
         return base;
     }
 
-    /** Le bouton gauche en dessine les zones et les finit : pour enlever, si son jeu dit quand il le relâche. Tout le reste est au droit. */
-    boolean left(Mode m) {
+    /** Le bouton gauche en dessine aussi les zones, quoi que fasse le droit : pour enlever, si son jeu dit quand il le relâche. */
+    private boolean sweeps(Mode m) {
         return canHold && m == Mode.REMOVE;
     }
 
@@ -772,11 +772,6 @@ final class StickSession {
             openedAt = tick;
             StickMenu.open(manager, player, this, clicked);
         }
-    }
-
-    /** « Enlever » changerait la zone qui attend, dessinée pour autre chose. */
-    boolean converts() {
-        return waiting() && plan.mode != Mode.REMOVE;
     }
 
     StickItems.Stick stick() {
@@ -1065,7 +1060,7 @@ final class StickSession {
         }
         Plan p = s.draft;
         s.draft = null;
-        if (plan != null || cargo != null || held || work != null || !s.shown || p.mode != base && !left(p.mode) || p.mode.needsBlock() && p.item != stick.block()) {
+        if (plan != null || cargo != null || held || work != null || !s.shown || p.mode != base && !sweeps(p.mode) || p.mode.needsBlock() && p.item != stick.block()) {
             return;
         }
         Left left = s.left();
@@ -1119,8 +1114,8 @@ final class StickSession {
         } else if (whenRead != null && tick - readingSince < 2 * REREAD) {
             // elle est en train de se lire
             return;
-        } else if (plan.mode != base && !left(plan.mode) || plan.mode.needsBlock() && plan.item != stick.block()) {
-            adapt(left(plan.mode) ? plan.mode : base);
+        } else if (plan.mode != base && !sweeps(plan.mode) || plan.mode.needsBlock() && plan.item != stick.block()) {
+            adapt(sweeps(plan.mode) ? plan.mode : base);
         } else {
             read(this::settle);
         }
@@ -1480,8 +1475,8 @@ final class StickSession {
         }
         Mode does = left ? Mode.REMOVE : base;
         Fate fate = aimed == null ? null : fate(aimed, left);
-        // l'autre bouton que celui qui l'a dessinée : il y renonce, même les mains vides
-        boolean ends = aimed != null ? fate == Fate.ERASE : (onZone || waits) && left != left(plan.mode);
+        // le gauche y renonce toujours, même les mains vides
+        boolean ends = aimed != null ? fate == Fate.ERASE : (onZone || waits) && left;
         if (!ends && (stick.left() == 0 || aimed == null && !chosen(onZone || waits ? plan.mode : does))) {
             aimed = null;
             if (!burst) {
@@ -2035,7 +2030,7 @@ final class StickSession {
                 tell(Moment.STOP);
             } else if (there != null) {
                 clickSite(there);
-            } else if ((onZone || waits) && byLeft != left(plan.mode)) {
+            } else if ((onZone || waits) && byLeft) {
                 giveUp();
             } else if (onZone || waits) {
                 launchZone();
@@ -2556,7 +2551,7 @@ final class StickSession {
         }
     }
 
-    /** Ce que fait son clic droit à partir de maintenant. Une zone déjà dessinée le suit. Enlever n'en change rien, si le clic gauche le fait : il n'y a que cette zone à changer. */
+    /** Ce que fait son clic droit à partir de maintenant. Une zone déjà dessinée le suit. */
     void change(Mode m) {
         if (stick == null || held || m == base && cargo == null && !(waiting() && plan.mode != m) || tooSoon()) {
             return;
@@ -2566,11 +2561,7 @@ final class StickSession {
             cargo = null;
             watchAt = 0;
         }
-        if (!left(m)) {
-            base = m;
-        } else if (base.selects()) {
-            base = Mode.SET;
-        }
+        base = m;
         again();
         stopWatching();
         tell(Moment.READY);
@@ -2579,10 +2570,6 @@ final class StickSession {
         follow(m);
         learn();
         hint(Bukkit.getCurrentTick(), false);
-        if (left(m) && !waiting()) {
-            hinted = false;
-            bar(Message.icon(config, "stick-bar-left"));
-        }
     }
 
     /** Il vient de changer de geste ou de bloc : sa zone le suit. Une zone finie se voit encore un instant, mais il n'y a plus rien à y faire. */
@@ -2756,7 +2743,7 @@ final class StickSession {
         // pendant qu'il la dessine, ce qui lui manque ne s'écrit pas : inutile de compter ses blocs à chaque tick
         // très grande et en mouvement, elle n'est pas encore lue : au plus, toutes ses cases
         int n = cells == null ? z.cells() : total, missing = waits ? missing() : 0, uses = stick.left(), items = cells == null ? n : price;
-        String key = plan.mode.key, sizes = z.sizes(), more = waits ? null : tells(), button = config.getText(left(plan.mode) ? "stick-left" : "stick-right");
+        String key = plan.mode.key, sizes = z.sizes(), more = waits ? null : tells(), button = config.getText("stick-right");
         Material item = plan.item;
         told = more;
         double[] at = q;
@@ -2868,13 +2855,13 @@ final class StickSession {
         CHANGE
     }
 
-    /** Ce que ce bouton fait de ce chantier : celui qui l'a dessiné le continue, l'autre l'efface. « Remplacer » lui donne le bloc choisi, s'il en attend un autre. */
+    /** Ce que ce bouton fait de ce chantier : le droit le continue, le gauche l'efface. « Remplacer » lui donne le bloc choisi, s'il en attend un autre. */
     Fate fate(Site s, boolean left) {
-        if (left != left(s.order.mode())) {
+        if (left) {
             return Fate.ERASE;
         }
         Material item = s.order.item();
-        return !left && cargo == null && base == Mode.REPLACE && item != null && stick != null && stick.block() != null && item != stick.block() && editor.placeable(stick.block())
+        return cargo == null && base == Mode.REPLACE && item != null && stick != null && stick.block() != null && item != stick.block() && editor.placeable(stick.block())
             ? Fate.CHANGE : Fate.GO;
     }
 
@@ -3459,10 +3446,8 @@ final class StickSession {
             : visible && plan != null ? "stick-bar-wait-" + plan.mode.key
             : remind && sites.awaits() && editor.refusal(player, player.getWorld()) == null ? "stick-bar-far" : "stick-bar-" + base.key + (bare ? "-none" : "");
         Material block = stick == null ? null : stick.block();
-        boolean lefts = visible && plan != null && left(plan.mode);
         Message text = Message.icon(config, key).with("later", config.getText("stick-later-" + (sites.full() ? "full" : how))).with("zone", config.getText("stick-zone-" + how)).with("end", config.getText("stick-end-" + how)).with("pull", config.getText("stick-pull-" + how))
-            .with("button", config.getText(lefts ? "stick-left" : "stick-right"))
-            .with("back", config.getText(lefts ? "stick-right" : "stick-left")).part("menu", opens()).part("flip", canHold ? keyText() : Message.icon(config, "stick-left").text());
+            .with("button", config.getText("stick-right")).with("back", config.getText("stick-left")).part("menu", opens()).part("flip", canHold ? keyText() : Message.icon(config, "stick-left").text());
         if (block != null) {
             text.block("type", block);
         }

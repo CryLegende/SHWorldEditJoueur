@@ -230,7 +230,7 @@ final class Lesson {
         boolean fresh = course == Course.NEW && (step == Step.TAKE || step == Step.MENU);
         Message said = course == Course.WHOLE && step != Step.END ? Message.icon(config, "stick-lesson").with("step", step.ordinal() + 1).with("steps", Step.END.ordinal())
             : Message.icon(config, fresh ? "stick-lesson-new" : "stick-lesson-alone");
-        sight.guide(said.with("text", text).with("button", config.getText(canHold && mode == Mode.REMOVE ? "stick-left" : "stick-right")).part("menu", opens.get()));
+        sight.guide(said.with("text", text).with("button", config.getText("stick-right")).part("menu", opens.get()));
     }
 
     private void hide() {

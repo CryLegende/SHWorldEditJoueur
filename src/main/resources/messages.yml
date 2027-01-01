@@ -91,7 +91,7 @@ gift-received: "&7&l« &a&lSH &8&l» &aCadeau &8• &d+%amount% BuildStick &7(&a
 # Deux BuildSticks réunis. Placeholders : %amount% combien, %left% blocs de celui qui reste.
 stick-merged: "&7&l« &a&lSH &8&l» &7Vos &a%amount% BuildSticks &7n'en font plus qu'un &8• &a%left% blocs"
 
-# Le nom des deux boutons, partout où l'un des textes d'après écrit %button%, celui qui pose ou qui a dessiné la zone, et %back%, l'autre.
+# Le nom des deux boutons, partout où l'un des textes d'après écrit %button%, celui qui finit une zone, et %back%, celui qui l'annule.
 stick-left: "Clic gauche"
 stick-right: "Clic droit"
 
@@ -122,8 +122,7 @@ stick-open-bedrock: "&fAccroupi + clic gauche"
 # Ce qui suit s'affiche au-dessus de la barre d'objets : 455 pixels au plus. %type% est toujours le nom d'un bloc.
 # {icone:item/clock_00} : une petite image du jeu, que SHChatControl dessine (item/, block/ ou gui/, puis le nom de l'image). Une par texte, au début, large comme
 # une lettre et demie. Un joueur Bedrock ou un jeu d'avant la 1.21.9 lit le texte sans elle.
-# Il vient d'être pris en main, ou de changer de geste. %zone% : stick-zone-*. « Enlever » ne sert qu'à un joueur Bedrock ou à un vieux jeu : ailleurs, le clic
-# gauche enlève déjà.
+# Il vient d'être pris en main, ou de changer de geste. %zone% : stick-zone-*.
 stick-bar-set: "&#8fe39a&lPoser &f%type% &8• %zone% &8• &fClic gauche &7: enlever"
 stick-bar-replace: "&#6ec1ff&lRemplacer &7par &f%type% &8• %menu% &7: le menu"
 stick-bar-remove: "&#ffb066&lEnlever &8• %zone% &8• %menu% &7: le menu"
@@ -135,8 +134,6 @@ stick-later-tap: "&fAccroupi + clic &7: un chantier"
 stick-later-full: "&7il vous en faut"
 stick-bar-copy: "&#b57bff&lCopier &8• %zone% &7à copier &8• &fClic gauche &7: ne plus copier"
 stick-bar-move: "&#ffd24a&lDéplacer &8• %zone% &7à déplacer &8• &fClic gauche &7: ne plus déplacer"
-# Il choisit « Enlever » dans la fenêtre, alors que son clic gauche le fait déjà.
-stick-bar-left: "&fClic gauche &7: enlever le bloc visé &8• &fMaintenir &7: une zone"
 # Son clic droit ne touche rien.
 stick-bar-void: "&7Aucun bloc à portée &8• &7visez-en un pour commencer"
 # Un BuildStick vide, selon que la recharge est ouverte ou non (buildsticks.yml, refill).
@@ -153,7 +150,7 @@ stick-bar-draw-wall: "&fRegardez &7ou &favancez &7jusqu'au bout &8• &f%flip% &
 stick-bar-pull: "&fRegardez &7ou &favancez &7jusqu'où l'étirer &8• %end%"
 stick-end-hold: "&fRelâchez &7pour garder"
 stick-end-tap: "&fClic droit &7pour garder"
-# Une zone attend. %button% : le bouton qui l'a dessinée, %back% : l'autre, %pull% : stick-pull-*
+# Une zone attend. %button% : le clic droit, qui la finit toujours, %back% : le gauche, qui l'annule, %pull% : stick-pull-*
 stick-bar-wait-set: "&f%button% &7: poser &8• %pull% &8• &f%back% &7: annuler"
 stick-bar-wait-replace: "&f%button% &7: remplacer &8• %pull% &8• &f%back% &7: annuler"
 stick-bar-wait-remove: "&f%button% &7: enlever &8• %pull% &8• &f%back% &7: annuler"
@@ -339,7 +336,7 @@ stick-label-seen-move:
 
 # L'étiquette d'un chantier : ce qu'il reste d'une zone ou d'une copie, visible même sans BuildStick en main. La première forme se lit de loin, la seconde quand il
 # le vise. %what% : ce qu'il reste à faire (stick-site-set, replace, remove ou copy), %next% : ce qui lui manque, %click% : ce que feraient ses clics (%button% : le
-# bouton qui l'a dessiné, %back% : l'autre).
+# droit, qui le continue, %back% : le gauche, qui l'efface).
 stick-site:
   - "%what%"
   - "%next%"
@@ -366,7 +363,7 @@ stick-site-click-none: "&f%back% &7: effacer"
 stick-site-click-change: "&f%button% &7: le faire en &f%chosen% &8• &f%back% &7: effacer"
 
 # La fenêtre (touche F, ou un clic droit tant qu'aucun bloc n'est choisi : son titre dit alors quoi faire ; accroupi + clic gauche pour un joueur Bedrock ou
-# un vieux jeu). %choice% : stick-menu-on, stick-menu-choose, ou, pour « Enlever », stick-menu-left ou stick-menu-left-zone. %button% : le bouton qui enlève.
+# un vieux jeu). %choice% : stick-menu-on ou stick-menu-choose.
 stick-menu-title: "&8&lBuildStick &8| Choisir"
 stick-menu-title-none: "&8&lBuildStick &8| Cliquez un bloc"
 # Il n'a sur lui aucun bloc que le BuildStick pose.
@@ -391,13 +388,11 @@ stick-menu-replace-lore:
 stick-menu-remove-name: "&6Enlever"
 stick-menu-remove-lore:
   - ""
-  - "&8&l« &f%button% &7: reprend les blocs &6dans"
-  - "&7&6votre inventaire&7, sauf le verre et la glace &8&l»"
+  - "&8&l« &fClic droit &7: reprend les blocs &6dans"
+  - "&7&6votre inventaire&7, sauf le verre et la glace."
+  - "&7Le clic gauche enlève aussi, à tout moment &8&l»"
   - ""
   - "%choice%"
-# Son clic gauche enlève déjà : il n'y a rien à choisir, sauf pour changer la zone qui l'attend.
-stick-menu-left: "&8&o(( Votre clic gauche le fait déjà. ))"
-stick-menu-left-zone: "&7&o(( &6&oCliquez pour enlever la zone dessinée &7&o))"
 # La rangée de qui a le droit de copier et de déplacer (buildsticks.yml, advanced).
 stick-menu-copy-name: "&dCopier"
 stick-menu-copy-lore:

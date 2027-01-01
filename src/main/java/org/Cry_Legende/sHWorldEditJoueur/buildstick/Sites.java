@@ -675,14 +675,14 @@ final class Sites {
         Map.Entry<Material, Integer> first = s.lacks.isEmpty() ? null : s.lacks.entrySet().iterator().next();
         int lacks = s.lacks.values().stream().mapToInt(i -> i).sum(), more = first == null ? 0 : lacks - first.getValue();
         // quelqu'un se tient dans les dernières cases
-        boolean crowded = left.total() == 0 && left.taken() > 0, drawnLeft = session.left(o.mode());
-        boolean changes = tool && session.fate(s, drawnLeft) == StickSession.Fate.CHANGE;
+        boolean crowded = left.total() == 0 && left.taken() > 0;
+        boolean changes = tool && session.fate(s, false) == StickSession.Fate.CHANGE;
         String next = crowded ? config.getText("stick-site-taken") : left.price() == 0 ? ""
             : config.getText(first == null ? "stick-site-ready" : !o.copies() ? "stick-site-lacks" : more > 0 ? "stick-site-lacks-more" : "stick-site-lacks-one");
         // il a changé d'île, ou n'a plus le droit de copier
         boolean closed = !mine(s) || o.copies() && !manager.advanced(player);
         String click = config.getText(changes ? "stick-site-click-change" : closed || crowded || first != null && lacks >= left.price() ? "stick-site-click-none" : first == null ? "stick-site-click-all" : "stick-site-click-part")
-            .replace("%button%", config.getText(drawnLeft ? "stick-left" : "stick-right")).replace("%back%", config.getText(drawnLeft ? "stick-right" : "stick-left"));
+            .replace("%button%", config.getText("stick-right")).replace("%back%", config.getText("stick-left"));
         String sizes = s.sizes();
         Material item = o.item(), chosen = changes ? instead : null;
         sight.siteLabel(s.id, () -> text("stick-site", key, left, first, more, next, "", item), () -> {

@@ -117,7 +117,7 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Rien de long ne se passe sur le fil principal. Une zone se lit, se vérifie et se prépare sur un autre fil, sur une copie du monde : les blocs, leurs raccords, les hauteurs, les paquets, les objets à prendre et à rendre, le compte de l'île. Le fil principal vérifie que rien n'a bougé depuis, prend les objets, échange les morceaux de monde et rend les autres. Une action lui coûte 0,05 à 0,3 ms, une seule fois, pour un bloc comme pour cinq mille. Si un bloc ou un objet a bougé entre-temps, rien n'est fait et tout se prépare de nouveau.
 - Cet échange passe par `BlockBatch`, une API de [notre fork de DivineMC](https://github.com/CryLegende/DivineMC). Sur un Paper ordinaire, les blocs changent un par un, par tranches, dans le temps que leur donne `zone.work-ms`. C'est aussi ce qui arrive partout aux blocs qui peuvent garder quelque chose (fours, panneaux, têtes) et à ceux de `blocs-avec-donnees` quand on les enlève ou les remplace. Dans un déplacement, ils partent en un seul échange avec les autres.
 - Ce que voit le porteur (bloc visé, zone, étiquette, textes) se calcule et s'envoie hors du fil principal. Un BuildStick en main lui coûte environ 0,01 ms par tick, et jusqu'à 0,1 ms tant que le joueur promène le coin d'une zone, même de cent mille cases : une zone aussi grande ne se lit que lorsqu'elle s'arrête de bouger.
-- Les journaux (Prism, SHLogs), les évènements et l'enregistrement du compte de l'île suivent sur leurs propres fils.
+- Les journaux (SHBlockLogs, SHLogs), les évènements et l'enregistrement du compte de l'île suivent sur leurs propres fils.
 - Aucun outil de construction n'est nécessaire. Les joueurs autour ne reçoivent que les blocs changés, environ deux octets chacun : ni chunk renvoyé, ni lumière refaite partout.
 - Rien ne se perd ni ne se crée. Un essai (`ConservationTest`) joue des dizaines de milliers d'actions au hasard et vérifie qu'aucun bloc n'apparaît ni ne disparaît.
 - S'il manque des blocs ou de la place, la zone s'arrête au bloc près et le reste devient un chantier. Dix chantiers ajoutent environ 0,01 ms par tick à leur joueur : ils ne se relisent que toutes les deux secondes, seulement là où il se trouve, et rien ne lui est envoyé tant que rien ne change.
@@ -130,7 +130,7 @@ Il porte à trente blocs. Un clic plus lointain que la main est pris avant que l
 - Ce qu'un plugin écrit dans un bloc le retient à sa place, même un plugin ajouté demain. `donnees-ignorees` nomme les seules données qui ne valent rien une fois le bloc parti.
 - Objets rendus : `replace-give`, sinon l'objet du bloc. Une porte rend un objet pour ses deux moitiés, une dalle double deux dalles, des bougies ou des œufs de tortue leur nombre, un pot garni le pot et la plante.
 - Le compte des blocs de l'île (SuperiorSkyblock2) suit chaque action dans le même tick et reste égal à un recalcul. Pendant un `/is level`, rien ne change : le joueur est prié d'attendre un instant, et sa zone aussi.
-- Prism, s'il est là, note chaque bloc au nom du joueur sous ses actions `worldedit-place` et `worldedit-break`, et sait les défaire. Un bloc déplacé avec ce qu'il garde n'y est pas noté : Prism ne saurait rendre que son état, un retour en arrière le laisse entier à sa nouvelle place.
+- SHBlockLogs, s'il est là, note chaque bloc au nom du joueur, avec la mention « outil de construction », et sait tout remettre comme avant. Un bloc déplacé avec ce qu'il garde n'y est pas noté : un retour en arrière le laisse entier à sa nouvelle place.
 
 Ce que montre le BuildStick est envoyé par PacketEvents à ce joueur, et à ceux qui ont le droit de voir sa zone : rien n'existe sur le serveur.
 
@@ -155,7 +155,7 @@ Ces évènements ne s'annulent pas et, sans écouteur, ne sont pas construits. L
 ## Dépendances
 
 - Obligatoires pour fonctionner : `SuperiorSkyblock2`, `PacketEvents`
-- Optionnelles : `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal), `Prism` (qui a changé quel bloc)
+- Optionnelles : `SHInventoryPages` (blocs des autres pages), `SHLogs` (journal), `SHBlockLogs` (qui a changé quel bloc)
 
 ## Commandes
 
@@ -204,7 +204,7 @@ Chaque action s'écrit dans le fichier `actions` du dossier `SHWorldEditJoueur` 
 
 ## Compilation
 
-Java 25 et Maven, avec SHLogs et SHInventoryPages installés dans le dépôt Maven local (`mvn install` dans chacun), les jars `prism-api` et `prism-paper-api` de Prism 4.5 (`mvn install:install-file`, groupe `org.prism_mc`), et le paquet `org.bxteam.divinemc.block` de notre fork de DivineMC (groupe `org.bxteam.divinemc`, artefact `block-batch`, version 1) :
+Java 25 et Maven, avec SHLogs, SHInventoryPages et SHBlockLogs installés dans le dépôt Maven local (`mvn install` dans chacun), et le paquet `org.bxteam.divinemc.block` de notre fork de DivineMC (groupe `org.bxteam.divinemc`, artefact `block-batch`, version 1) :
 
 ```bash
 mvn clean package

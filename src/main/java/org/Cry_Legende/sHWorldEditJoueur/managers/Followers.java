@@ -103,7 +103,7 @@ final class Followers {
      * Ce que les autres plugins apprendront de ces changements.
      *
      * @param told  sans les blocs qui suivent leur plugin, que personne n'a à croire cassés ni posés
-     * @param noted pour Prism, sans ceux dont il ne saurait pas rendre le contenu non plus : un retour en arrière les laisse intacts là où ils sont
+     * @param noted pour le journal des blocs du serveur, sans ceux dont il ne saurait pas rendre le contenu non plus : un retour en arrière les laisse intacts là où ils sont
      */
     record Trip(List<Party> parties, Seen told, Seen noted) {
 

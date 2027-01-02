@@ -7,7 +7,7 @@ import org.Cry_Legende.sHWorldEditJoueur.api.PlayerCutBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.api.PlayerPlaceBlocksEvent;
 import org.Cry_Legende.sHWorldEditJoueur.config.ConfigManager;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.PagesHook;
-import org.Cry_Legende.sHWorldEditJoueur.hooks.PrismHook;
+import org.Cry_Legende.sHWorldEditJoueur.hooks.BlockLogHook;
 import org.Cry_Legende.sHWorldEditJoueur.hooks.SuperiorSkyblockHook;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Batches;
 import org.Cry_Legende.sHWorldEditJoueur.utils.Kind;
@@ -50,7 +50,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -776,7 +775,7 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     /**
-     * Ces blocs viennent de changer d'un coup. Prism les note, et les plugins qui suivent les blocs des joueurs l'apprennent, sans retenir le serveur : ces
+     * Ces blocs viennent de changer d'un coup. Le journal des blocs du serveur les note, et les plugins qui suivent les blocs des joueurs l'apprennent, sans retenir le serveur : ces
      * évènements-là arrivent hors du fil principal, et personne n'y remplace les objets rendus, aucun de ces blocs ne garde rien.
      */
     void tell(Player player, World world, Positions before, Positions now) {
@@ -785,7 +784,7 @@ public final class ZoneManager implements ZoneEditor {
 
     /** Pareil, après un déplacement. */
     void tell(Player player, World world, Followers.Trip trip) {
-        if (PrismHook.present()) {
+        if (BlockLogHook.present()) {
             Positions before = trip.noted().before();
             journal(player, world, List.of(new Trace(System.currentTimeMillis(), before.size, before.x, before.y, before.z, before.kind, trip.noted().now().kind)));
         }
@@ -841,15 +840,9 @@ public final class ZoneManager implements ZoneEditor {
         }
     }
 
-    /** Les blocs changés s'écrivent dans Prism, sur le fil des journaux. */
+    /** Les blocs changés s'écrivent dans le journal des blocs du serveur, sur le fil des journaux. */
     private void journal(Player player, World world, List<Trace> traces) {
-        write(() -> traces.forEach(trace -> {
-            // Ces traces attendent leur tour ici plutôt que de se perdre là-bas ; à l'arrêt du serveur, elles partent toutes d'un coup
-            while (PrismHook.late() && !clerk.isShutdown()) {
-                LockSupport.parkNanos(50_000_000L);
-            }
-            PrismHook.record(player, world, trace);
-        }));
+        write(() -> traces.forEach(trace -> BlockLogHook.record(player, world, trace)));
     }
 
     /** À la fin d'un tick où des blocs ont changé : le compte de chaque île suit, en une fois et dans l'ordre. Il s'enregistre sur le fil du suivi. */
@@ -894,8 +887,8 @@ public final class ZoneManager implements ZoneEditor {
         return tallies.computeIfAbsent(island.getUniqueId(), id -> blocks.new Tally(island));
     }
 
-    /** Des blocs changés, tels que Prism les lit. L'action qui grandit ensuite n'écrit que plus loin dans ces tableaux. */
-    private record Trace(long at, int size, int[] xs, int[] ys, int[] zs, Kind[] befores, Kind[] afters) implements PrismHook.Changes {
+    /** Des blocs changés, tels que le journal des blocs du serveur les lit. L'action qui grandit ensuite n'écrit que plus loin dans ces tableaux. */
+    private record Trace(long at, int size, int[] xs, int[] ys, int[] zs, Kind[] befores, Kind[] afters) implements BlockLogHook.Changes {
         @Override
         public int x(int i) {
             return xs[i];
@@ -1032,7 +1025,7 @@ public final class ZoneManager implements ZoneEditor {
     }
 
     private static void trace(List<Trace> traces, Positions before, Positions now) {
-        if (PrismHook.present()) {
+        if (BlockLogHook.present()) {
             traces.add(new Trace(System.currentTimeMillis(), before.size, before.x, before.y, before.z, before.kind, now.kind));
         }
     }

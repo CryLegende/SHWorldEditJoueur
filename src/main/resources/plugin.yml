@@ -4,7 +4,7 @@ main: org.Cry_Legende.sHWorldEditJoueur.SHWorldEditJoueur
 api-version: '1.21'
 author: Cry_Legende
 description: Le BuildStick, un outil qui pose et enlève des blocs sur l'île du joueur, d'un clic ou par zones.
-softdepend: [SuperiorSkyblock2, Vault, SHLogs, SHInventoryPages, packetevents, prism]
+softdepend: [SuperiorSkyblock2, Vault, SHLogs, SHInventoryPages, packetevents, SHBlockLogs]
 
 commands:
   shworldeditjoueur:

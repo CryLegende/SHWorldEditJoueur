@@ -218,7 +218,7 @@ public final class Kind {
     public static Kind of(BlockData data) {
         Kind known = KNOWN.get(data);
         if (known == null) {
-            // relu de son texte : un bloc qu'on a tourné garde sinon en lui les valeurs d'avant, et Prism, qui les lit, le remettrait dans l'ancien sens
+            // relu de son texte : un bloc qu'on a tourné garde sinon en lui les valeurs d'avant, et le journal des blocs du serveur, qui les lit, le remettrait dans l'ancien sens
             known = KNOWN.computeIfAbsent(Bukkit.createBlockData(data.getAsString()), Kind::new);
             if (known.properties.isEmpty()) {
                 SINGLE.set(known.material.ordinal(), known);
